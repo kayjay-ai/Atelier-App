@@ -11,7 +11,11 @@ these terms; when one changes meaning, update it here.
 - **Store**: one of a company's shops, signed in on in-store iPads. Its credits are
   shared by every iPad. `b2b_stores`. Older code calls the store the "client"
   (`clientId` is the store id).
-- **Device**: one registered iPad of a store. `b2b_devices`.
+- **Device**: one registered tablet of a store. `b2b_devices`, one row per tablet
+  per store, found again by the tablet's identifier (`hardware_id`: Android ID, or
+  the iPad's IDFV kept in the Keychain), so it keeps its UUID (`device_id`) and its
+  6-digit **device code** across sign-ins and reinstalls. `frontend/lib/device.ts`,
+  `supabase/migrations/device-identity.sql`.
 - **Owner**: the person who runs a company (the "Organization" in the owner portal
   flow doc). Signs in to the owner portal (`/owner`) to invite stores and follow
   their status, devices, credits and payments. One per company. `b2b_owners`,

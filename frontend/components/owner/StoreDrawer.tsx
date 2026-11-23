@@ -209,7 +209,7 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
                         accessibilityLabel={dev.online ? 'Online' : 'Offline'} />
                       <View style={{ flex: 1 }}>
                         <Text style={d.deviceName}>{dev.name}{dev.blocked ? '  · blocked' : ''}</Text>
-                        <Text style={d.caption}>{deviceType(dev.type)} · {dev.online ? 'Online now' : dev.lastActiveAt ? `Last active ${relativeTime(dev.lastActiveAt)}` : 'Never active'}</Text>
+                        <Text style={d.caption}>{deviceType(dev.type)}{dev.code ? ` · Code ${dev.code}` : ''} · {dev.online ? 'Online now' : dev.lastActiveAt ? `Last active ${relativeTime(dev.lastActiveAt)}` : 'Never active'}</Text>
                       </View>
                     </View>
                   ))}

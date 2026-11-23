@@ -107,7 +107,9 @@ export async function refundClientCredit(clientId, { feature = 'tryon', deviceId
 }
 
 // ─── Devices (iPads) — b2b_devices, tracked, never limited ───────────────────
-// The app sends a per-install random key in the X-Atelier-Device header.
+// The app registers the tablet first (register_store_device(), found again by
+// its Android ID / IDFV — supabase/migrations/device-identity.sql) and sends
+// the row's device_key in the X-Atelier-Device header.
 // b2b_devices.status: 'inactive' = blocked by the admin (the app shows
 // "blocked"), 'sign_out_requested' = remote sign-out.
 

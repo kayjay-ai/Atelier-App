@@ -1,7 +1,7 @@
 import { AppState, type AppStateStatus, type NativeEventSubscription } from 'react-native'
 import { create } from 'zustand'
 import { supabase } from './supabaseClient'
-import { appVersion, ensureDeviceRegistered, getRegisteredDevice, reRegisterDevice } from './device'
+import { appVersion, ensureDeviceRegistered, reRegisterDevice } from './device'
 
 // ─── Tablet heartbeat (admin dashboard: Online / Unstable / Offline) ──────────
 // While a store is signed in and the app is in the foreground, the tablet calls
@@ -31,8 +31,8 @@ async function beat(signedOut = false): Promise<void> {
   if (!storeId || (inFlight && !signedOut)) return
   inFlight = true
   try {
-    let device = await getRegisteredDevice()
-    if (!device || device.storeId !== storeId) device = await ensureDeviceRegistered(storeId)
+    // Checked against b2b_devices once per app run (by the tablet's identifier).
+    const device = await ensureDeviceRegistered(storeId)
     if (!device) return // couldn't register (offline / not allowed) — try next tick
     useHeartbeat.setState({ deviceCode: device.code })
 
@@ -42,7 +42,8 @@ async function beat(signedOut = false): Promise<void> {
     let { data, error } = await call(device.code, device.key)
     if (error) return // network / server hiccup — next tick
     if (data?.ok === false && data?.error === 'unknown_device' && !signedOut) {
-      // The row was deleted or no longer matches: start over with a new code + secret.
+      // The row was deleted or no longer matches: look the tablet up again
+      // (a removed row comes back as a new one, with a new code).
       const fresh = await reRegisterDevice(storeId)
       if (!fresh) return
       useHeartbeat.setState({ deviceCode: fresh.code })

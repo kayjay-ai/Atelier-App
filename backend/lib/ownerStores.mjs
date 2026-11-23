@@ -234,6 +234,7 @@ export async function storeDetail(ctx, storeId) {
     devices: (devices.data ?? []).map((d) => ({
       id: d.device_id,
       name: d.device_name || (d.device_code ? `Device ${d.device_code}` : 'Device'),
+      code: d.device_code ?? null,
       type: d.device_type || d.platform || 'tablet',
       lastActiveAt: d.last_seen ?? null,
       online: d.status === 'active' && !d.signed_out_at && !!d.last_seen && now - Date.parse(d.last_seen) < ONLINE_MS,

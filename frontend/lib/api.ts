@@ -531,7 +531,8 @@ export interface OwnerStoreQuery { search?: string; status?: string[]; sort?: Ow
 export interface OwnerStorePage { stores: OwnerStoreRow[]; total: number; page: number; pageSize: number; pages: number }
 export interface OwnerStoreDetail {
   store: OwnerStoreRow
-  devices: { id: string; name: string; type: string; lastActiveAt: string | null; online: boolean; blocked: boolean }[]
+  /** `code`: the 6-digit device code (missing on older servers). */
+  devices: { id: string; name: string; code?: string | null; type: string; lastActiveAt: string | null; online: boolean; blocked: boolean }[]
   credits: { packageName: string | null; packageCredits: number; used: number; remaining: number; topup: number; startsAt: string | null; endsAt: string | null }
   usage: { day: string; used: number }[]
   payments: { id: string; date: string; package: string; amount: number; currency: string; method: string | null; last4: string | null; status: 'paid' | 'failed' | 'on_hold'; invoiceUrl: string | null }[]
