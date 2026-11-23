@@ -26,12 +26,12 @@ proxies to Node 22 on `127.0.0.1:8787`, kept alive by pm2 as the `atelier` user.
 ```bash
 # 1. copy the scripts up and prepare the server
 scp -r deploy/droplet root@64.227.155.17:/root/
-ssh root@64.227.155.17 'bash /root/droplet/setup.sh 64-227-155-17.sslip.io'
+ssh root@64.227.155.17 'bash /root/droplet/setup.sh "api.atelierbyquasar.in, 64-227-155-17.sslip.io"'
 
 # 2. production secrets: start from backend/.env.example, then set at least
 #    SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI keys,
 #    CORS_ALLOWED_ORIGINS=<web app origin>, APP_PUBLIC_URL=<web app origin>,
-#    API_PUBLIC_URL=https://64-227-155-17.sslip.io
+#    API_PUBLIC_URL=https://api.atelierbyquasar.in
 scp backend/.env.production root@64.227.155.17:/srv/atelier/shared/backend.env
 ssh root@64.227.155.17 'chown atelier: /srv/atelier/shared/backend.env && chmod 600 /srv/atelier/shared/backend.env'
 
@@ -51,7 +51,9 @@ Then register `https://<api-host>/api/payments/webhook` in the Cashfree dashboar
 | Roll back | `ls /srv/atelier/releases`, then `bash /srv/atelier/current/deploy/droplet/activate.sh <release>` |
 | Run the daily job now | `cd /srv/atelier/current && sudo -u atelier -H npm run job:daily` |
 
-The host `64-227-155-17.sslip.io` resolves to the Droplet's IP so Caddy can get a
-certificate without a domain. When a real domain exists, point an A record at the
-Droplet, re-run `setup.sh <new-host>`, and update `API_PUBLIC_URL`, the Cashfree
-webhook and the app's `EXPO_PUBLIC_API_URL`.
+The API's address is `https://api.atelierbyquasar.in`: a Cloudflare DNS record (A,
+DNS only, so Caddy gets its own certificate) pointing at the Droplet. Caddy also still
+answers on the old `64-227-155-17.sslip.io` (it resolves to the Droplet's IP), because
+older builds and web pages may still call it. Drop that alias only when nothing uses
+it. To change the host: point the A record, re-run `setup.sh "<hosts>"`, and update
+`API_PUBLIC_URL`, the Cashfree webhook and the app's `EXPO_PUBLIC_API_URL`.

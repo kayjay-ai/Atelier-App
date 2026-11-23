@@ -9,10 +9,16 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.quasar.ateliermobile"
+      "bundleIdentifier": "com.quasar.ateliermobile",
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.quasar.ateliermobile",
+      "versionCode": 1,
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -34,7 +40,8 @@
         "expo-image-picker",
         {
           "photosPermission": "Atelier uses your photos to pick garments and customer photos for virtual try-on.",
-          "cameraPermission": "Atelier uses the camera to take customer and garment photos for virtual try-on."
+          "cameraPermission": "Atelier uses the camera to take customer and garment photos for virtual try-on.",
+          "microphonePermission": false
         }
       ],
       [

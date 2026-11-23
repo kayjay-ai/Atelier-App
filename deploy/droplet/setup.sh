@@ -3,7 +3,8 @@
 # Safe to re-run: every step checks before it changes anything.
 #
 # Run on the server as root:
-#   bash setup.sh <api-host>        e.g. bash setup.sh 64-227-155-17.sslip.io
+#   bash setup.sh <api-host>[, <other-host>...]
+#   e.g. bash setup.sh "api.atelierbyquasar.in, 64-227-155-17.sslip.io"
 #
 # Leaves: Node 22, pm2 (as user `atelier`, started on boot), Caddy serving
 # https://<api-host> -> 127.0.0.1:8787, firewall open only for ssh/http/https,

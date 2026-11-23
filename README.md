@@ -105,3 +105,15 @@ rollback are in [`deploy/droplet/README.md`](deploy/droplet/README.md) (`bash de
 
 **iOS / Android:** EAS Build from `frontend/` (`eas build --profile <name>`); profiles and
 their env are in `frontend/eas.json`.
+
+**Android release, built locally (no EAS):** `npm run android:release -w frontend` (`-- aab` or
+`-- apk` for just one) regenerates `frontend/android/` and builds a signed Play bundle
+(`app-release.aab`) and an installable `app-release.apk`, using `frontend/.env.production`
+(the live API) and HTTPS only.
+- Needs JDK 17 (`JAVA_HOME`), the Android SDK (`ANDROID_HOME`) and the upload key: its
+  `ATELIER_UPLOAD_*` properties go in `~/.gradle/gradle.properties`, never in the repo
+  (`frontend/plugins/withAndroidReleaseSigning.js`). Keep the keystore and its password backed up.
+- Raise `android.versionCode` in `frontend/app.json` before each Play upload (and `version` for a
+  release users see).
+- In Play Console, keep Play App Signing on: the key here is only the upload key, so Google can
+  reset it if it is ever lost.
