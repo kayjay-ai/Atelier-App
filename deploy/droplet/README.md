@@ -9,6 +9,7 @@ proxies to Node 22 on `127.0.0.1:8787`, kept alive by pm2 as the `atelier` user.
 | `deploy.sh` | your machine | `git archive` of the committed backend → server, then `activate.sh` |
 | `activate.sh` | server | `npm ci` (backend only), switch `current`, restart, health check |
 | `Caddyfile` | server | HTTPS for the API host |
+| `add-admin.sh` | server, once (re-runnable) | Gives the admin portal its own user, folder and HTTPS host |
 | `ecosystem.config.cjs` | server | the pm2 process |
 
 ## Server layout
@@ -40,6 +41,20 @@ bash deploy/droplet/deploy.sh
 ```
 
 Then register `https://<api-host>/api/payments/webhook` in the Cashfree dashboard.
+
+## The admin portal on the same Droplet
+
+The admin portal (a separate repo) runs here too, as its own Linux user `atelier-admin`
+from `/srv/atelier-admin`, on `127.0.0.1:3000`, served at `https://admin-api.atelierbyquasar.in`.
+Its Caddy site is `/etc/caddy/sites/admin.caddy`, which the `import` line in `Caddyfile`
+pulls in, so re-running `setup.sh` keeps it. That user can't read `/srv/atelier/shared/backend.env`.
+
+Set it up (or add another key) with `add-admin.sh`, given the colleague's public key file:
+
+```bash
+scp deploy/droplet/add-admin.sh colleague.pub root@64.227.155.17:/root/
+ssh root@64.227.155.17 'bash /root/add-admin.sh /root/colleague.pub'
+```
 
 ## Everyday
 

@@ -5,3 +5,7 @@ API_HOST {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8787
 }
+
+# Other sites on this Droplet (e.g. the admin portal's backend) live in their own
+# files, so re-running setup.sh keeps them. No matching files is fine.
+import /etc/caddy/sites/*.caddy
