@@ -304,17 +304,20 @@ export function validateStoreForm(input, ownerEmail) {
   return { ...v, phone: v.managerPhone ? `${v.countryCode} ${v.managerPhone}` : null }
 }
 
-/** Is this email already a login elsewhere on Atelier (another company's store, or an owner)? */
+/** Is this email already a login elsewhere on Atelier (another company's store, an owner, or an Atelier admin)? */
 async function emailTakenElsewhere(email, companyId) {
   const supabase = db()
-  const [stores, owners] = await Promise.all([
+  const [stores, owners, admins] = await Promise.all([
     supabase.from('b2b_stores').select('store_id, company_id').ilike('store_email', ilikeExact(email)).limit(1),
     supabase.from('b2b_companies').select('company_id').ilike('manager_email', ilikeExact(email)).limit(1),
+    // The admin dashboard's logins (a live-only table: tolerated when missing).
+    supabase.from('admins').select('id').ilike('email', ilikeExact(email)).limit(1),
   ])
   check(stores.error)
   check(owners.error)
+  if (admins.error && !isMissingSchema(admins.error)) check(admins.error)
   if ((stores.data ?? []).some((s) => s.company_id !== companyId)) return true
-  return (owners.data ?? []).length > 0
+  return (owners.data ?? []).length > 0 || (admins.data ?? []).length > 0
 }
 
 function inviteUrl(appBase, inviteId, nonce) {
@@ -585,10 +588,19 @@ function assertOpen(inv) {
   if (!open) throw new OwnerError(410, 'invalid_invite', INVALID_INVITE)
 }
 
+/**
+ * The Atelier account behind an email: { id, confirmed }, or null.
+ * confirmed — the email was verified (or it signed in with Google / Apple). An
+ * unconfirmed account was never usable, so the invite treats it as new.
+ */
 async function authUserFor(email) {
-  const { data, error } = await db().rpc('owner_auth_user_for_email', { p_email: email })
+  const { data: id, error } = await db().rpc('owner_auth_user_for_email', { p_email: email })
   check(error)
-  return data ?? null
+  if (!id) return null
+  const { data, error: uErr } = await db().auth.admin.getUserById(id)
+  if (uErr) throw uErr
+  const user = data?.user
+  return { id, confirmed: !!(user?.email_confirmed_at || user?.confirmed_at) }
 }
 
 export async function readInvite(token, { ip }) {
@@ -596,13 +608,16 @@ export async function readInvite(token, { ip }) {
   if (!allow('invite-read', ip, 60, 15 * 60_000)) throw new OwnerError(429, 'too_many', 'Too many attempts. Try again in 15 minutes.')
   const inv = await inviteForToken(token)
   assertOpen(inv)
+  const account = await authUserFor(inv.manager_email)
   return {
     storeName: inv.b2b_stores.store_name,
     city: inv.b2b_stores.city ?? '',
     organization: inv.b2b_companies ? orgName(inv.b2b_companies) : '',
     managerName: inv.manager_name,
     managerEmail: inv.manager_email,
-    hasAccount: !!(await authUserFor(inv.manager_email)),
+    // A confirmed account accepts by signing in (signInRequired); anyone else creates a password.
+    hasAccount: !!account?.confirmed,
+    signInRequired: !!account?.confirmed,
     expiresAt: inv.expires_at,
   }
 }
@@ -610,17 +625,26 @@ export async function readInvite(token, { ip }) {
 /**
  * The manager accepts: their store login is created (or their existing Atelier
  * account becomes the store login), the store moves to Pending and the owner
- * is told. An existing account may set a new password here: the link was
- * emailed to that inbox, the same proof a password-reset email relies on.
+ * is told.
+ *
+ * The link alone never proves who opened it: the owner can copy it from the
+ * portal. So an existing, confirmed account is never given a new password
+ * here; it accepts only while signed in as itself (`user`, from the request's
+ * own token). Anyone could otherwise invite a shopper's or an admin's email and
+ * set its password. A new or never-confirmed account chooses its password here.
  */
-export async function acceptInvite(token, { password }, { ip }) {
+export async function acceptInvite(token, { password }, { ip, user = null }) {
   if (!inviteIdOf(token)) throw new OwnerError(410, 'invalid_invite', INVALID_INVITE)
   if (!allow('invite-accept', ip, 20, 15 * 60_000)) throw new OwnerError(429, 'too_many', 'Too many attempts. Try again in 15 minutes.')
   const inv = await inviteForToken(token)
   assertOpen(inv)
   const email = normEmail(inv.manager_email)
-  const existing = await authUserFor(email)
-  const setPassword = !existing || (typeof password === 'string' && password.length > 0)
+  const account = await authUserFor(email)
+  const existing = account?.id ?? null
+  if (account?.confirmed && user?.id !== account.id) {
+    throw new OwnerError(401, 'sign_in_required', 'This email already has an Atelier account. Sign in with its password to accept the invite.')
+  }
+  const setPassword = !account?.confirmed
   if (setPassword) {
     const problems = passwordProblems(password)
     if (problems.length) throw new OwnerError(400, 'weak_password', 'Choose a stronger password.', { problems })
@@ -633,9 +657,10 @@ export async function acceptInvite(token, { password }, { ip }) {
   if (!claimed?.length) throw new OwnerError(410, 'invalid_invite', INVALID_INVITE)
   try {
     if (existing) {
-      // They proved they own the inbox by opening the link: confirm the email
-      // (store logins must be confirmed), and set the password if they chose one.
-      const { error } = await supabase.auth.admin.updateUserById(existing, { email_confirm: true, ...(setPassword ? { password } : {}) })
+      // A confirmed account is signed in as itself (checked above) and keeps its
+      // password. A never-confirmed one gets the password chosen here, so whoever
+      // registered that email earlier without confirming it can't sign in.
+      const { error } = await supabase.auth.admin.updateUserById(existing, setPassword ? { email_confirm: true, password } : { email_confirm: true })
       if (error) throw error
     } else {
       const { error } = await supabase.auth.admin.createUser({

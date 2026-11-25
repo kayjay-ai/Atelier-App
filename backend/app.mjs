@@ -24,8 +24,8 @@ import ownerRoutes from './routes/owner.mjs'
 // =============================================================================
 
 // CORS: the web app and this API are on different origins, so the browser blocks
-// calls unless we echo an allowed Origin. Localhost covers dev; production
-// origins come from CORS_ALLOWED_ORIGINS (comma-separated), no code change needed.
+// calls unless we echo an allowed Origin. Localhost covers dev (not allowed in
+// production); production origins come from CORS_ALLOWED_ORIGINS (comma-separated).
 const DEV_ORIGINS = [
   'http://localhost:5173', // Vite web app
   'http://localhost:5174', // alternate web port
@@ -45,6 +45,12 @@ const FEATURE_ROUTES = {
   '/api/tryon': 'tryon',
   '/api/garment/from-url': 'garment_from_url',
 }
+// Routes that take photos as base64 JSON: the only ones allowed a large body.
+// Everything else is capped at 1 MB, so a flood of huge bodies can't exhaust memory.
+const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history'])
+const IMAGE_BODY_LIMIT = '25mb'
+const BODY_LIMIT = '1mb'
+
 const INPUT_SOURCES = new Set(['link', 'screenshot', 'upload', 'gallery', 'camera', 'catalog'])
 
 async function recordUsage(req, res, feature) {
@@ -104,8 +110,9 @@ async function recordUsage(req, res, feature) {
 
 export function createApp() {
   const app = express()
+  app.disable('x-powered-by')
   const allowedOrigins = [
-    ...DEV_ORIGINS,
+    ...(process.env.NODE_ENV === 'production' ? [] : DEV_ORIGINS),
     ...(process.env.CORS_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   ]
 
@@ -116,8 +123,18 @@ export function createApp() {
       res.setHeader('Vary', 'Origin')
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Atelier-Device')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Atelier-Device, X-Embed-Session')
     if (req.method === 'OPTIONS') return res.sendStatus(204)
+    next()
+  })
+
+  // Security headers on every answer (the HTML pages under /pay and /legal too).
+  // HSTS only matters over HTTPS (Caddy); browsers ignore it on plain http.
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000')
     next()
   })
 
@@ -125,7 +142,9 @@ export function createApp() {
   // is registered before express.json().
   app.post('/api/payments/webhook', express.raw({ type: '*/*', limit: '2mb' }), webhookHandler)
 
-  app.use(express.json({ limit: '25mb' }))
+  const imageJson = express.json({ limit: IMAGE_BODY_LIMIT })
+  const json = express.json({ limit: BODY_LIMIT })
+  app.use((req, res, next) => (IMAGE_ROUTES.has(req.path) ? imageJson : json)(req, res, next))
 
   // Request log: every route, every status.
   app.use((req, res, next) => {
@@ -164,6 +183,7 @@ export function createApp() {
   // body): answer with JSON instead of Express's HTML error page.
   app.use((err, _req, res, _next) => {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Malformed JSON body.' })
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'That request is too large.', message: 'That photo is too large — try a smaller one.' })
     console.error('[Atelier] unhandled route error:', err?.message)
     if (!res.headersSent) res.status(500).json({ error: 'Something went wrong — please try again.' })
   })

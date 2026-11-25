@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { serviceDb } from './db.mjs'
 // =============================================================================
 // Partner client registry (provisioning). A client is a retailer allowed to embed
@@ -16,16 +17,23 @@ import { serviceDb } from './db.mjs'
 function loadClients() {
   const list = []
 
-  // Built-in demo client (local dev + the VERVE retail demo on :5199).
-  list.push({
-    client_id: 'demo',
-    secret: process.env.EMBED_DEMO_SECRET || 'dev-embed-shared-secret-change-me',
-    api_key: process.env.EMBED_DEMO_API_KEY || 'demo-partner-api-key-change-me',
-    allowed_origins: (process.env.EMBED_DEMO_ORIGINS || 'http://localhost:5199,http://localhost:5173,http://localhost:8081')
-      .split(',').map((s) => s.trim()).filter(Boolean),
-    name: 'Demo Retailer',
-    active: true,
-  })
+  // Built-in demo client (local dev + the VERVE retail demo on :5199). Its
+  // default keys are in the source, so in production it exists only when
+  // EMBED_DEMO_SECRET is set, and its partner API only with EMBED_DEMO_API_KEY.
+  const production = process.env.NODE_ENV === 'production'
+  const demoSecret = (process.env.EMBED_DEMO_SECRET || '').trim() || (production ? null : 'dev-embed-shared-secret-change-me')
+  const demoApiKey = (process.env.EMBED_DEMO_API_KEY || '').trim() || (production ? null : 'demo-partner-api-key-change-me')
+  if (demoSecret) {
+    list.push({
+      client_id: 'demo',
+      secret: demoSecret,
+      api_key: demoApiKey,
+      allowed_origins: (process.env.EMBED_DEMO_ORIGINS || 'http://localhost:5199,http://localhost:5173,http://localhost:8081')
+        .split(',').map((s) => s.trim()).filter(Boolean),
+      name: 'Demo Retailer',
+      active: true,
+    })
+  }
 
   // Additional clients from env (production provisioning), JSON array of the same shape.
   if (process.env.EMBED_CLIENTS_JSON) {
@@ -68,13 +76,20 @@ export function originAllowed(clientId, origin) {
   return c.allowed_origins.includes(origin)
 }
 
-/** Resolve the client owning a server-to-server partner API key (constant-ish scan). */
+const sameKey = (a, b) => {
+  const x = crypto.createHash('sha256').update(String(a)).digest()
+  const y = crypto.createHash('sha256').update(String(b)).digest()
+  return crypto.timingSafeEqual(x, y)
+}
+
+/** Resolve the client owning a server-to-server partner API key (constant-time compare). */
 export function clientForApiKey(apiKey) {
-  if (!apiKey) return null
+  if (typeof apiKey !== 'string' || apiKey.length < 16) return null
+  let found = null
   for (const c of CLIENTS.values()) {
-    if (c.active && c.api_key && c.api_key === apiKey) return c
+    if (c.active && c.api_key && sameKey(c.api_key, apiKey) && !found) found = c
   }
-  return null
+  return found
 }
 
 /** All allowed origins across active clients (for CSP frame-ancestors defaults). */

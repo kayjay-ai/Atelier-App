@@ -5,6 +5,7 @@ import {
   findOrCreateEmbedUser,
   mintSession,
   embedSessionFromRequest,
+  embedSessionsEnabled,
   saveEmbedGeneration,
   listEmbedGenerations,
   SESSION_LIFETIME_SEC,
@@ -24,6 +25,9 @@ export default router
 // POST /api/embed/session — verify the client's signed token, find-or-create the
 // Atelier user for (client_id, external_user_id), and issue an Atelier session token.
 router.post('/api/embed/session', async (req, res) => {
+  if (!embedSessionsEnabled()) {
+    return res.status(503).json({ error: 'embed_off', message: 'Embedding is not set up on this server.' })
+  }
   const { token } = req.body || {}
   if (!token || typeof token !== 'string') {
     return res.status(400).json({ error: 'missing_token', message: 'A signed client token is required.' })
@@ -122,6 +126,14 @@ router.post('/api/embed/history', async (req, res) => {
   const { kind, imageUrl, result, productName } = req.body || {}
   if (!['tryon', 'size', 'verdict'].includes(kind)) {
     return res.status(400).json({ error: 'bad_kind', message: 'kind must be tryon | size | verdict.' })
+  }
+  // The partner shows these back to its user: only https links or raster data URIs, and bounded sizes.
+  const okImage = imageUrl == null || (typeof imageUrl === 'string' && imageUrl.length <= 15_000_000 &&
+    (/^https:\/\/[^\s]+$/i.test(imageUrl) ? imageUrl.length <= 2048 : /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(imageUrl)))
+  if (!okImage) return res.status(400).json({ error: 'bad_image', message: 'imageUrl must be an https link or an image data URI.' })
+  if (result != null && JSON.stringify(result).length > 50_000) return res.status(400).json({ error: 'bad_result', message: 'result is too large.' })
+  if (productName != null && (typeof productName !== 'string' || productName.length > 300)) {
+    return res.status(400).json({ error: 'bad_name', message: 'productName must be a short text.' })
   }
   const saved = await saveEmbedGeneration(session, { kind, imageUrl, result, productName })
   return res.json({ ok: true, saved })

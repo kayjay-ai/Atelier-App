@@ -53,16 +53,12 @@ drop policy if exists "Users read own purchases" on public.purchases;
 create policy "Users read own purchases" on public.purchases
   for select using (auth.uid() = user_id);
 
+-- Clients never write purchases: the server (service role) creates each row and
+-- flips it to paid. A client that could insert or update its own row could raise
+-- credits_granted on a ₹15 order (see lock-down-purchases.sql), so re-running
+-- this file must never bring those policies back.
 drop policy if exists "Users insert own purchases" on public.purchases;
-create policy "Users insert own purchases" on public.purchases
-  for insert with check (auth.uid() = user_id);
-
 drop policy if exists "Users update own purchases" on public.purchases;
-create policy "Users update own purchases" on public.purchases
-  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
--- NOTE: credit BALANCE is never changed by clients — only add_credits() (service
--- role, below) does that, and only after Cashfree verification. The insert/update
--- policies above just satisfy RLS for the owner; they cannot mint credits.
 
 -- 5) Spend one credit atomically (replaces the old limit-based logic). ------------
 create or replace function public.consume_tryon(p_user_id uuid)
@@ -128,3 +124,13 @@ as $$
         plan = p_plan,
         updated_at = now();
 $$;
+
+-- 8) Only the server may call these. Postgres lets PUBLIC execute a new function,
+--    so without this any signed-in user could call add_credits from the browser.
+--    (Same as lock-down-credit-functions.sql, kept here so this file is safe alone.)
+revoke execute on function public.add_credits(uuid, integer, text) from public, anon, authenticated;
+revoke execute on function public.consume_tryon(uuid) from public, anon, authenticated;
+revoke execute on function public.refund_tryon(uuid) from public, anon, authenticated;
+grant execute on function public.add_credits(uuid, integer, text) to service_role;
+grant execute on function public.consume_tryon(uuid) to service_role;
+grant execute on function public.refund_tryon(uuid) to service_role;

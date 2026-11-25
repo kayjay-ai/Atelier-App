@@ -6,6 +6,7 @@ import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { sendEmail } from '../lib/email.mjs'
+import { embedSessionOf } from '../lib/embedSession.mjs'
 
 // Accounts: embed-partner credit status, B2C membership, sign-in helpers,
 // account deletion, and lifecycle events the app reports.
@@ -15,19 +16,27 @@ export default router
 // ---------------------------------------------------------------------------
 // GET /api/credits
 // ---------------------------------------------------------------------------
+// An embed partner's balance and the embed user's usage, for the embed session's
+// own partner only (the same identity the AI routes charge: routes/ai.mjs payerOf).
+// Without a verified session it reports partner credits as not in use, so a
+// partner's balance can't be read by naming its id. Without a database (local
+// development) the query names the partner, as before.
 router.get('/api/credits', async (req, res) => {
-  const { companyId, userId, guestId, referrerOrigin } = req.query
+  const session = embedSessionOf(req)
+  let ctx
+  if (session) {
+    ctx = { companyId: session.clientId, userId: null, guestId: `${session.clientId}:${session.externalUserId}`, referrerOrigin: null }
+  } else if (!membershipEnabled()) {
+    const q = (v) => (typeof v === 'string' ? v : null)
+    ctx = { companyId: q(req.query.companyId), userId: q(req.query.userId), guestId: q(req.query.guestId), referrerOrigin: q(req.query.referrerOrigin) }
+  } else {
+    ctx = { companyId: null }
+  }
   try {
-    const status = await getCreditStatus({
-      companyId: companyId ?? null,
-      userId: userId ?? null,
-      guestId: guestId ?? null,
-      referrerOrigin: referrerOrigin ?? null,
-    })
-    return res.json(status)
+    return res.json(await getCreditStatus(ctx))
   } catch (err) {
     console.error('[Atelier] Credit status failed:', err.message)
-    return res.status(500).json({ enabled: true, error: err.message })
+    return res.status(500).json({ enabled: true, error: 'Credit status is not available right now.' })
   }
 })
 
@@ -47,7 +56,7 @@ router.get('/api/membership', async (req, res) => {
     return res.json({ enabled: true, ...membership })
   } catch (err) {
     console.error('[Atelier] Membership fetch failed:', err.message)
-    return res.status(500).json({ error: err.message })
+    return res.status(500).json({ error: 'Your credits couldn’t be loaded right now. Try again in a moment.' })
   }
 })
 
@@ -64,9 +73,17 @@ const CLIENT_EVENTS = {
   b2c: new Set(['profile_completed', 'garment_added', 'paywall_viewed']),
 }
 
+// Signed-in callers only (the app always sends its token), and limited per
+// caller, so the table can't be flooded with made-up events.
+const EVENTS_PER_10_MIN = 120
+
 router.post('/api/events', async (req, res) => {
   const { event, folderId, metadata } = req.body || {}
   const { user, store: company, device } = await callerOf(req)
+  if (!user && membershipEnabled()) return res.status(401).json({ error: 'Sign in first.' })
+  if (!allow('events', user?.id ?? clientIp(req), EVENTS_PER_10_MIN, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many events.' })
+  }
   const channel = company ? 'b2b' : 'b2c'
   if (typeof event !== 'string' || !CLIENT_EVENTS[channel].has(event)) {
     return res.status(400).json({ error: `Unknown ${channel} event.` })
@@ -83,8 +100,9 @@ router.post('/api/events', async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // POST /api/account/delete — B2C "Delete account" (spec §3.2). Removes the
-// user's photos and try-on images from Storage, then the auth user; every table
-// row (profile, membership, history, purchases, usage) cascades from it.
+// user's photos and try-on images from Storage, then the auth user; their rows
+// (profile, membership, history, usage) cascade from it. Paid orders are kept
+// for tax records with no link to the person (keep-payment-records.sql).
 // Company logins are managed by the Atelier admin and can't delete themselves.
 // ---------------------------------------------------------------------------
 async function removeUserFolder(db, bucket, userId) {

@@ -433,10 +433,13 @@ async function generateTryOn(ai, primaryModel, parts, payload) {
 }
 
 export async function fetchGarmentAsDataUrl(garmentImageUrl) {
-  const garmentRes = await safeFetch(garmentImageUrl) // user-supplied URL
+  // User-supplied URL: public addresses only, 15 s and 15 MB at most (safeFetch.mjs).
+  const garmentRes = await safeFetch(garmentImageUrl, { timeoutMs: 15_000, maxBytes: 15 * 1024 * 1024 })
   if (!garmentRes.ok) throw new Error(`HTTP ${garmentRes.status}`)
-  const mimeType = garmentRes.headers.get('content-type') || 'image/jpeg'
-  if (/svg|text\/html/i.test(mimeType)) {
+  const sent = (garmentRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  // Some image hosts send no type or a generic one; anything else that isn't a raster image is refused.
+  const mimeType = !sent || sent === 'application/octet-stream' || sent === 'binary/octet-stream' ? 'image/jpeg' : sent
+  if (!mimeType.startsWith('image/') || mimeType.includes('svg')) {
     throw new Error(`Garment URL is not a raster image (${mimeType})`)
   }
   const buf = Buffer.from(await garmentRes.arrayBuffer())

@@ -41,6 +41,9 @@ export function signJwt(payload, secret, { expiresInSec = 3600 } = {}) {
  * Signature comparison is constant-time; `exp` is required and enforced.
  */
 export function verifyJwt(token, secret, { maxLifetimeSec } = {}) {
+  if (typeof secret !== 'string' || secret.length < 16) {
+    throw Object.assign(new Error('No usable signing key'), { code: 'bad_signature' })
+  }
   if (typeof token !== 'string' || token.split('.').length !== 3) {
     throw Object.assign(new Error('Malformed token'), { code: 'malformed' })
   }
@@ -70,8 +73,12 @@ export function verifyJwt(token, secret, { maxLifetimeSec } = {}) {
   }
   // Reject over-long-lived client tokens (defense in depth): the client JWT must be
   // short-lived so a leaked token has a tiny window.
-  if (maxLifetimeSec && typeof payload.iat === 'number' && payload.exp - payload.iat > maxLifetimeSec + 5) {
-    throw Object.assign(new Error('Token lifetime too long'), { code: 'expired' })
+  // A token without `iat` is held to the same limit, counted from now.
+  if (maxLifetimeSec) {
+    const issued = typeof payload.iat === 'number' ? payload.iat : now
+    if (payload.exp - issued > maxLifetimeSec + 5 || payload.exp - now > maxLifetimeSec + 5 || issued > now + 60) {
+      throw Object.assign(new Error('Token lifetime too long'), { code: 'expired' })
+    }
   }
   return payload
 }

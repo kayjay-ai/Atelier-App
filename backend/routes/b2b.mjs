@@ -8,6 +8,10 @@ import { BillingError, billingOverview, createB2BOrder, suspendedByExpiry, verif
 import { ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
+import { allow } from '../lib/rateLimit.mjs'
+
+// Plan / top-up orders one store may start per hour (each is a Cashfree order and a row).
+const ORDERS_PER_HOUR = 30
 
 // The B2B store app: session/heartbeat, admin notices, Plan & Credits billing,
 // the hosted checkout pages for the iPad, and the B2B Terms page.
@@ -79,11 +83,15 @@ router.post('/api/b2b/notice/:id/dismiss', async (req, res) => {
   if (!user) return res.status(401).json({ error: 'Sign in again.' })
   const db = serviceDb()
   if (!company || !db) return res.status(403).json({ error: 'Not a company account.' })
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: 'Notice not found.' })
   const now = new Date().toISOString()
   const { error } = await db.from('notifications')
     .update({ dismissed_at: now, opened_at: now })
     .eq('id', req.params.id).eq('recipient_type', 'b2b_store').eq('recipient_id', company.clientId)
-  if (error) return res.status(500).json({ error: error.message })
+  if (error) {
+    console.error('[Atelier] notice dismiss failed:', error.message)
+    return res.status(500).json({ error: 'Couldn’t close the message — try again.' })
+  }
   return res.json({ ok: true })
 })
 
@@ -130,6 +138,9 @@ router.get('/api/b2b/billing', async (req, res) => {
 router.post('/api/b2b/payments', async (req, res) => {
   const who = await requireStore(req, res)
   if (!who) return
+  if (!allow('b2b-pay-create', who.storeId, ORDERS_PER_HOUR, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many payment attempts — try again in a while.', code: 'too_many' })
+  }
   const { kind, itemId, acceptTerms, termsVersion, platform } = req.body || {}
   const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
   try {
@@ -151,6 +162,7 @@ router.post('/api/b2b/payments', async (req, res) => {
 router.get('/api/b2b/payments/:orderId', async (req, res) => {
   const who = await requireStore(req, res)
   if (!who) return
+  if (!/^b2b_[A-Za-z0-9_]{1,80}$/.test(req.params.orderId)) return res.status(404).json({ error: 'Order not found.', code: 'unknown_order' })
   try {
     return res.json(await verifyAndApplyB2BOrder(req.params.orderId, { storeId: who.storeId }))
   } catch (err) {

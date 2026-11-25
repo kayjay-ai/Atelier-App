@@ -1,18 +1,20 @@
-import { consumeCredits, refundCredits, creditContextFromBody, getCreditStatus } from './credits.mjs'
+import { consumeCredits, refundCredits, getCreditStatus } from './credits.mjs'
 import { consumeClientCredit, refundClientCredit } from './clients.mjs'
 import { reserveTryOn, refundTryOn } from './membership.mjs'
 import { featureSpec } from './features.mjs'
 import { ATELIER_BUSY_MESSAGE } from './fallbacks.mjs'
+import { isMissingSchema } from './db.mjs'
 
 // =============================================================================
 // Spending credits on an AI call: one module for every ledger a caller can
 // spend from.
-//   partner — a website-embed partner (body.companyId) → lib/credits.mjs
+//   partner — a website-embed partner (a VERIFIED embed session, worked out by
+//             the route; never a company named in the request body) → lib/credits.mjs
 //   store   — a B2B store login                       → lib/clients.mjs
 //   member  — a B2C member                            → lib/membership.mjs
 // Store and member ledgers are charged for try-ons only (features.mjs `ledgers`).
 //
-//   const spend = await spender.reserve({ feature, body, caller })
+//   const spend = await spender.reserve({ feature, partner, caller })
 //   if (!spend.ok) return res.status(spend.status).json(spend.body)
 //   ...run the AI call...
 //   on failure:  await spend.refund()          (idempotent)
@@ -40,7 +42,8 @@ export const realLedgers = {
 const busy = (type, err) => ({
   ok: false,
   status: 503,
-  body: { fallback: true, retryable: true, message: ATELIER_BUSY_MESSAGE, error: { status: 503, type, message: err?.message } },
+  // The database error itself stays in the server log.
+  body: { fallback: true, retryable: true, message: ATELIER_BUSY_MESSAGE, error: { status: 503, type, message: 'Credit check failed.' } },
 })
 
 const STORE_REFUSED = {
@@ -52,15 +55,16 @@ const STORE_REFUSED = {
 
 export function createSpender(ledgers = realLedgers) {
   /**
-   * @param {{ feature: string, body?: object, caller?: { user?: object, store?: object, device?: object } }} p
+   * @param {{ feature: string, partner?: { companyId: string, userId?: string|null, guestId?: string|null, referrerOrigin?: string|null } | null, caller?: { user?: object, store?: object, device?: object } }} p
+   *   partner — the embed partner that pays (routes/ai.mjs payerOf), or null
    * @returns {Promise<{ ok: true, ledger: string, refund: () => Promise<void>, balances: () => object } | { ok: false, status: number, body: object }>}
    */
-  async function reserve({ feature, body = {}, caller = {} }) {
+  async function reserve({ feature, partner = null, caller = {} }) {
     const spec = featureSpec(feature)
-    const partnerCtx = creditContextFromBody(body)
+    const partnerCtx = partner
 
     // Embed partners pay per call from their own pool, whoever the user is.
-    if (partnerCtx.companyId) {
+    if (partnerCtx?.companyId) {
       if (spec.partnerCost <= 0) {
         return granted('partner', null, { credits: await ledgers.partner.status(partnerCtx).catch(() => null) })
       }
@@ -119,9 +123,15 @@ export function createSpender(ledgers = realLedgers) {
       try {
         reservation = await ledgers.member.charge(user.id)
       } catch (err) {
-        // Fail open (e.g. migration not yet applied) so paying users aren't blocked.
-        console.error('[Atelier] member credit charge failed — allowing this call:', err?.message)
-        return granted('member', null, { membership: null })
+        // Only a missing migration lets the call through (so members aren't
+        // blocked before credit-packs.sql is applied). Any other failure refuses
+        // it: a free try-on on every database hiccup would cost real money.
+        if (isMissingSchema(err)) {
+          console.error('[Atelier] member credits not set up — allowing this call:', err?.message)
+          return granted('member', null, { membership: null })
+        }
+        console.error('[Atelier] member credit charge failed:', err?.message)
+        return busy('CreditCheckFailed', err)
       }
       if (!reservation.allowed) {
         console.info(`[Atelier] ${feature}: member ${user.id} is out of credits`)
@@ -139,7 +149,8 @@ export function createSpender(ledgers = realLedgers) {
       return granted('member', () => ledgers.member.refund(user.id), { membership: reservation.membership ?? null })
     }
 
-    // Anonymous (no token, e.g. the web demo): nothing to charge.
+    // Anonymous: nothing to charge. Routes refuse anonymous AI calls whenever a
+    // database is configured (routes/ai.mjs), so this is local development only.
     return granted('none', null, {})
   }
 

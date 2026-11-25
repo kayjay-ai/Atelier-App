@@ -8,7 +8,21 @@ import { serviceDb } from './db.mjs'
 // identity. Atelier session tokens are HS256 JWTs signed with ATELIER_EMBED_SECRET.
 // =============================================================================
 
-const SESSION_SECRET = process.env.ATELIER_EMBED_SECRET || 'dev-atelier-embed-session-secret-change-me'
+// The key for Atelier's embed session tokens. A built-in development key is used
+// only outside production; in production, without ATELIER_EMBED_SECRET, embed
+// sessions are switched off (anyone could sign tokens with a key in the source).
+const DEV_SESSION_SECRET = 'dev-atelier-embed-session-secret-change-me'
+function sessionSecret() {
+  const own = (process.env.ATELIER_EMBED_SECRET || '').trim()
+  if (own) return own
+  return process.env.NODE_ENV === 'production' ? null : DEV_SESSION_SECRET
+}
+
+/** True when embed sessions can be issued and checked. */
+export function embedSessionsEnabled() {
+  return !!sessionSecret()
+}
+
 const SESSION_TTL_SEC = Number(process.env.EMBED_SESSION_TTL_SEC ?? 3600) // 1h; refreshable
 
 const missingTable = (msg) => !!msg && /does not exist|schema cache|could not find the table/i.test(msg)
@@ -61,9 +75,11 @@ export async function findOrCreateEmbedUser(clientId, externalUserId, { name, em
  *  `features` (enabled_features map) is embedded so the server can enforce per-call
  *  and the frontend can hide disabled features — no extra round-trip. */
 export function mintSession({ atelierUserId, clientId, externalUserId, name, email, features }) {
+  const secret = sessionSecret()
+  if (!secret) throw new Error('embed sessions are off: ATELIER_EMBED_SECRET is not set')
   return signJwt(
     { sub: atelierUserId, cid: clientId, ext: externalUserId, name: name ?? null, email: email ?? null, feat: features ?? null, kind: 'embed' },
-    SESSION_SECRET,
+    secret,
     { expiresInSec: SESSION_TTL_SEC },
   )
 }
@@ -71,8 +87,10 @@ export function mintSession({ atelierUserId, clientId, externalUserId, name, ema
 /** Verify an Atelier embed session token from an Authorization header. Returns the
  *  session claims { atelierUserId, clientId, externalUserId, name, email, features } or null. */
 export function verifySession(token) {
+  const secret = sessionSecret()
+  if (!secret) return null
   try {
-    const p = verifyJwt(token, SESSION_SECRET)
+    const p = verifyJwt(token, secret)
     if (p.kind !== 'embed' || !p.sub || !p.cid || !p.ext) return null
     return { atelierUserId: p.sub, clientId: p.cid, externalUserId: p.ext, name: p.name, email: p.email, features: p.feat ?? null }
   } catch {
@@ -85,6 +103,16 @@ export function embedSessionFromRequest(req) {
   const h = req.headers?.authorization || ''
   const m = /^Bearer\s+(.+)$/i.exec(h)
   return m ? verifySession(m[1].trim()) : null
+}
+
+/**
+ * The embed session an AI call carries: the X-Embed-Session header, else an
+ * embed token sent as Authorization: Bearer. null when neither verifies.
+ */
+export function embedSessionOf(req) {
+  const raw = req.headers?.['x-embed-session']
+  if (typeof raw === 'string' && raw.trim()) return verifySession(raw.trim())
+  return embedSessionFromRequest(req)
 }
 
 export const SESSION_LIFETIME_SEC = SESSION_TTL_SEC

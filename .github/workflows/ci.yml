@@ -1,0 +1,35 @@
+# Checks every push to main and every pull request: the same commands as
+# locally (README "Daily workflow"). No secrets are used: the tests run with no
+# database, Gemini or Cashfree, and the web build uses the committed public
+# frontend/.env.production.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build:web
+      # Fails only on a critical advisory in what ships (the API and the app),
+      # so a new critical one is seen at once; lower ones are handled in batches.
+      - run: npm audit --omit=dev --audit-level=critical

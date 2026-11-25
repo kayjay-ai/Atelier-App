@@ -163,27 +163,42 @@ export async function consumeCredits({
     }
   }
 
-  if (company.credit_balance < cost) {
-    return {
-      ok: false,
-      charged: 0,
-      error: INSUFFICIENT_COMPANY,
-      code: 'CompanyBalanceExceeded',
-      status: await getCreditStatus({ companyId, userId, guestId, referrerOrigin }),
-    }
-  }
+  const outOfCredits = async () => ({
+    ok: false,
+    charged: 0,
+    error: INSUFFICIENT_COMPANY,
+    code: 'CompanyBalanceExceeded',
+    status: await getCreditStatus({ companyId, userId, guestId, referrerOrigin }),
+  })
+  if (company.credit_balance < cost) return outOfCredits()
 
   let ledgerId = null
   const admin = serviceDb()
   if (admin) {
-    const newBalance = company.credit_balance - cost
-    const { error: updateError } = await admin
-      .from('companies')
-      .update({ credit_balance: newBalance, updated_at: new Date().toISOString() })
-      .eq('id', companyId)
-      .eq('credit_balance', company.credit_balance)
-
-    if (updateError) throw updateError
+    // Optimistic debit: it only applies while the balance is still the one just
+    // read, so two calls at once can't both spend the same credit. When another
+    // call moved the balance first, read it again and retry.
+    let newBalance = null
+    for (let attempt = 0; attempt < 5 && newBalance === null; attempt++) {
+      if (attempt > 0) {
+        const { data: fresh, error: freshErr } = await admin.from('companies')
+          .select('credit_balance').eq('id', companyId).eq('active', true).maybeSingle()
+        if (freshErr) throw freshErr
+        if (!fresh) return { ok: false, charged: 0, error: UNKNOWN_COMPANY, code: 'UnknownCompany' }
+        company.credit_balance = fresh.credit_balance
+        if (company.credit_balance < cost) return outOfCredits()
+      }
+      const next = company.credit_balance - cost
+      const { data: moved, error: updateError } = await admin
+        .from('companies')
+        .update({ credit_balance: next, updated_at: new Date().toISOString() })
+        .eq('id', companyId)
+        .eq('credit_balance', company.credit_balance)
+        .select('id')
+      if (updateError) throw updateError
+      if (moved?.length) newBalance = next
+    }
+    if (newBalance === null) throw new Error('partner balance kept changing; charge not applied')
 
     const { data: ledgerRow, error: insertError } = await admin.from('credit_ledger').insert({
       company_id: companyId,
@@ -194,7 +209,7 @@ export async function consumeCredits({
       credits: cost,
     }).select('id').single()
     if (insertError) {
-      await admin.from('companies').update({ credit_balance: company.credit_balance }).eq('id', companyId)
+      await addBack(admin, companyId, cost) // relative, so a concurrent charge isn't overwritten
       throw insertError
     }
 
@@ -234,6 +249,23 @@ export async function consumeCredits({
 }
 
 /**
+ * Give credits back to a partner: an optimistic add, as in consumeCredits,
+ * retried while a concurrent charge moves the balance. False when it never applied.
+ */
+async function addBack(admin, companyId, credits) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: row, error } = await admin.from('companies').select('credit_balance').eq('id', companyId).maybeSingle()
+    if (error || !row) throw error ?? new Error('unknown company')
+    const { data: updated, error: upErr } = await admin.from('companies')
+      .update({ credit_balance: row.credit_balance + credits, updated_at: new Date().toISOString() })
+      .eq('id', companyId).eq('credit_balance', row.credit_balance).select('id')
+    if (upErr) throw upErr
+    if (updated?.length) return true
+  }
+  return false
+}
+
+/**
  * Undo one consumeCredits charge (the AI call failed): delete its ledger row,
  * so the per-user limit counts it no more, and give the credits back. The
  * ledger only holds positive amounts, so a refund removes the row instead of
@@ -255,17 +287,9 @@ export async function refundCredits({ companyId, ledgerId, credits }) {
       .from('credit_ledger').delete().eq('id', ledgerId).select('id')
     if (delErr) throw delErr
     if (!removed?.length) return // already refunded
-    // Optimistic add-back, as in consumeCredits: retry if a concurrent charge moved the balance.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const { data: row, error } = await admin.from('companies').select('credit_balance').eq('id', companyId).maybeSingle()
-      if (error || !row) throw error ?? new Error('unknown company')
-      const { data: updated, error: upErr } = await admin.from('companies')
-        .update({ credit_balance: row.credit_balance + credits, updated_at: new Date().toISOString() })
-        .eq('id', companyId).eq('credit_balance', row.credit_balance).select('id')
-      if (upErr) throw upErr
-      if (updated?.length) return
+    if (!await addBack(admin, companyId, credits)) {
+      console.warn(`[Atelier] refundCredits: balance for ${companyId} kept changing; ledger row removed, balance not restored`)
     }
-    console.warn(`[Atelier] refundCredits: balance for ${companyId} kept changing; ledger row removed, balance not restored`)
   } catch (err) {
     console.warn('[Atelier] refundCredits failed:', err?.message)
   }

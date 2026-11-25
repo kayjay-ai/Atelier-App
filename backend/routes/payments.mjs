@@ -5,6 +5,10 @@ import { getMembership } from '../lib/membership.mjs'
 import { BillingError } from '../lib/b2bBilling.mjs'
 import { creditPack, handleWebhook } from '../lib/payments.mjs'
 import { callerOf } from '../lib/identity.mjs'
+import { allow } from '../lib/rateLimit.mjs'
+
+// Orders one account may start per hour (each is a Cashfree order and a row).
+const ORDERS_PER_HOUR = 20
 
 // B2C credit packs (the B2B store's plans and top-ups are in routes/b2b.mjs).
 // Rules and trust model: lib/payments.mjs.
@@ -32,6 +36,9 @@ router.post('/api/payments/create', async (req, res) => {
   if (!cashfreeConfigured()) return res.status(400).json({ error: 'Payments are not configured on the server.' })
   const { user } = await callerOf(req)
   if (!user) return res.status(401).json({ error: 'Sign in to buy credits.' })
+  if (!allow('pay-create', user.id, ORDERS_PER_HOUR, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many payment attempts — try again in a while.' })
+  }
   try {
     return res.json(await creditPack.createOrder({
       user,
@@ -53,6 +60,7 @@ router.get('/api/payments/status/:orderId', async (req, res) => {
   const { user } = await callerOf(req)
   if (!user) return res.status(401).json({ error: 'Sign in first.' })
   const { orderId } = req.params
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(orderId)) return res.status(404).json({ error: 'Order not found.' })
   try {
     const r = await creditPack.verifyAndApply(orderId, { userId: user.id })
     console.log(`[Atelier] payments/status: order ${orderId} → ${r.orderStatus} (paid=${r.paid})`)

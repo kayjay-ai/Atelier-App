@@ -1,5 +1,5 @@
 import express from 'express'
-import { ownerOf } from '../lib/identity.mjs'
+import { callerOf, ownerOf } from '../lib/identity.mjs'
 import { clientIp } from '../lib/rateLimit.mjs'
 import {
   OwnerError, startVerification, resendCode, confirmCode, tokenStatus, setPassword, login, logout,
@@ -168,6 +168,7 @@ router.delete('/api/owner/notifications/:id', ownerRoute('owner notification del
 
 // ── Store manager: the invite link (/invite?token=… in the web app) ──────────
 router.get('/api/invites/:token', route('read invite', (req) => readInvite(req.params.token, clientOf(req))))
-// Body: { password } (not needed when the email already has an Atelier account).
-router.post('/api/invites/:token/accept', route('accept invite', (req) =>
-  acceptInvite(req.params.token, { password: body(req).password }, clientOf(req))))
+// Body: { password } for a new login. An email that already has a confirmed
+// Atelier account accepts signed in as that account (its own Bearer token).
+router.post('/api/invites/:token/accept', route('accept invite', async (req) =>
+  acceptInvite(req.params.token, { password: body(req).password }, { ...clientOf(req), user: (await callerOf(req)).user })))

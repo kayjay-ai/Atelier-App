@@ -36,22 +36,20 @@ export async function garmentFromUrl(url) {
   }
 
   const TIMEOUT_MS = 8000
+  const MAX_BYTES = 15 * 1024 * 1024 // a product page or its image; bigger is refused
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
 
   let html = ''
   try {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
     const pageRes = await safeFetch(url, {
       headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-      signal: ctrl.signal,
+      timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES,
     })
-    clearTimeout(timer)
     if (!pageRes.ok) throw new Error(`Page responded ${pageRes.status}`)
 
     // If the URL points directly at an image, use it as-is instead of scraping HTML.
     const contentType = pageRes.headers.get('content-type')?.split(';')[0]?.trim() || ''
-    if (contentType.startsWith('image/')) {
+    if (contentType.startsWith('image/') && !contentType.includes('svg')) {
       const buf = Buffer.from(await pageRes.arrayBuffer())
       const imageBase64 = `data:${contentType};base64,${buf.toString('base64')}`
       let name
@@ -163,12 +161,11 @@ export async function garmentFromUrl(url) {
   let imageBase64 = ''
   let mimeType = 'image/jpeg'
   try {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
-    const imgRes = await safeFetch(imageUrl, { headers: { 'User-Agent': UA }, signal: ctrl.signal })
-    clearTimeout(timer)
+    const imgRes = await safeFetch(imageUrl, { headers: { 'User-Agent': UA }, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES })
     if (!imgRes.ok) throw new Error(`Image responded ${imgRes.status}`)
-    mimeType = imgRes.headers.get('content-type')?.split(';')[0] || 'image/jpeg'
+    mimeType = imgRes.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || 'image/jpeg'
+    if (mimeType === 'application/octet-stream' || mimeType === 'binary/octet-stream') mimeType = 'image/jpeg'
+    if (!mimeType.startsWith('image/') || mimeType.includes('svg')) throw new Error(`not a raster image (${mimeType})`)
     const buf = Buffer.from(await imgRes.arrayBuffer())
     imageBase64 = `data:${mimeType};base64,${buf.toString('base64')}`
   } catch (err) {

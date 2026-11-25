@@ -191,6 +191,12 @@ export async function grantCredits(orderId, { paidAmount } = {}) {
   }
 
   const row = rows[0]
+  if (!row.user_id) {
+    // The account was deleted after ordering (keep-payment-records.sql keeps the
+    // order with no user): nobody to credit. Recorded as paid; refund by hand if needed.
+    console.error(`[Atelier] grantCredits: order ${orderId} was paid but its account no longer exists — no credits granted`)
+    return { granted: false, userId: null, membership: null, review: true }
+  }
   const { error: addErr } = await admin.rpc('add_credits', {
     p_user_id: row.user_id,
     p_amount: row.credits_granted,

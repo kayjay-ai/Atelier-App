@@ -8,14 +8,15 @@ import { STYLE_FALLBACK, COLOR_FALLBACK, ATELIER_BUSY_MESSAGE } from '../lib/fal
 import { describeDataUrl, fetchGarmentAsDataUrl, runTryOnGeneration, tryOnUserMessage } from '../lib/tryon.mjs'
 import { askJson, markFallback, imagePart, measurementsLine, imageClient, IMAGE_MODEL, describeGeminiError, demoMode, DEMO_MESSAGE } from '../lib/ai.mjs'
 import { spender } from '../lib/spend.mjs'
-import { featureSpec } from '../lib/features.mjs'
+import { featureSpec, RATE_WINDOW_MS, PER_IP_AI_CALLS, GARMENT_LINK_PER_CALLER } from '../lib/features.mjs'
 import { creditContextFromBody } from '../lib/credits.mjs'
 import { clientActive } from '../lib/clients.mjs'
 import { suspendedByExpiry } from '../lib/b2bBilling.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { membershipEnabled } from '../lib/membership.mjs'
-import { verifySession } from '../lib/embedSession.mjs'
+import { embedSessionOf } from '../lib/embedSession.mjs'
 import { callerOf } from '../lib/identity.mjs'
+import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { garmentFromUrl } from '../lib/garmentFromUrl.mjs'
 import { cleanSwatches } from '../lib/colorSwatch.mjs'
 
@@ -23,9 +24,13 @@ import { cleanSwatches } from '../lib/colorSwatch.mjs'
 // The AI features. Every one runs the same steps, in this order:
 //   1. gates     — embed-partner toggle, B2B store paused / feature off (features.mjs)
 //   2. validate  — a bad request is refused before anything is charged
-//   3. reserve   — spend a credit (lib/spend.mjs; free features charge nothing)
-//   4. ask       — the Gemini call (lib/ai.mjs)
-//   5. answer    — the result, or a marked fallback with the credit refunded
+//   3. payer     — who pays: a verified embed partner, or a signed-in member /
+//                  store. Anonymous calls are refused whenever a database is
+//                  configured (only local development runs without one).
+//   4. limit     — per-caller and per-IP call limits (features.mjs perCaller)
+//   5. reserve   — spend a credit (lib/spend.mjs; free features charge nothing)
+//   6. ask       — the Gemini call (lib/ai.mjs)
+//   7. answer    — the result, or a marked fallback with the credit refunded
 // =============================================================================
 
 const router = express.Router()
@@ -33,17 +38,84 @@ export default router
 
 const hasBearer = (req) => /^Bearer\s+/i.test(req.headers.authorization || '')
 
-/** True when an embed session (X-Embed-Session) has this feature switched off. */
+/** True when the caller's embed session has this feature switched off. */
 function embedFeatureOff(req, embedKey) {
-  const raw = req.headers['x-embed-session']
-  if (!raw) return false
-  const session = verifySession(String(raw))
-  if (!session) return false // invalid/expired embed token → the feature keeps its own gating
+  const session = embedSessionOf(req)
+  if (!session) return false // no embed session → the feature keeps its own gating
   if (session.features?.[embedKey] === false) {
     console.info(`[Atelier] blocked ${embedKey} for ${session.clientId}:${session.externalUserId} (disabled)`)
     return true
   }
   return false
+}
+
+const refusal = (res, status, type, message, { retryable = false } = {}) => {
+  res.status(status).json({ fallback: true, retryable, message, error: { status, type, message } })
+  return null
+}
+
+/**
+ * Step 3: who pays for this call. Sends the refusal and returns null when the
+ * caller can't be trusted. Returns { partner, caller, key }:
+ *   partner — the embed partner paying (credits.mjs context), or null. It comes
+ *             only from a VERIFIED embed session; a companyId in the body must
+ *             match it. (Without a database — local development — the body's
+ *             companyId is used as before.)
+ *   caller  — the Supabase caller (lib/identity.mjs) when not a partner
+ *   key     — who the call limits count against
+ */
+async function payerOf(req, res) {
+  const asked = creditContextFromBody(req.body || {}).companyId
+  const session = embedSessionOf(req)
+  if (session) {
+    if (asked && String(asked) !== session.clientId) {
+      return refusal(res, 403, 'ClientMismatch', 'This embed session belongs to another partner.')
+    }
+    return {
+      // credit_ledger.user_id references profiles, so an embed user is kept as a guest id.
+      partner: { companyId: session.clientId, userId: null, guestId: `${session.clientId}:${session.externalUserId}`, referrerOrigin: null },
+      caller: {},
+      key: `embed:${session.clientId}:${session.externalUserId}`,
+    }
+  }
+  if (asked) {
+    if (membershipEnabled()) return refusal(res, 401, 'InvalidSession', 'Your session expired — reload the page to sign in again.')
+    const partner = creditContextFromBody(req.body || {})
+    return { partner, caller: {}, key: `dev-partner:${partner.userId ?? partner.guestId ?? clientIp(req)}` }
+  }
+  const caller = await callerOf(req)
+  if (caller.tokenInvalid) {
+    return refusal(res, 401, 'InvalidToken', 'Your session expired — please sign in again to keep trying things on.')
+  }
+  const key = caller.device ? `device:${caller.device.id}` : caller.user ? `user:${caller.user.id}` : `ip:${clientIp(req)}`
+  return { partner: null, caller, key }
+}
+
+/** Sends a 401 and returns true for an anonymous caller while a database is configured. */
+function refuseAnonymous(res, payer) {
+  if (payer.partner || payer.caller.user || !membershipEnabled()) return false
+  refusal(res, 401, 'SignInRequired', 'Sign in to use this feature.')
+  return true
+}
+
+/** Step 4. Sends a 429 and returns true when the caller or its IP is over the limit. */
+function rateLimited(req, res, name, perCaller, payer) {
+  const ok = allow('ai-ip', clientIp(req), PER_IP_AI_CALLS, RATE_WINDOW_MS)
+    && allow(`ai-${name}`, payer.key, perCaller, RATE_WINDOW_MS)
+  if (ok) return false
+  console.warn(`[Atelier] ${name}: rate limited (${payer.key})`)
+  res.set('Retry-After', '60')
+  refusal(res, 429, 'RateLimited', 'You’re going a little fast — wait a minute and try again.', { retryable: true })
+  return true
+}
+
+/** Steps 3 + 4 for a feature; null when a refusal was sent. */
+async function admit(req, res, feature) {
+  const payer = await payerOf(req, res)
+  if (!payer) return null
+  if (refuseAnonymous(res, payer)) return null
+  if (rateLimited(req, res, feature, featureSpec(feature).perCaller, payer)) return null
+  return payer
 }
 
 async function storeBlockedMessage(store, storeKey) {
@@ -74,7 +146,7 @@ async function gateBlocked(req, res, feature, { storeLookupRequired = false } = 
     if (!storeLookupRequired) return false
     res.status(503).json({
       fallback: true, retryable: true, message: ATELIER_BUSY_MESSAGE,
-      error: { status: 503, type: 'CompanyLookupFailed', message: storeError.message },
+      error: { status: 503, type: 'CompanyLookupFailed', message: 'Store lookup failed.' },
     })
     return true
   }
@@ -93,8 +165,9 @@ async function textFeature(req, res, { feature, validate, ask, fallback }) {
   if (invalid) return res.status(400).json(invalid)
   // DEMO_MODE: a marked stand-in, before any credit is reserved.
   if (demoMode()) return res.json(markFallback(fallback(body, 'demo'), 'demo'))
-  const caller = featureSpec(feature).ledgers ? await callerOf(req) : {}
-  const spend = await spender.reserve({ feature, body, caller })
+  const payer = await admit(req, res, feature)
+  if (!payer) return
+  const spend = await spender.reserve({ feature, partner: payer.partner, caller: payer.caller })
   if (!spend.ok) return res.status(spend.status).json(spend.body)
   const out = await ask(body)
   if (out.ok) return res.json(out.data)
@@ -252,6 +325,9 @@ router.post('/api/safety/check', async (req, res) => {
     })
   }
   if (!imageBase64) return res.json({ safe: true })
+  // The vision check is a Gemini call: same caller rules and limits as the other features.
+  if (demoMode()) return res.json(markFallback({ safe: true }, 'demo'))
+  if (!(await admit(req, res, 'safety'))) return
   const out = await askJson({
     label: 'Safety check',
     parts: [
@@ -266,7 +342,11 @@ router.post('/api/safety/check', async (req, res) => {
 // ── Garment from a product link ─────────────────────────────────────────────
 router.post('/api/garment/from-url', async (req, res) => {
   const { url } = req.body || {}
-  if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url is required.' })
+  if (!url || typeof url !== 'string' || url.length > 2048) return res.status(400).json({ error: 'url is required.' })
+  // The server fetches the page for the caller: signed-in callers only, and limited.
+  const payer = await payerOf(req, res)
+  if (!payer || refuseAnonymous(res, payer)) return
+  if (rateLimited(req, res, 'garment_from_url', GARMENT_LINK_PER_CALLER, payer)) return
   const { status, body } = await garmentFromUrl(url)
   return res.status(status).json(body)
 })
@@ -299,19 +379,14 @@ router.post('/api/tryon', async (req, res) => {
     })
   }
 
-  // Embed partners pay from their own pool, so their users skip the member and
-  // store gates. Everyone else: a bad token is refused rather than treated as
-  // anonymous, and a store login honours its status, feature toggle and iPad block.
-  let caller = {}
-  if (!creditContextFromBody(body).companyId) {
-    caller = await callerOf(req)
-    if (caller.tokenInvalid) {
-      return res.status(401).json({
-        fallback: true,
-        message: 'Your session expired — please sign in again to keep trying things on.',
-        error: { status: 401, type: 'InvalidToken', message: 'Invalid or expired Supabase token.' },
-      })
-    }
+  // Embed partners (a verified embed session) pay from their own pool, so their
+  // users skip the member and store gates. Everyone else: a bad token is refused
+  // rather than treated as anonymous, and a store login honours its status,
+  // feature toggle and iPad block.
+  const payer = await payerOf(req, res)
+  if (!payer) return
+  const { caller } = payer
+  if (!payer.partner) {
     if (await gateBlocked(req, res, 'tryon', { storeLookupRequired: true })) return
     if (caller.device?.status === 'blocked') {
       const msg = 'This device has been blocked — contact your Atelier admin.'
@@ -332,6 +407,11 @@ router.post('/api/tryon', async (req, res) => {
       error: { status: null, type: 'DemoMode', message: 'DEMO_MODE is on: no Gemini call.' },
     })
   }
+
+  // A live generation (and any fetch of the garment link) needs a caller who
+  // pays, within the call limits.
+  if (refuseAnonymous(res, payer)) return
+  if (rateLimited(req, res, 'tryon', featureSpec('tryon').perCaller, payer)) return
 
   // Validate before charging.
   if (!userPhotoBase64) {
@@ -364,7 +444,7 @@ router.post('/api/tryon', async (req, res) => {
   const garmentImage = describeDataUrl(resolvedGarmentBase64)
   console.log(`[Atelier] /api/tryon: user photo (${userPhoto.mimeType}, ${userPhoto.bytes} bytes), garment (${garmentImage.mimeType}, ${garmentImage.bytes} bytes), product=${productId || 'n/a'}`)
 
-  const spend = await spender.reserve({ feature: 'tryon', body, caller })
+  const spend = await spender.reserve({ feature: 'tryon', partner: payer.partner, caller })
   if (!spend.ok) return res.status(spend.status).json(spend.body)
 
   try {
@@ -383,6 +463,8 @@ router.post('/api/tryon', async (req, res) => {
       console.error('[Atelier] Hint: ensure billing is enabled on your Google AI Studio / Cloud project for image-generation models.')
     }
     // A specific reason (e.g. the photo was refused) won't change on retry; "busy" will.
-    return res.json({ fallback: true, retryable: !friendly, message: friendly ?? ATELIER_BUSY_MESSAGE, error: errorInfo })
+    // Gemini's own error text stays in the server log; production answers carry only its status and type.
+    const shown = process.env.NODE_ENV === 'production' ? { ...errorInfo, message: 'Generation failed.' } : errorInfo
+    return res.json({ fallback: true, retryable: !friendly, message: friendly ?? ATELIER_BUSY_MESSAGE, error: shown })
   }
 })

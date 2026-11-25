@@ -7,7 +7,8 @@ module.exports = {
       name: 'atelier-api',
       cwd: '/srv/atelier/current/backend',
       script: 'index.mjs',
-      env: { NODE_ENV: 'production' },
+      // HOST: listen on loopback only; Caddy (same machine) is the one way in.
+      env: { NODE_ENV: 'production', HOST: '127.0.0.1' },
       max_memory_restart: '600M',
       time: true,
     },

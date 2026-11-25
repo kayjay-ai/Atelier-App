@@ -31,7 +31,7 @@ const memberCaller = { user: { id: 'u2' } }
 
 test('embed partner: charged, and refunded exactly once on failure', async () => {
   const { ledgers, calls } = fakeLedgers()
-  const spend = await createSpender(ledgers).reserve({ feature: 'style', body: { companyId: 'verve', userId: 'x' } })
+  const spend = await createSpender(ledgers).reserve({ feature: 'style', partner: { companyId: 'verve', guestId: 'verve:x' } })
   assert.equal(spend.ok, true)
   assert.equal(spend.ledger, 'partner')
   assert.deepEqual(spend.balances().credits, { companyRemaining: 9 })
@@ -42,7 +42,7 @@ test('embed partner: charged, and refunded exactly once on failure', async () =>
 
 test('embed partner: out of credits is a 402 paywall', async () => {
   const { ledgers } = fakeLedgers({ partner: { ok: false, error: 'used up', code: 'CompanyBalanceExceeded' } })
-  const spend = await createSpender(ledgers).reserve({ feature: 'tryon', body: { companyId: 'verve', userId: 'x' } })
+  const spend = await createSpender(ledgers).reserve({ feature: 'tryon', partner: { companyId: 'verve', guestId: 'verve:x' } })
   assert.equal(spend.ok, false)
   assert.equal(spend.status, 402)
   assert.equal(spend.body.paywall, true)
@@ -50,7 +50,7 @@ test('embed partner: out of credits is a 402 paywall', async () => {
 
 test('embed partner: a free feature charges nothing', async () => {
   const { ledgers, calls } = fakeLedgers()
-  const spend = await createSpender(ledgers).reserve({ feature: 'size', body: { companyId: 'verve', userId: 'x' } })
+  const spend = await createSpender(ledgers).reserve({ feature: 'size', partner: { companyId: 'verve', guestId: 'verve:x' } })
   assert.equal(spend.ok, true)
   assert.deepEqual(calls, [])
 })
@@ -86,11 +86,22 @@ test('store and member ledgers are only charged for try-ons', async () => {
   assert.deepEqual(calls, [])
 })
 
-test('a failing ledger answers 503 (store) or fails open (member)', async () => {
+test('a failing ledger answers 503; only a missing migration lets a member through', async () => {
   const boom = async () => { throw new Error('db down') }
   const { ledgers } = fakeLedgers()
   const r = await createSpender({ ...ledgers, store: { ...ledgers.store, charge: boom } }).reserve({ feature: 'tryon', caller: storeCaller })
   assert.equal(r.status, 503)
   const m = await createSpender({ ...ledgers, member: { ...ledgers.member, charge: boom } }).reserve({ feature: 'tryon', caller: memberCaller })
-  assert.equal(m.ok, true)
+  assert.equal(m.status, 503, 'a database error must not give a free try-on')
+  assert.equal(m.body.error.message, 'Credit check failed.', 'the database error text is not sent')
+  const missing = async () => { throw Object.assign(new Error('function consume_tryon does not exist'), { code: '42883' }) }
+  const open = await createSpender({ ...ledgers, member: { ...ledgers.member, charge: missing } }).reserve({ feature: 'tryon', caller: memberCaller })
+  assert.equal(open.ok, true)
+})
+
+test('a companyId in the request body is never a payer: only the partner the route verified', async () => {
+  const { ledgers, calls } = fakeLedgers()
+  const r = await createSpender(ledgers).reserve({ feature: 'tryon', body: { companyId: 'verve' }, caller: memberCaller })
+  assert.equal(r.ledger, 'member')
+  assert.deepEqual(calls, [['member.charge', 'u2']])
 })

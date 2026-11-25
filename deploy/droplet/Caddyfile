@@ -3,6 +3,11 @@
 # setup.sh copies this to /etc/caddy/Caddyfile with API_HOST replaced.
 API_HOST {
 	encode zstd gzip
+	# Refuse oversized requests here, before they reach Node (the API's own limit
+	# is 25 MB on the photo routes and 1 MB elsewhere).
+	request_body {
+		max_size 30MB
+	}
 	reverse_proxy 127.0.0.1:8787
 }
 
