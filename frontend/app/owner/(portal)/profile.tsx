@@ -130,6 +130,8 @@ export default function OwnerProfile() {
     setDetailsErr(null)
     if (!name.trim()) { setDetailsErr({ field: 'name', text: 'Enter your name.' }); return }
     if (detailsCode.length !== 6) { setDetailsErr({ field: 'code', text: 'Enter the 6-digit code from the email.' }); return }
+    // The code stays unused, so they can still make the change with it.
+    if (!dirty) { setDetailsErr({ text: 'Nothing has changed yet. Enter your new name or phone number above, then save.' }); return }
     setSaving(true)
     try {
       setProfile(await updateOwnerProfile({ name: name.trim(), phone: phone.trim(), code: detailsCode }))
@@ -242,7 +244,7 @@ export default function OwnerProfile() {
         {editing ? (
           <>
             <View style={{ marginTop: Space.sm }}>
-              <Banner tone="info" text={`To confirm it’s you, we sent a 6-digit code to ${detailsSentTo || me.owner.email}. Check your inbox (and spam). It expires in 10 minutes.`} />
+              <Banner tone="info" text={`Enter your new name or phone number first, then the 6-digit code we sent to ${detailsSentTo || me.owner.email} to confirm the change. Check your inbox (and spam). The code expires in 10 minutes.`} />
             </View>
             <View style={wide ? p.two : null}>
               <View style={wide ? { flex: 1 } : null}>
@@ -264,8 +266,7 @@ export default function OwnerProfile() {
             {detailsErr && !detailsErr.field && <View style={{ marginTop: Space.sm }}><Banner text={detailsErr.text} /></View>}
             <View style={p.saveRow}>
               <Btn small kind="ghost" label="Cancel" onPress={cancelEdit} disabled={saving} />
-              <Btn small label="Save changes" loading={saving} onPress={saveDetails}
-                disabled={!dirty || !name.trim() || detailsCode.length !== 6} />
+              <Btn small label="Save changes" loading={saving} onPress={saveDetails} disabled={detailsCode.length !== 6} />
             </View>
           </>
         ) : (
