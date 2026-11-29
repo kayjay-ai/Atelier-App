@@ -1,5 +1,5 @@
 import { createElement, useEffect, useRef, useState } from 'react'
-import { View, Text, Image, StyleSheet, Platform } from 'react-native'
+import { View, Text, Image, StyleSheet, Platform, useWindowDimensions } from 'react-native'
 import { create } from 'zustand'
 import { Colors, Typography, Space, Radius, Weight } from './theme'
 import { Notice, PillButton, Segmented, Sheet } from './ui'
@@ -51,6 +51,10 @@ function cameraError(e: unknown): string {
   return 'The camera couldn’t start. Try again, or choose a photo file instead.'
 }
 
+const SHEET_WIDTH = 760
+/** Everything in the window except the preview: title, hint, buttons, paddings and gaps (with room to spare). */
+const CONTROLS_HEIGHT = 310
+
 const TIMERS = [
   { value: '0', label: 'Off' },
   { value: '3', label: '3 s' },
@@ -69,6 +73,12 @@ function CameraSheet({ req }: { req: Request }) {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([])
   const [deviceId, setDeviceId] = useState<string | null>(null) // null = the front ("user") camera
   const [attempt, setAttempt] = useState(0)
+
+  // The preview is as big as fits: 16:9 at the window's width, but never so
+  // tall that the buttons below it fall out of the window on a short screen.
+  const win = useWindowDimensions()
+  const innerWidth = Math.min(SHEET_WIDTH, win.width - 2 * Space.base) - 2 * Space.lg
+  const frameHeight = Math.max(160, Math.min(innerWidth * 9 / 16, win.height * 0.9 - CONTROLS_HEIGHT))
 
   const stop = () => {
     stream.current?.getTracks().forEach((t) => t.stop())
@@ -142,8 +152,8 @@ function CameraSheet({ req }: { req: Request }) {
   }
 
   return (
-    <Sheet visible title="Take a photo" onClose={() => finish(null)} width={760}>
-      <View style={s.frame}>
+    <Sheet visible title="Take a photo" onClose={() => finish(null)} width={SHEET_WIDTH}>
+      <View style={[s.frame, { height: frameHeight }]}>
         {createElement('video', {
           ref: video, autoPlay: true, playsInline: true, muted: true, 'aria-label': 'Camera preview',
           // Kept rendered (a hidden <video> never starts in Chrome); see-through until live.
@@ -202,8 +212,8 @@ function CameraSheet({ req }: { req: Request }) {
 
 const s = StyleSheet.create({
   frame: {
-    // 16:9, like laptop webcams.
-    width: '100%', aspectRatio: 16 / 9, maxHeight: 460, backgroundColor: '#1F1D1C', borderRadius: Radius.lg,
+    // Height set from the window (CameraSheet): 16:9 like laptop webcams, or less on short screens.
+    width: '100%', backgroundColor: '#1F1D1C', borderRadius: Radius.lg,
     overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
   },
   frameText: { ...Typography.bodySmall, color: Colors.textOnDark, textAlign: 'center', paddingHorizontal: Space.lg },

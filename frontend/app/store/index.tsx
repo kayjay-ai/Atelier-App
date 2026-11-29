@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, ActivityIndicator,
+  View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, ActivityIndicator, Animated, Platform,
 } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { useAccountStore, usableCredits } from '../../lib/account'
@@ -93,13 +93,14 @@ export default function StoreHomeScreen() {
   }, [clearFinished, loadFolders, refreshAccount]))
 
   // Keep the selected customer's folder data (e.g. a newly added photo) fresh.
-  // Back from "New customer" with a garment waiting → that customer is chosen.
+  // Back from "New customer" with a try-on in progress (a garment or a customer
+  // on the card) → the new customer is chosen, replacing any earlier one.
   useEffect(() => {
-    if (!customer) {
-      const created = garment && customerId ? folders.find((f) => f.id === customerId) : null
-      if (created) setCustomer(created)
-      return
+    if ((garment || customer) && customerId && customerId !== customer?.id) {
+      const created = folders.find((f) => f.id === customerId)
+      if (created) { setCustomer(created); return }
     }
+    if (!customer) return
     const fresh = folders.find((f) => f.id === customer.id)
     if (fresh && fresh !== customer) setCustomer(fresh)
   }, [folders]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -113,15 +114,14 @@ export default function StoreHomeScreen() {
     setShowOriginal(false); setSizeState('idle'); setSizeResult(null); setSizeError(null)
   }
 
-  // A fresh upload always starts with "Choose customer"; only "Try another
-  // garment" keeps the customer it was just tried on.
-  async function uploadGarment(keepCustomer = false) {
+  // Uploading (or changing) the garment never drops the chosen customer: the
+  // card shows who it is for, and tapping the customer changes them.
+  async function uploadGarment() {
     setActionError(null)
     try {
       const uri = await pickImageDataUri('library', { quality: 0.85, allowsEditing: true })
       if (!uri) return
       resetResult()
-      if (!keepCustomer) { setCustomer(null); setCustomerId(null) }
       setGarment({ dataUri: uri })
     } catch (e: any) {
       setActionError(e?.message ?? 'Could not open the gallery.')
@@ -135,9 +135,14 @@ export default function StoreHomeScreen() {
     setCustomerId(folder.id)
   }
 
+  /** "Discard garment": only the garment goes; the chosen customer stays. */
   function removeGarment() {
     resetResult()
     setGarment(null)
+  }
+
+  function clearCustomer() {
+    resetResult()
     setCustomer(null)
     setCustomerId(null)
   }
@@ -229,9 +234,11 @@ export default function StoreHomeScreen() {
   function tryAnotherGarment() {
     resetResult()
     setGarment(null)
-    uploadGarment(true) // same customer stays selected
+    uploadGarment() // same customer stays selected
   }
 
+  // While a try-on runs, the garment and customer can't be swapped.
+  const generating = phase === 'generating'
   const resultName = customer ? `atelier-${customer.customerName.replace(/\s+/g, '-').toLowerCase()}.jpg` : 'atelier-tryon.jpg'
 
   return (
@@ -257,27 +264,46 @@ export default function StoreHomeScreen() {
         </View>
         {actionError && <Notice tone="error" text={actionError} onClose={() => setActionError(null)} />}
 
-        {/* ── Garment + actions ── */}
-        {garment && (
+        {/* ── Garment + customer + actions ──
+            Tap the garment to pick another from the device, tap the customer
+            to choose someone else. Each can be emptied on its own. */}
+        {(garment || customer) && (
           <Card variant="raised" style={s.work}>
             <View style={s.workRow}>
               <View style={s.workCol}>
                 <Text style={s.colLabel}>GARMENT</Text>
-                <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
-                <Field
-                  value={garment.name ?? ''}
-                  onChangeText={(t) => setGarment({ ...garment, name: t })}
-                  placeholder="Product or brand (optional)"
-                  containerStyle={{ marginTop: 0 }}
-                  accessibilityLabel="Product or brand"
-                />
+                {garment ? (
+                  <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85}
+                    accessibilityRole="button" accessibilityLabel="Change the garment" accessibilityHint="Pick another garment from this device">
+                    <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
+                    {!generating && <ChangeBadge />}
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={uploadGarment} accessibilityRole="button" accessibilityLabel="Upload garment">
+                    <Icon name="gallery" size={32} color={Colors.primaryDark} />
+                    <Text style={s.chooseText}>Upload garment</Text>
+                  </TouchableOpacity>
+                )}
+                {garment && (
+                  <Field
+                    value={garment.name ?? ''}
+                    onChangeText={(t) => setGarment({ ...garment, name: t })}
+                    placeholder="Product or brand (optional)"
+                    containerStyle={{ marginTop: 0 }}
+                    accessibilityLabel="Product or brand"
+                  />
+                )}
               </View>
               <View style={s.workCol}>
                 <Text style={s.colLabel}>{customer ? customer.customerName.toUpperCase() : 'CUSTOMER'}</Text>
                 {customer ? (
-                  customer.photoUrl
-                    ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
-                    : <View style={[s.workImg, s.workEmpty]}><Initials name={customer.customerName} size={44} /><Text style={s.muted}>No photo yet</Text></View>
+                  <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85}
+                    accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
+                    {customer.photoUrl
+                      ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
+                      : <View style={[s.workImg, s.workEmpty]}><Initials name={customer.customerName} size={44} /><Text style={s.muted}>No photo yet</Text></View>}
+                    {!generating && <ChangeBadge />}
+                  </TouchableOpacity>
                 ) : (
                   <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={() => setPickerOpen(true)} accessibilityRole="button" accessibilityLabel="Choose customer">
                     <Icon name="profile" size={32} color={Colors.primaryDark} />
@@ -287,14 +313,24 @@ export default function StoreHomeScreen() {
               </View>
             </View>
 
-            {phase === 'idle' && !customer && (
+            {phase === 'idle' && customer && !garment && (
               <View style={s.stack}>
-                <PillButton label="Choose customer" icon="profile" onPress={() => setPickerOpen(true)} />
-                <PillButton label="Remove garment" variant="ghost" size="sm" onPress={removeGarment} style={{ alignSelf: 'center' }} />
+                <PillButton label="Upload garment" icon="gallery" onPress={uploadGarment} />
+                <View style={s.linkRow}>
+                  <TextLink label="Change customer" tone="muted" onPress={() => setPickerOpen(true)} />
+                  <TextLink label="Clear customer" tone="muted" onPress={clearCustomer} />
+                </View>
               </View>
             )}
 
-            {phase === 'idle' && customer && (
+            {phase === 'idle' && !customer && garment && (
+              <View style={s.stack}>
+                <PillButton label="Choose customer" icon="profile" onPress={() => setPickerOpen(true)} />
+                <PillButton label="Discard garment" variant="ghost" size="sm" onPress={removeGarment} style={{ alignSelf: 'center' }} />
+              </View>
+            )}
+
+            {phase === 'idle' && customer && garment && (
               <View style={s.stack}>
                 {features.tryon && (
                   outOfCredits ? (
@@ -309,7 +345,7 @@ export default function StoreHomeScreen() {
                 )}
                 <View style={s.linkRow}>
                   <TextLink label="Change customer" tone="muted" onPress={() => setPickerOpen(true)} />
-                  <TextLink label="Remove garment" tone="muted" onPress={removeGarment} />
+                  <TextLink label="Discard garment" tone="muted" onPress={removeGarment} />
                 </View>
               </View>
             )}
@@ -317,7 +353,7 @@ export default function StoreHomeScreen() {
             {phase === 'generating' && customer && (
               <View style={s.generating} accessibilityLiveRegion="polite">
                 <ActivityIndicator color={Colors.primaryDark} />
-                <Text style={s.narration}>Draping the garment to {firstName(customer.customerName)}’s proportions…</Text>
+                <RotatingNarration lines={tryOnLines(firstName(customer.customerName))} />
                 <Text style={s.muted}>This takes 15–30 seconds.</Text>
               </View>
             )}
@@ -332,6 +368,14 @@ export default function StoreHomeScreen() {
                 ) : (
                   <PillButton label="Try again" icon="refresh" onPress={generate} />
                 )}
+              </View>
+            )}
+
+            {/* After a try-on (or a failed one) the customer and garment can still be swapped. */}
+            {(phase === 'result' || phase === 'failed') && (
+              <View style={s.linkRow}>
+                {customer && <TextLink label="Change customer" tone="muted" onPress={() => setPickerOpen(true)} />}
+                {garment && <TextLink label="Discard garment" tone="muted" onPress={removeGarment} />}
               </View>
             )}
           </Card>
@@ -448,7 +492,7 @@ export default function StoreHomeScreen() {
         </View>
 
         {/* ── How a try-on works: shown while nothing is in progress ── */}
-        {!garment && phase === 'idle' && (
+        {!garment && !customer && phase === 'idle' && (
           <View style={s.steps}>
             {[
               ['New customer', 'Create their folder and photograph them, head to feet.'],
@@ -475,6 +519,45 @@ export default function StoreHomeScreen() {
         onNewCustomer={() => { setPickerOpen(false); router.push('/store/new-customer') }}
         onClose={() => setPickerOpen(false)}
       />
+    </View>
+  )
+}
+
+/** What staff and the customer read while the try-on is drawn (15–30 seconds). */
+const tryOnLines = (name: string) => [
+  `Draping the garment to ${name}’s proportions…`,
+  'Letting the fabric fall just so…',
+  'Pinning the hem — no needles involved…',
+  'Setting the light so the colours stay true…',
+  'Asking the mirror for a second opinion…',
+  'Smoothing every crease. No iron required…',
+]
+
+/** One line at a time, fading into the next every few seconds, round and round. */
+function RotatingNarration({ lines, every = 3200 }: { lines: string[]; every?: number }) {
+  const [i, setI] = useState(0)
+  const fade = useRef(new Animated.Value(1)).current
+  useEffect(() => {
+    const native = Platform.OS !== 'web'
+    const t = setInterval(() => {
+      Animated.timing(fade, { toValue: 0, duration: 250, useNativeDriver: native }).start(() => {
+        setI((n) => (n + 1) % lines.length)
+        Animated.timing(fade, { toValue: 1, duration: 250, useNativeDriver: native }).start()
+      })
+    }, every)
+    return () => clearInterval(t)
+  }, [every, fade, lines.length])
+  return (
+    <Animated.Text style={[s.narration, { opacity: fade }]} accessibilityLiveRegion="polite">{lines[i]}</Animated.Text>
+  )
+}
+
+/** "Change" on a garment / customer picture that can be tapped to swap it. */
+function ChangeBadge() {
+  return (
+    <View style={s.changeBadge} pointerEvents="none">
+      <Icon name="edit" size={14} color={Colors.textOnDark} />
+      <Text style={s.changeText}>Change</Text>
     </View>
   )
 }
@@ -507,6 +590,11 @@ const s = StyleSheet.create({
   workEmpty: { alignItems: 'center', justifyContent: 'center', gap: Space.sm },
   choose: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
   chooseText: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary },
+  changeBadge: {
+    position: 'absolute', right: Space.sm, bottom: Space.sm, flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full, backgroundColor: 'rgba(42,39,37,0.78)',
+  },
+  changeText: { ...Typography.caption, ...Weight.semibold, color: Colors.textOnDark },
 
   stack: { gap: Space.md },
   body: { ...Typography.body },
