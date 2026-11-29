@@ -60,13 +60,14 @@ alter table public.b2b_owners add column if not exists failed_login_since timest
 alter table public.b2b_owners add column if not exists notify_prefs jsonb not null default '{}'::jsonb;
 create index if not exists b2b_owners_email_lower_idx on public.b2b_owners (lower(email));
 
--- ── 2. One-time codes (activation / password reset) ──────────────────────────
+-- ── 2. One-time codes (activation / password reset / profile change) ─────────
 -- code_hash and token_hash are HMACs keyed by the API; never plain text.
+-- 'profile' came later: an existing table gets it from owner-profile-code.sql.
 create table if not exists public.b2b_owner_otps (
   id               uuid primary key default gen_random_uuid(),
   company_id       uuid not null references public.b2b_companies (company_id) on delete cascade,
   email            text not null,
-  purpose          text not null check (purpose in ('activation', 'reset')),
+  purpose          text not null check (purpose in ('activation', 'reset', 'profile')),
   code_hash        text not null,
   expires_at       timestamptz not null,
   attempts         integer not null default 0,

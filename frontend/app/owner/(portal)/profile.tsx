@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import {
-  ApiError, changeOwnerPassword, sendOwnerPasswordCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
+  ApiError, changeOwnerPassword, sendOwnerPasswordCode, sendOwnerProfileCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
   type NotifyPrefs, type OwnerNotificationCategory, type OwnerSession,
 } from '../../../lib/api'
 import {
   CATEGORY_META, copyText, fmtDate, ownerErrorText, passwordOk, relativeTime, signOutOwner, useOwnerStore,
 } from '../../../lib/owner'
+import { composeEmail } from '../../../lib/emailChooser'
+import { SUPPORT_EMAIL } from '../../../lib/emailLinks'
 import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
 import { Icon, SWITCH_COLORS, Title } from '../../../lib/ui'
 import { Banner, Btn, Card, Field, PasswordChecklist, PasswordField, Pill, Skeleton, confirmDialog, toast, WIDE } from '../../../components/owner/kit'
@@ -38,6 +40,19 @@ function Copyable({ value, what }: { value: string; what: string }) {
   )
 }
 
+/** Seconds left before "Send a new code" works again. */
+function useCountdown(): [number, (sec: number) => void] {
+  const [left, setLeft] = useState(0)
+  useEffect(() => {
+    if (left <= 0) return
+    const t = setTimeout(() => setLeft((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [left])
+  return [left, setLeft]
+}
+
+const CODE_ERRORS = ['wrong_code', 'expired', 'too_many_tries', 'code_required']
+
 const OPTIONAL: OwnerNotificationCategory[] = ['purchases', 'payments', 'store_activity', 'deals', 'gift_cards']
 
 export default function OwnerProfile() {
@@ -50,11 +65,17 @@ export default function OwnerProfile() {
   const securityY = useRef(0)
 
   // Account details
-  const [name, setName] = useState(me?.owner.name ?? '')
-  const [phone, setPhone] = useState(me?.owner.phone ?? '')
+  // Name and phone are read-only until "Edit", which emails a code; the code
+  // and the changes are then saved together (like Change password below).
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [detailsCode, setDetailsCode] = useState('')
+  const [detailsSentTo, setDetailsSentTo] = useState('')
+  const [detailsResendIn, setDetailsResendIn] = useCountdown()
+  const [detailsBusy, setDetailsBusy] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [detailsErr, setDetailsErr] = useState<Partial<Record<'name' | 'phone', string>>>({})
-  useEffect(() => { setName(me?.owner.name ?? ''); setPhone(me?.owner.phone ?? '') }, [me?.owner.name, me?.owner.phone])
+  const [detailsErr, setDetailsErr] = useState<{ field?: 'name' | 'phone' | 'code'; text: string } | null>(null)
   const dirty = !!me && (name.trim() !== me.owner.name || phone.trim() !== me.owner.phone)
 
   // Security
@@ -64,7 +85,7 @@ export default function OwnerProfile() {
   const [pwCode, setPwCode] = useState('')
   const [pw, setPw] = useState('')
   const [codeSentTo, setCodeSentTo] = useState('')
-  const [resendIn, setResendIn] = useState(0)
+  const [resendIn, setResendIn] = useCountdown()
   const [pwBusy, setPwBusy] = useState(false)
   const [pwErr, setPwErr] = useState<{ field?: string; text: string } | null>(null)
   const [sessions, setSessions] = useState<OwnerSession[] | null>(null)
@@ -84,25 +105,46 @@ export default function OwnerProfile() {
 
   if (!me) return null
 
-  async function saveDetails() {
-    setSaving(true); setDetailsErr({})
+  /** "Edit" (and "Send a new code"): email a code, then show the fields. */
+  async function sendDetailsCode(again = false) {
+    if (again && detailsResendIn > 0) return
+    setDetailsErr(null)
+    if (!again) setDetailsBusy(true)
     try {
-      const r = await updateOwnerProfile({ name: name.trim(), phone: phone.trim() })
-      setProfile(r)
+      const r = await sendOwnerProfileCode()
+      setDetailsSentTo(r.maskedEmail); setDetailsResendIn(r.resendInSec); setDetailsCode('')
+      if (!editing) { setName(me!.owner.name); setPhone(me!.owner.phone); setEditing(true) }
+      if (again) toast('A new code is on its way. Older codes no longer work.')
+    } catch (e) {
+      setDetailsErr({ text: ownerErrorText(e) })
+    } finally {
+      setDetailsBusy(false)
+    }
+  }
+
+  function cancelEdit() {
+    setEditing(false); setDetailsCode(''); setDetailsErr(null)
+  }
+
+  async function saveDetails() {
+    setDetailsErr(null)
+    if (!name.trim()) { setDetailsErr({ field: 'name', text: 'Enter your name.' }); return }
+    if (detailsCode.length !== 6) { setDetailsErr({ field: 'code', text: 'Enter the 6-digit code from the email.' }); return }
+    setSaving(true)
+    try {
+      setProfile(await updateOwnerProfile({ name: name.trim(), phone: phone.trim(), code: detailsCode }))
+      cancelEdit()
       toast('Your details were saved.')
     } catch (e) {
-      if (e instanceof ApiError && (e.extra.field === 'name' || e.extra.field === 'phone')) setDetailsErr({ [e.extra.field]: e.message })
-      else toast(ownerErrorText(e), { tone: 'error' })
+      const code = e instanceof ApiError ? e.code : null
+      const field = code && CODE_ERRORS.includes(code) ? 'code'
+        : e instanceof ApiError && (e.extra.field === 'name' || e.extra.field === 'phone') ? e.extra.field as 'name' | 'phone'
+        : undefined
+      setDetailsErr({ field, text: ownerErrorText(e) })
     } finally {
       setSaving(false)
     }
   }
-
-  useEffect(() => {
-    if (resendIn <= 0) return
-    const t = setTimeout(() => setResendIn((n) => n - 1), 1000)
-    return () => clearTimeout(t)
-  }, [resendIn])
 
   function cancelPassword() {
     setPwStep('start'); setPwCode(''); setPw(''); setPwErr(null)
@@ -160,6 +202,17 @@ export default function OwnerProfile() {
     }
   }
 
+  /** A new email to Atelier support, with what support needs to find the account. */
+  function contactSupport() {
+    const org = me!.organization
+    composeEmail({
+      to: SUPPORT_EMAIL,
+      subject: `Owner support: ${org.name} (${org.code})`,
+      body: 'Hi Atelier team,\n\n[Describe the problem here]\n\n' +
+        `Organization: ${org.name} (store code ${org.code})\nOwner: ${me!.owner.name || '—'}, ${me!.owner.email}\nOwner ID: ${me!.owner.id}\n`,
+    })
+  }
+
   async function setPref(next: NotifyPrefs) {
     const before = me!.notifyPrefs
     setProfile({ ...me!, notifyPrefs: next })
@@ -180,22 +233,56 @@ export default function OwnerProfile() {
 
       {/* Account details */}
       <Card>
-        <Text style={p.section}>Account details</Text>
-        <View style={wide ? p.two : null}>
-          <View style={wide ? { flex: 1 } : null}>
-            <Field label="Owner name" value={name} onChangeText={(v) => { setName(v); setDetailsErr({}) }} error={detailsErr.name} maxLength={80} />
-          </View>
-          <View style={wide ? { flex: 1 } : null}>
-            <Field label="Phone" optional value={phone} onChangeText={(v) => { setPhone(v); setDetailsErr({}) }} keyboardType="phone-pad" error={detailsErr.phone} placeholder="+91 98765 43210" />
-          </View>
+        <View style={p.head}>
+          <Text style={p.section}>Account details</Text>
+          {!editing && (
+            <Btn small kind="secondary" icon="edit" label="Edit" loading={detailsBusy} onPress={() => sendDetailsCode()} />
+          )}
         </View>
-        {dirty && (
-          <View style={p.saveRow}>
-            <Btn small kind="ghost" label="Cancel" onPress={() => { setName(me.owner.name); setPhone(me.owner.phone) }} />
-            <Btn small label="Save" loading={saving} onPress={saveDetails} />
-          </View>
+        {editing ? (
+          <>
+            <View style={{ marginTop: Space.sm }}>
+              <Banner tone="info" text={`To confirm it’s you, we sent a 6-digit code to ${detailsSentTo || me.owner.email}. Check your inbox (and spam). It expires in 10 minutes.`} />
+            </View>
+            <View style={wide ? p.two : null}>
+              <View style={wide ? { flex: 1 } : null}>
+                <Field label="Owner name" value={name} onChangeText={(v) => { setName(v); setDetailsErr(null) }}
+                  error={detailsErr?.field === 'name' ? detailsErr.text : null} maxLength={80} />
+              </View>
+              <View style={wide ? { flex: 1 } : null}>
+                <Field label="Phone" optional value={phone} onChangeText={(v) => { setPhone(v); setDetailsErr(null) }} keyboardType="phone-pad"
+                  error={detailsErr?.field === 'phone' ? detailsErr.text : null} placeholder="+91 98765 43210" />
+              </View>
+            </View>
+            <Field label="Code from the email" value={detailsCode}
+              onChangeText={(v) => { setDetailsCode(v.replace(/\D/g, '').slice(0, 6)); setDetailsErr(null) }}
+              placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" onSubmitEditing={saveDetails}
+              error={detailsErr?.field === 'code' ? detailsErr.text : null} />
+            <Text style={[p.hint, detailsResendIn > 0 ? null : p.link]} onPress={() => sendDetailsCode(true)} accessibilityRole="button">
+              {detailsResendIn > 0 ? `Send a new code in ${detailsResendIn}s` : 'Send a new code'}
+            </Text>
+            {detailsErr && !detailsErr.field && <View style={{ marginTop: Space.sm }}><Banner text={detailsErr.text} /></View>}
+            <View style={p.saveRow}>
+              <Btn small kind="ghost" label="Cancel" onPress={cancelEdit} disabled={saving} />
+              <Btn small label="Save changes" loading={saving} onPress={saveDetails}
+                disabled={!dirty || !name.trim() || detailsCode.length !== 6} />
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={p.hint}>To change your name or phone, choose Edit. We’ll email a code to {me.owner.email} to confirm it’s you.</Text>
+            {detailsErr && <View style={{ marginTop: Space.sm }}><Banner text={detailsErr.text} /></View>}
+          </>
         )}
         <View style={{ marginTop: Space.md }}>
+          {!editing && (
+            <>
+              <Row label="Owner name"><Text style={p.value}>{me.owner.name || '—'}</Text></Row>
+              <Row label="Phone">
+                <Text style={me.owner.phone ? p.value : p.note}>{me.owner.phone || 'Not added'}</Text>
+              </Row>
+            </>
+          )}
           <Row label="Email" note="This is your login. To change it, contact Atelier support.">
             <Text style={p.value} selectable>{me.owner.email}</Text>
           </Row>
@@ -270,8 +357,11 @@ export default function OwnerProfile() {
           </View>
 
           <View style={p.divider} />
-          <Btn kind="ghost" icon="logout" label="Log out" onPress={async () => { await signOutOwner(); router.replace('/owner/login') }}
-            style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }} />
+          <TouchableOpacity style={p.logout} accessibilityRole="button" activeOpacity={0.7}
+            onPress={async () => { await signOutOwner(); router.replace('/owner/login') }}>
+            <Icon name="logout" size={20} color={Colors.error} />
+            <Text style={p.logoutText}>Log out</Text>
+          </TouchableOpacity>
         </Card>
       </View>
 
@@ -319,6 +409,20 @@ export default function OwnerProfile() {
             {...SWITCH_COLORS} />
         </View>
       </Card>
+
+      {/* Help & support */}
+      <Card>
+        <Text style={p.section}>Help & support</Text>
+        <Text style={p.hint}>
+          Something not working, a payment or store problem, or need to change your login email? Email Atelier support and we’ll get back to you.
+        </Text>
+        <Row label="Support email" note="Your organization and owner ID are added to the email for you">
+          <Copyable value={SUPPORT_EMAIL} what="Support email" />
+        </Row>
+        <View style={p.saveRow}>
+          <Btn small kind="secondary" icon="mail" label="Email Atelier support" onPress={contactSupport} />
+        </View>
+      </Card>
     </ScrollView>
   )
 }
@@ -329,6 +433,7 @@ const p = StyleSheet.create({
   device: { ...Typography.bodySmall, ...Weight.semibold },
   title: { ...Typography.h1 },
   section: { ...Typography.h3 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md },
   sub: { ...Typography.label, marginTop: Space.md },
   hint: { ...Typography.caption, color: Colors.textMuted, marginTop: Space.xs },
   link: { ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline' },
@@ -346,6 +451,8 @@ const p = StyleSheet.create({
   copy: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, flexShrink: 1 },
   session: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   divider: { height: 1, backgroundColor: Colors.borderSubtle, marginVertical: Space.lg },
+  logout: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, alignSelf: 'flex-start', paddingVertical: Space.sm },
+  logoutText: { ...Typography.button, fontSize: 15, color: Colors.error },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   toggleLabel: { ...Typography.bodySmall, ...Weight.semibold, flex: 1 },
 })

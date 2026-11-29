@@ -8,6 +8,7 @@ const { inviteToken, inviteIdOf, inviteTokenMatches, passwordProblems, maskEmail
   await import('../lib/ownerSecrets.mjs')
 const { validateStoreForm } = await import('../lib/ownerStores.mjs')
 const { prefsOf, cleanPrefs } = await import('../lib/ownerNotify.mjs')
+const { detailsChange } = await import('../lib/ownerAuth.mjs')
 
 const INVITE_ID = '3f2b8c1e-9a4d-4c3b-8e2f-1a2b3c4d5e6f'
 
@@ -76,6 +77,16 @@ test('notification preferences: defaults on; account can never be turned off', (
   assert.ok(!('bogus' in p.categories))
 })
 
+test('profile edit: only a real change to name or phone counts (and needs a code)', () => {
+  const owner = { name: 'Sarthak', phone: null }
+  assert.deepEqual(detailsChange(owner, { name: ' Sarthak ', phone: '' }), {}, 'unchanged: no code needed')
+  assert.deepEqual(detailsChange(owner, {}), {}, 'notification preferences only')
+  assert.deepEqual(detailsChange(owner, { name: 'Sarthak L', phone: '+91 98765 43210' }), { name: 'Sarthak L', phone: '+91 98765 43210' })
+  assert.deepEqual(detailsChange({ name: 'A', phone: '+91 1234567' }, { phone: ' ' }), { phone: null }, 'clearing the phone is a change')
+  assert.throws(() => detailsChange(owner, { name: '  ' }), (e) => e.code === 'bad_name' && e.extra.field === 'name')
+  assert.throws(() => detailsChange(owner, { phone: 'call me' }), (e) => e.code === 'bad_phone' && e.extra.field === 'phone')
+})
+
 let app
 before(async () => { app = await startApp() })
 after(async () => { await app.close() })
@@ -90,6 +101,8 @@ test('owner routes refuse anyone without an owner session', async () => {
   assert.equal(fake.status, 401)
   const remove = await post(app.url, '/api/owner/stores/TEST01MUM/remove', {})
   assert.equal(remove.status, 401, 'remove store')
+  const profileCode = await post(app.url, '/api/owner/profile/code', {})
+  assert.equal(profileCode.status, 401, 'profile code')
 })
 
 test('public owner routes validate before touching anything', async () => {

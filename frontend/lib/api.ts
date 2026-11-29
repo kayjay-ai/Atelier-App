@@ -475,8 +475,12 @@ export interface OwnerProfile {
   notifyPrefs: NotifyPrefs
 }
 export const fetchOwnerMe = () => ownerCall<OwnerProfile & { unread: number }>('GET', '/api/owner/me')
-export const updateOwnerProfile = (patch: { name?: string; phone?: string; notifyPrefs?: Partial<NotifyPrefs> }) =>
+/** A change to name or phone needs `code` (from sendOwnerProfileCode); notifyPrefs don't. */
+export const updateOwnerProfile = (patch: { name?: string; phone?: string; code?: string; notifyPrefs?: Partial<NotifyPrefs> }) =>
   ownerCall<OwnerProfile>('PATCH', '/api/owner/profile', patch)
+/** Profile → Edit, step 1: email a 6-digit code to the signed-in owner. */
+export const sendOwnerProfileCode = () =>
+  ownerCall<{ maskedEmail: string; resendInSec: number; expiresInSec: number }>('POST', '/api/owner/profile/code', {})
 /** Change password, step 1: email a 6-digit code to the signed-in owner. */
 export const sendOwnerPasswordCode = () =>
   ownerCall<{ maskedEmail: string; resendInSec: number; expiresInSec: number }>('POST', '/api/owner/profile/password/code', {})

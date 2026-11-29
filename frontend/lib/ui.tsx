@@ -871,7 +871,8 @@ const tb = StyleSheet.create({
     borderTopLeftRadius: Radius.xl, borderTopRightRadius: Radius.xl, ...Shadow.nav,
   },
   item: { flex: 1, alignItems: 'center' },
-  capsule: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 64, maxWidth: 96, paddingHorizontal: Space.sm, paddingVertical: 7, borderRadius: Radius.lg },
+  // 6 px sides: the longest label ("Notifications", ~71 px) still fits a 360 px-wide phone's quarter.
+  capsule: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 64, maxWidth: 96, paddingHorizontal: 6, paddingVertical: 7, borderRadius: Radius.lg },
   capsuleOn: { backgroundColor: Colors.secondary },
   label: { ...Typography.caption, ...Weight.medium, fontSize: 11, lineHeight: 14, color: Colors.accentInk },
   labelOn: { color: Colors.textOnDark },

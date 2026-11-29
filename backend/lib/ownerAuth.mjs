@@ -20,6 +20,8 @@ import {
 // The owner API only accepts a Supabase token whose session is recorded there
 // and not ended, so a session started any other way can't use it.
 // Forgot password = the same code steps with purpose 'reset'.
+// Profile → Edit (name / phone) = a code with purpose 'profile', emailed to the
+// signed-in owner and checked by updateProfile; it never yields a token.
 // =============================================================================
 
 export class OwnerError extends Error {
@@ -120,6 +122,19 @@ function limit(name, key, n, windowMs = WINDOW_MS) {
 
 const otpHash = (email, purpose, code) => keyedHash('otp', `${email}:${purpose}:${code}`)
 
+export const CODE_PURPOSES = ['activation', 'reset', 'profile']
+/** Purposes whose confirmed code yields a token for Screen C (setPassword). */
+const TOKEN_PURPOSES = ['activation', 'reset']
+
+const CODE_EMAIL = {
+  activation: { subject: 'Your Atelier verification code', use: 'Use it to activate your Atelier owner account.' },
+  reset: { subject: 'Your Atelier password reset code', use: 'Use it to set a new password for your Atelier owner account.' },
+  profile: {
+    subject: 'Your Atelier code to change your details',
+    use: 'Use it to confirm the change to your name or phone number on your Atelier owner account.',
+  },
+}
+
 async function issueCode(companyId, email, purpose) {
   const supabase = db()
   const now = new Date()
@@ -131,15 +146,19 @@ async function issueCode(companyId, email, purpose) {
     company_id: companyId, email, purpose, code_hash: otpHash(email, purpose, code),
     expires_at: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
   }).select('id').single()
+  if (error?.code === '23514' && purpose === 'profile') {
+    // 23514: the purpose check still predates migrations/owner-profile-code.sql.
+    console.error('[Atelier] owner profile codes need supabase/migrations/owner-profile-code.sql:', error.message)
+    throw new OwnerError(503, 'not_set_up', 'Changing your details isn’t available yet — contact Atelier support.')
+  }
   check(error)
 
-  const reset = purpose === 'reset'
+  const text = CODE_EMAIL[purpose]
   const sent = await sendEmail({
     to: email,
-    subject: reset ? 'Your Atelier password reset code' : 'Your Atelier verification code',
+    subject: text.subject,
     code,
-    body: `Your code is ${code}. It expires in 10 minutes.\n\n` +
-      (reset ? 'Use it to set a new password for your Atelier owner account.' : 'Use it to activate your Atelier owner account.') +
+    body: `Your code is ${code}. It expires in 10 minutes.\n\n${text.use}` +
       '\n\nIf you didn’t ask for this, you can ignore this email — nothing changes without the code.',
   })
   // The code only ever travels by email. Locally, with no email set up, it's
@@ -224,7 +243,7 @@ export async function resendCode({ email, purpose, ip }) {
 export async function confirmCode({ email, code, purpose, ip }) {
   const e = normEmail(email)
   const c = String(code ?? '').replace(/\D/g, '')
-  if (!isEmail(e) || !['activation', 'reset'].includes(purpose)) throw new OwnerError(400, 'restart', 'Start again — enter your store code and email.')
+  if (!isEmail(e) || !CODE_PURPOSES.includes(purpose)) throw new OwnerError(400, 'restart', 'Start again — enter your store code and email.')
   limit('owner-confirm-ip', ip, 40)
   limit('owner-confirm-email', e, 15)
 
@@ -253,14 +272,15 @@ export async function confirmCode({ email, code, purpose, ip }) {
     if (left <= 0) throw new OwnerError(400, 'too_many_tries', 'That code isn’t right, and it can’t be used again. Send a new one.')
     throw new OwnerError(400, 'wrong_code', `That code isn’t right. ${left} attempt${left === 1 ? '' : 's'} left.`, { attemptsLeft: left })
   }
-  const token = newSecret()
+  // A profile code only confirms the change in hand: no token for Screen C.
+  const token = TOKEN_PURPOSES.includes(purpose) ? newSecret() : null
   const { data: used, error: uErr } = await supabase.from('b2b_owner_otps').update({
-    consumed_at: new Date().toISOString(), token_hash: keyedHash('token', token),
-    token_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString(),
+    consumed_at: new Date().toISOString(),
+    ...(token ? { token_hash: keyedHash('token', token), token_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString() } : {}),
   }).eq('id', live.id).is('consumed_at', null).select('id')
   check(uErr)
   if (!used?.length) throw expired()
-  return { token, expiresInSec: TOKEN_TTL_MS / 1000 }
+  return token ? { token, expiresInSec: TOKEN_TTL_MS / 1000 } : { ok: true }
 }
 
 async function tokenRow(token) {
@@ -274,7 +294,7 @@ async function tokenRow(token) {
 /** Screen C, checked when the tab regains focus: is this token still usable? */
 export async function tokenStatus(token) {
   const row = await tokenRow(token)
-  if (!row || row.token_used_at || Date.parse(row.token_expires_at) <= Date.now()) {
+  if (!row || !TOKEN_PURPOSES.includes(row.purpose) || row.token_used_at || Date.parse(row.token_expires_at) <= Date.now()) {
     const owner = row ? await ownerForCompany(row.company_id) : null
     if (row?.purpose === 'activation' && owner?.activated_at) return { valid: false, reason: 'already_active' }
     return { valid: false, reason: 'token_expired' }
@@ -390,7 +410,7 @@ export async function setPassword({ token, password, userAgent, ip }) {
   limit('owner-password-ip', ip, 20)
   const row = await tokenRow(token)
   const expired = new OwnerError(410, 'token_expired', 'Your session expired. Verify again.')
-  if (!row || Date.parse(row.token_expires_at ?? 0) <= Date.now()) throw expired
+  if (!row || !TOKEN_PURPOSES.includes(row.purpose) || Date.parse(row.token_expires_at ?? 0) <= Date.now()) throw expired
   const company = (await db().from('b2b_companies').select(COMPANY_COLS).eq('company_id', row.company_id).maybeSingle()).data
   const owner = await ownerForCompany(row.company_id)
   if (!company || !owner) throw expired
@@ -553,24 +573,64 @@ export async function getProfile(ctx) {
   }
 }
 
-export async function updateProfile(ctx, { name, phone, notifyPrefs }) {
-  const patch = {}
+/**
+ * The name / phone an update would change, validated: { name?, phone? }, with
+ * only the fields that differ from the owner's current ones.
+ */
+export function detailsChange(owner, { name, phone }) {
+  const change = {}
   if (name !== undefined) {
     const n = String(name ?? '').trim()
     if (n.length < 1 || n.length > 80) throw new OwnerError(400, 'bad_name', 'Enter your name (up to 80 characters).', { field: 'name' })
-    patch.name = n
+    if (n !== (owner.name ?? '')) change.name = n
   }
   if (phone !== undefined) {
     const p = String(phone ?? '').trim()
     if (p && !/^\+?[0-9 ()-]{6,20}$/.test(p)) throw new OwnerError(400, 'bad_phone', 'Enter a valid phone number.', { field: 'phone' })
-    patch.phone = p || null
+    if ((p || null) !== (owner.phone || null)) change.phone = p || null
   }
+  return change
+}
+
+/**
+ * Profile → Edit, step 1: email a 6-digit code to the owner's own address.
+ * A new code voids the last.
+ */
+export async function sendProfileCode(ctx) {
+  limit('owner-profile-code', ctx.owner.owner_id, 5)
+  return issueCode(ctx.company.company_id, normEmail(ctx.owner.email), 'profile')
+}
+
+/**
+ * Notification preferences save as they are. A change to the name or phone
+ * needs the code from sendProfileCode (step 2 of Profile → Edit).
+ */
+export async function updateProfile(ctx, { name, phone, notifyPrefs, code, ip }) {
+  const details = detailsChange(ctx.owner, { name, phone })
+  const patch = { ...details }
   if (notifyPrefs !== undefined) patch.notify_prefs = cleanPrefs(notifyPrefs, ctx.owner.notify_prefs)
   if (!Object.keys(patch).length) return getProfile(ctx)
+  const changed = Object.keys(details)
+  if (changed.length) {
+    if (typeof code !== 'string' || !code) {
+      throw new OwnerError(400, 'code_required', 'Confirm this change with a code from your email: reload the page and use Edit.', { field: 'code' })
+    }
+    // Checked after the fields, so a code isn't used up on a change we'd refuse.
+    await confirmCode({ email: ctx.owner.email, code, purpose: 'profile', ip })
+  }
   patch.updated_at = new Date().toISOString()
   const { data, error } = await db().from('b2b_owners').update(patch).eq('owner_id', ctx.owner.owner_id).select('*').single()
   check(error)
-  if (patch.name !== undefined || patch.phone !== undefined) await audit(auditCtx(ctx), 'profile_updated', null, { name: patch.name, phone: patch.phone })
+  if (changed.length) {
+    await audit(auditCtx(ctx), 'profile_updated', null, { ...details, verified: 'email_code' })
+    const what = changed.length === 2 ? 'name and phone number' : changed[0] === 'name' ? 'name' : 'phone number'
+    notifyOwner({
+      companyId: ctx.company.company_id, category: 'account', critical: true,
+      title: 'Your account details were changed',
+      body: `The ${what} on your Atelier owner account was changed. If this wasn’t you, contact Atelier support right away.`,
+      link: { screen: 'profile' },
+    })
+  }
   return getProfile({ ...ctx, owner: data })
 }
 

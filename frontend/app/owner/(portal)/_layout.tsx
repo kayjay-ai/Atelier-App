@@ -20,7 +20,7 @@ type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tab
 const TABS: { name: string; title: string; short?: string; icon: IconName }[] = [
   { name: 'home', title: 'Home', icon: 'home' },
   { name: 'add-store', title: 'Add Store', short: 'Add Store', icon: 'storePlus' },
-  { name: 'notifications', title: 'Notifications', short: 'Alerts', icon: 'bell' },
+  { name: 'notifications', title: 'Notifications', icon: 'bell' },
   { name: 'profile', title: 'Profile', icon: 'profile' },
 ]
 

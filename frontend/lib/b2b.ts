@@ -26,7 +26,7 @@ export const SEARCH_INPUT_PROPS = {
 } as const
 
 // "Contact Atelier" address for store staff. Unset → contact buttons are hidden.
-export const SUPPORT_EMAIL = process.env.EXPO_PUBLIC_SUPPORT_EMAIL ?? ''
+export { SUPPORT_EMAIL } from './emailLinks'
 
 // In-memory working state for the Home flow, so the chosen garment and the
 // current customer survive a detour to "New customer" and back.

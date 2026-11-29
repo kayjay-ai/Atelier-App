@@ -3,7 +3,7 @@ import { callerOf, ownerOf } from '../lib/identity.mjs'
 import { clientIp } from '../lib/rateLimit.mjs'
 import {
   OwnerError, startVerification, resendCode, confirmCode, tokenStatus, setPassword, login, logout,
-  getProfile, updateProfile, changePassword, sendChangePasswordCode, listSessions, revokeOtherSessions,
+  getProfile, updateProfile, sendProfileCode, changePassword, sendChangePasswordCode, listSessions, revokeOtherSessions,
 } from '../lib/ownerAuth.mjs'
 import {
   summary, queryStores, storeDetail, addStore, resendInvite, inviteLink, changeInviteEmail,
@@ -134,11 +134,14 @@ router.post('/api/owner/stores/:id/deactivate', ownerRoute('owner deactivate sto
 router.post('/api/owner/stores/:id/remove', ownerRoute('owner remove store', (ctx, req) =>
   removeDeactivatedStore(ctx, req.params.id)))
 
-// Profile: name, phone and notification preferences are editable.
+// Profile: name, phone and notification preferences are editable. Changing the
+// name or phone takes a code: step 1 emails it to the owner; step 2 is the PATCH
+// with { name, phone, code }. Notification preferences need no code.
 router.get('/api/owner/profile', ownerRoute('owner profile', (ctx) => getProfile(ctx)))
+router.post('/api/owner/profile/code', ownerRoute('owner profile code', (ctx) => sendProfileCode(ctx)))
 router.patch('/api/owner/profile', ownerRoute('owner profile update', (ctx, req) => {
   const b = body(req)
-  return updateProfile(ctx, { name: b.name, phone: b.phone, notifyPrefs: b.notifyPrefs })
+  return updateProfile(ctx, { name: b.name, phone: b.phone, notifyPrefs: b.notifyPrefs, code: b.code, ...clientOf(req) })
 }))
 // Change password: step 1 emails a code to the owner; step 2 body { code, next }
 // (older builds: { current, next }).
