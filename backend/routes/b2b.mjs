@@ -9,6 +9,7 @@ import { ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { allow } from '../lib/rateLimit.mjs'
+import { storeFeed, storeUnreadCount, setStoreRead, markAllStoreRead, newDeviceNotice } from '../lib/storeNotify.mjs'
 
 // Plan / top-up orders one store may start per hour (each is a Cashfree order and a row).
 const ORDERS_PER_HOUR = 30
@@ -47,6 +48,8 @@ router.post('/api/b2b/session', async (req, res) => {
     } catch (err) {
       console.warn('[Atelier] /api/b2b/session: device upsert failed:', err.message)
     }
+    // The store's feed: "New device signed in" (not for the store's first device).
+    if (device?.isNew) newDeviceNotice(company.clientId, device)
   }
   if (!heartbeat) {
     logAppEvent({
@@ -113,6 +116,47 @@ async function requireStore(req, res) {
   }
   return { user, storeId: company.clientId }
 }
+
+// ---------------------------------------------------------------------------
+// Notifications tab (lib/storeNotify.mjs): the store's own feed. Query:
+// category, unread_only. Answers { items, unread }.
+// ---------------------------------------------------------------------------
+const feedFailed = (res, err, what) => {
+  console.error(`[Atelier] store notifications ${what} failed:`, err?.message)
+  if (!res.headersSent) res.status(500).json({ error: 'Couldn’t load notifications — try again.' })
+}
+
+router.get('/api/b2b/notifications', async (req, res) => {
+  const s = await requireStore(req, res)
+  if (!s) return
+  try {
+    const unreadOnly = req.query.unread_only === 'true' || req.query.unread_only === '1'
+    res.json(await storeFeed(s.storeId, { category: req.query.category, unreadOnly }))
+  } catch (err) { feedFailed(res, err, 'list') }
+})
+
+router.get('/api/b2b/notifications/unread-count', async (req, res) => {
+  const s = await requireStore(req, res)
+  if (!s) return
+  try { res.json({ count: await storeUnreadCount(s.storeId) }) } catch (err) { feedFailed(res, err, 'count') }
+})
+
+// Body: { read: boolean }.
+router.patch('/api/b2b/notifications/:id', async (req, res) => {
+  const s = await requireStore(req, res)
+  if (!s) return
+  try {
+    const read = !(req.body && req.body.read === false)
+    if (!await setStoreRead(s.storeId, req.params.id, read)) return res.status(404).json({ error: 'Notification not found.' })
+    res.json({ ok: true })
+  } catch (err) { feedFailed(res, err, 'read') }
+})
+
+router.post('/api/b2b/notifications/read-all', async (req, res) => {
+  const s = await requireStore(req, res)
+  if (!s) return
+  try { await markAllStoreRead(s.storeId); res.json({ ok: true }) } catch (err) { feedFailed(res, err, 'read all') }
+})
 
 // Public base URL of this API (checkout return page, built-in Terms page).
 const publicApiBase = (req) => process.env.API_PUBLIC_URL || `${req.protocol}://${req.get('host')}`

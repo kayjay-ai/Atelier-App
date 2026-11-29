@@ -5,7 +5,7 @@ import { supabase } from './supabaseClient'
 import { dataUriToBytes, uuidv4 } from './supabaseStorage'
 import { blobToDataUri } from './dataUri'
 import { useAccountStore } from './account'
-import { postEvent } from './api'
+import { fetchStoreUnreadCount, postEvent } from './api'
 import type { CustomerFolder, CustomerMeasurements, CustomerTryOn, SizeResult } from './types'
 
 // ─── B2B customer folders ─────────────────────────────────────────────────────
@@ -37,6 +37,19 @@ interface StoreSessionState {
   setCustomerId: (id: string | null) => void
   reset: () => void
 }
+
+/**
+ * The unread badge on the Notifications tab. Read state is per store, so every
+ * device of the store shows the same count. Refreshed by the store layout
+ * (on open, every minute, back to the foreground) and by the Notifications tab.
+ */
+export const useStoreUnread = create<{ count: number; set: (n: number) => void; refresh: () => Promise<void> }>()((set) => ({
+  count: 0,
+  set: (count) => set({ count }),
+  refresh: async () => {
+    try { set({ count: (await fetchStoreUnreadCount()).count }) } catch { /* keep the last count */ }
+  },
+}))
 
 export const useStoreSession = create<StoreSessionState>()((set) => ({
   garment: null,

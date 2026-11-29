@@ -10,7 +10,8 @@ const ROUTES = [
   'GET /api/payments/pricing', 'POST /api/payments/create', 'GET /api/payments/status/:orderId',
   'POST /api/embed/session', 'POST /api/embed/refresh', 'GET /api/embed/me', 'GET /api/embed/config',
   'GET /api/embed/history', 'POST /api/embed/history', 'GET /api/partner/users/:externalUserId/history',
-  'POST /api/b2b/session', 'POST /api/b2b/notice/:id/dismiss', 'GET /api/b2b/billing', 'POST /api/b2b/payments',
+  'POST /api/b2b/session', 'POST /api/b2b/notice/:id/dismiss', 'GET /api/b2b/notifications', 'GET /api/b2b/notifications/unread-count',
+  'PATCH /api/b2b/notifications/:id', 'POST /api/b2b/notifications/read-all', 'GET /api/b2b/billing', 'POST /api/b2b/payments',
   'GET /api/b2b/payments/:orderId', 'GET /legal/b2b-terms', 'GET /pay/b2b/checkout', 'GET /pay/b2b/return',
   'POST /api/jobs/daily', 'POST /api/admin/notify', 'POST /api/admin/owner-notify',
   // Owner portal + the store manager's invite link (routes/owner.mjs)

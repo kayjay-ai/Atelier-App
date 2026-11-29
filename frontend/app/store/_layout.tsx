@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native'
 import { composeEmail } from '../../lib/emailChooser'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Redirect, router, usePathname } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import { useAccountStore, usableCredits } from '../../lib/account'
 import { dismissStoreNotice } from '../../lib/api'
-import { SUPPORT_EMAIL, useClosedBanners } from '../../lib/b2b'
+import { SUPPORT_EMAIL, useClosedBanners, useStoreUnread } from '../../lib/b2b'
 import { beatNow, signOutStore, startHeartbeat, stopHeartbeat, useHeartbeat } from '../../lib/heartbeat'
 import { Colors, Typography, Space, Layout, Weight } from '../../lib/theme'
 import {
@@ -24,6 +24,7 @@ const TABS: TabItem[] = [
   { name: 'index',     title: 'Home',            icon: 'tryOn' },
   { name: 'customers', title: 'Customers',       icon: 'profile' },
   { name: 'plan',      title: 'Plan & Credits',  short: 'Plan',    icon: 'premium' },
+  { name: 'notifications', title: 'Notifications', icon: 'bell' },
   { name: 'company',   title: 'Company Profile', short: 'Company', icon: 'company' },
 ]
 
@@ -218,6 +219,18 @@ export default function StoreLayout() {
     return () => stopHeartbeat()
   }, [heartbeatStore])
 
+  // The Notifications tab's unread badge: on open, every minute, and when the
+  // app comes back to the foreground.
+  const unread = useStoreUnread((s) => s.count)
+  useEffect(() => {
+    if (!heartbeatStore) return
+    const refresh = () => useStoreUnread.getState().refresh()
+    refresh()
+    const t = setInterval(refresh, 60_000)
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') refresh() })
+    return () => { clearInterval(t); sub.remove() }
+  }, [heartbeatStore])
+
   // A payment just reactivated the store: re-check the heartbeat's status now
   // rather than staying locked until the next 30 s tick.
   const accountStatus = account?.type === 'b2b_company' ? account.client.status : null
@@ -324,7 +337,7 @@ export default function StoreLayout() {
           tabBar={(props) => (
             <View>
               <AppTabBar {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom}
-                brand={<StoreName />} right={<StoreCredits />} />
+                brand={<StoreName />} right={<StoreCredits />} badges={{ notifications: unread }} />
               {desktop && <StoreBanner lapsed={lapsed} />}
             </View>
           )}

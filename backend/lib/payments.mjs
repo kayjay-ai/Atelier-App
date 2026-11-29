@@ -3,6 +3,7 @@ import { purchaseFor } from './pricing.mjs'
 import { createPurchase, getPurchaseUser, grantCredits } from './membership.mjs'
 import { BillingError, verifyAndApplyB2BOrder, isB2BOrderId, recordPaymentMethod } from './b2bBilling.mjs'
 import { onStorePaymentFailed } from './ownerNotify.mjs'
+import { storePaymentFailedNotice } from './storeNotify.mjs'
 
 // =============================================================================
 // Cashfree payments, for two kinds of product behind one interface:
@@ -115,7 +116,9 @@ export async function handleWebhook({ rawBody, timestamp, signature }) {
   if (isB2BOrderId(orderId)) {
     if (success) await recordPaymentMethod(orderId, payment)
     else if (/PAYMENT_FAILED/i.test(event?.type || '') || String(payment.payment_status || '').toUpperCase() === 'FAILED') {
-      await onStorePaymentFailed(orderId, payment.cf_payment_id ? String(payment.cf_payment_id) : null)
+      const attempt = payment.cf_payment_id ? String(payment.cf_payment_id) : null
+      await onStorePaymentFailed(orderId, attempt)
+      await storePaymentFailedNotice(orderId, attempt)
     }
   }
 

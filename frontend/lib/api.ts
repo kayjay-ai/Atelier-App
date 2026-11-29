@@ -233,6 +233,54 @@ export async function startStoreSession(heartbeat = false): Promise<StoreSession
   }
 }
 
+// ─── Store notifications (the store app's Notifications tab; backend lib/storeNotify.mjs) ──
+
+export type StoreNotificationCategory = 'credits' | 'plan' | 'payments' | 'customers' | 'devices' | 'messages'
+export interface StoreNotification {
+  id: string
+  category: StoreNotificationCategory
+  title: string
+  body: string
+  /** Where tapping it goes. */
+  link: { screen: 'plan' | 'customers' | 'customer' | 'company'; folderId?: string } | null
+  read: boolean
+  createdAt: string
+  /** 'atelier' = a message or reminder from Atelier; 'store' = an event at this store. */
+  from: 'store' | 'atelier'
+}
+
+async function storeCall<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: { ...(await authHeaders()), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, 'Can’t reach Atelier right now. Check your connection and try again.', 'network', {})
+  }
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const { error: _error, code, ...extra } = json ?? {}
+    throw new ApiError(res.status, errorText(json) || `Server error ${res.status}`, typeof code === 'string' ? code : null, extra)
+  }
+  return json as T
+}
+
+/** The store's feed (newest first, last 60 days) and its unread count. */
+export function fetchStoreNotifications(q: { category?: StoreNotificationCategory | null; unreadOnly?: boolean } = {}) {
+  const p = new URLSearchParams()
+  if (q.category) p.set('category', q.category)
+  if (q.unreadOnly) p.set('unread_only', 'true')
+  const qs = p.toString()
+  return storeCall<{ items: StoreNotification[]; unread: number }>('GET', `/api/b2b/notifications${qs ? `?${qs}` : ''}`)
+}
+export const fetchStoreUnreadCount = () => storeCall<{ count: number }>('GET', '/api/b2b/notifications/unread-count')
+export const setStoreNotificationRead = (id: string, read: boolean) =>
+  storeCall<{ ok: true }>('PATCH', `/api/b2b/notifications/${encodeURIComponent(id)}`, { read })
+export const markAllStoreNotificationsRead = () => storeCall<{ ok: true }>('POST', '/api/b2b/notifications/read-all', {})
+
 export async function dismissStoreNotice(id: string): Promise<void> {
   try {
     await fetch(`${BASE}/api/b2b/notice/${encodeURIComponent(id)}/dismiss`, {

@@ -5,6 +5,7 @@ import { sendNotification } from '../lib/notify.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { reconcilePayments } from './reconcile.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
+import { storeSweep } from '../lib/storeNotify.mjs'
 
 // =============================================================================
 // Daily maintenance (Admin spec §5.7, §5.9, §8). Safe to run more often — every
@@ -135,6 +136,7 @@ export async function runDailyJob() {
   await step('consumerNotifications', () => notifyConsumers(db, settings))
   await step('paymentsReconciled', () => reconcilePayments())
   await step('ownerNotifications', () => ownerSweep())
+  await step('storeFeed', () => storeSweep())
   console.log('[Atelier] daily job finished:', JSON.stringify(report))
   return report
 }

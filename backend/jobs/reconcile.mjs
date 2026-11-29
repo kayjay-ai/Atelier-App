@@ -4,6 +4,7 @@ import { serviceDb } from '../lib/db.mjs'
 import { cashfreeConfigured } from '../lib/cashfree.mjs'
 import { kindOf } from '../lib/payments.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
+import { storeSweep } from '../lib/storeNotify.mjs'
 
 // =============================================================================
 // Payment safety net. A paid order is normally applied by Cashfree's webhook or
@@ -62,7 +63,8 @@ export async function reconcilePayments() {
 // `npm run job:reconcile` (from the repo root). Loads .env only when run as a
 // script: importing this module (jobs/daily.mjs) must not change the environment.
 // The same 30-minute run also posts the owner portal's timed notifications
-// (expired invites, low credits, ended packages, new devices — lib/ownerNotify.mjs).
+// (expired invites, low credits, ended packages, new devices — lib/ownerNotify.mjs)
+// and the store app's (folders about to be deleted, trial / plan ending — lib/storeNotify.mjs).
 if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
   import('dotenv/config')
     .then(async () => {
@@ -70,7 +72,9 @@ if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.res
       console.log('[Atelier] reconcile finished:', JSON.stringify(r))
       const owner = await ownerSweep().catch((err) => ({ error: err?.message ?? String(err) }))
       console.log('[Atelier] owner sweep finished:', JSON.stringify(owner))
-      process.exit(r.failed || owner.error ? 1 : 0)
+      const store = await storeSweep().catch((err) => ({ error: err?.message ?? String(err) }))
+      console.log('[Atelier] store sweep finished:', JSON.stringify(store))
+      process.exit(r.failed || owner.error || store.error ? 1 : 0)
     })
     .catch((err) => { console.error(err); process.exit(1) })
 }

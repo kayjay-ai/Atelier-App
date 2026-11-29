@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { cashfreeConfigured, cashfreeMode, createOrder, getOrder, normalizePhone } from './cashfree.mjs'
 import { serviceDb, isMissingSchema } from './db.mjs'
 import { onStorePaid } from './ownerNotify.mjs'
+import { storePaidNotice } from './storeNotify.mjs'
 
 // =============================================================================
 // B2B in-app payments — a store pays for a plan or a credit top-up through
@@ -371,6 +372,7 @@ export async function verifyAndApplyB2BOrder(orderId, { storeId } = {}) {
     if (data?.applied) {
       console.log(`[Atelier] b2b order ${orderId}: applied`, JSON.stringify(data.result))
       onStorePaid(orderId) // the owner's feed: "Store A bought …"
+      storePaidNotice(orderId) // the store's own feed: "Plus plan is active"
     }
     return { status: 'paid', result: data?.result ?? null }
   }
