@@ -3,7 +3,7 @@
 // reads as one product: the wordmark, small-caps titles, buttons, fields,
 // notices, segmented controls, chips, checkboxes, cards, skeletons, empty
 // states, the page frame, the tab bars, toasts and dialogs.
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
 import {
   Text, View, TextInput, TouchableOpacity, Pressable, ActivityIndicator, StyleSheet, ScrollView, Modal,
   Animated, Platform, AccessibilityInfo, useWindowDimensions,
@@ -74,6 +74,7 @@ const ICON = {
   newCustomer: 'account-plus-outline',
   gallery:     'image-multiple-outline',
   takePhoto:   'camera-outline',
+  cameraFlip:  'camera-flip-outline',
   search:      'magnify',
   share:       'share-variant-outline',
   clock:       'clock-outline',
@@ -282,17 +283,92 @@ export function TextLink({ label, onPress, tone = 'ink', icon, style }: {
 }
 
 // ─── Fields ──────────────────────────────────────────────────────────────────
+
+/** Select characters [start, end) of a text input, on the web and on iPad / phones. */
+export function selectInput(input: TextInput | null, start: number, end: number) {
+  if (!input) return
+  try {
+    if (web) {
+      const el = input as unknown as HTMLInputElement
+      if (start === 0 && end >= el.value.length) el.select()
+      else el.setSelectionRange(start, end)
+    } else {
+      input.setSelection(start, end)
+    }
+  } catch {
+    // An email input on the web can't take a caret range; nothing to do.
+  }
+}
+
+/**
+ * Move focus into a field holding `length` characters, with the caret at the
+ * end ('end') or everything selected ('all', so typing replaces it).
+ */
+export function focusInput(input: TextInput | null, length: number, how: 'end' | 'all' = 'end') {
+  if (!input) return
+  input.focus()
+  // After the focus settles: browsers and Android place the caret themselves first.
+  setTimeout(() => selectInput(input, how === 'all' ? 0 : length, length), 0)
+}
+
+/**
+ * True when a whole emailed code arrived in one go (pasted, or filled in by the
+ * keyboard's one-time-code autofill), so focus can move on to the next field.
+ * Typed codes don't count: their length isn't fixed for shopper / store codes.
+ */
+export const wholeCodeArrived = (before: string, after: string) => after.length >= 6 && after.length - before.length >= 6
+
+/**
+ * Double-click (web) or double-tap (iPad / phone) selects the whole field, so a
+ * whole email, username or password can be replaced, not just one word of it.
+ * Spread the result onto the TextInput: `{ ref, onPressIn }`. `forward` also
+ * receives the TextInput (e.g. Field's inputRef).
+ */
+export function useSelectAllOnDoubleTap(value: string | undefined, enabled = true, forward?: Ref<TextInput>) {
+  const node = useRef<TextInput | null>(null)
+  const valueRef = useRef(value ?? '')
+  valueRef.current = value ?? ''
+  const detach = useRef<(() => void) | null>(null)
+  const ref = useCallback((n: TextInput | null) => {
+    detach.current?.()
+    detach.current = null
+    node.current = n
+    if (typeof forward === 'function') forward(n)
+    else if (forward) (forward as RefObject<TextInput | null>).current = n
+    // Web: the browser selects one word on a double-click; select the field instead.
+    const el = n as unknown as HTMLInputElement | null
+    if (web && enabled && el?.addEventListener) {
+      const all = () => el.select()
+      el.addEventListener('dblclick', all)
+      detach.current = () => el.removeEventListener('dblclick', all)
+    }
+  }, [enabled, forward])
+  const lastTap = useRef(0)
+  const onPressIn = useCallback(() => {
+    if (web || !enabled) return
+    const now = Date.now()
+    if (now - lastTap.current > 350) { lastTap.current = now; return }
+    lastTap.current = 0
+    // After the system's own double-tap (which selects one word).
+    setTimeout(() => selectInput(node.current, 0, valueRef.current.length), 120)
+  }, [enabled])
+  return { ref, onPressIn }
+}
+
 // Label above, linen field, charcoal outline while focused, the error or hint
 // below. `pill` rounds the field fully, for a field that sits beside a pill
 // button (the product link on Home).
 export function Field({
-  label, error, hint, right, left, optional, pill, containerStyle, inputStyle, tone = 'light', ...input
+  label, error, hint, right, left, optional, pill, containerStyle, inputStyle, tone = 'light', inputRef, ...input
 }: TextInputProps & {
   label?: string; error?: string | null; hint?: string; right?: ReactNode; left?: ReactNode; optional?: boolean
   pill?: boolean; containerStyle?: StyleProp<ViewStyle>; inputStyle?: StyleProp<TextStyle>; tone?: 'light' | 'card'
+  /** The TextInput itself, e.g. to move focus into this field (focusInput). */
+  inputRef?: Ref<TextInput>
 }) {
   const [focused, setFocused] = useState(false)
   const disabled = input.editable === false
+  const doubleTap = useSelectAllOnDoubleTap(input.value, !input.multiline, inputRef)
   return (
     <View style={[f.field, containerStyle]}>
       {!!label && (
@@ -306,8 +382,10 @@ export function Field({
       ]}>
         {left}
         <TextInput
+          ref={doubleTap.ref}
           placeholderTextColor={Colors.textFaint}
           {...input}
+          onPressIn={(e) => { doubleTap.onPressIn(); input.onPressIn?.(e) }}
           onFocus={(e) => { setFocused(true); input.onFocus?.(e) }}
           onBlur={(e) => { setFocused(false); input.onBlur?.(e) }}
           style={[f.input, pill && { paddingHorizontal: Space.lg }, input.multiline && f.multi, noOutline, inputStyle, input.style]}
@@ -326,7 +404,9 @@ export function Field({
   )
 }
 
-export function PasswordField(props: TextInputProps & { label: string; error?: string | null; hint?: string; containerStyle?: StyleProp<ViewStyle> }) {
+export function PasswordField(props: TextInputProps & {
+  label: string; error?: string | null; hint?: string; containerStyle?: StyleProp<ViewStyle>; inputRef?: Ref<TextInput>
+}) {
   const [shown, setShown] = useState(false)
   return (
     <Field

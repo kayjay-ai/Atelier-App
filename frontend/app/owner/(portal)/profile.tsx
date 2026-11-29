@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet, useWindowDimensions, type TextInput } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import {
   ApiError, changeOwnerPassword, sendOwnerPasswordCode, sendOwnerProfileCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
@@ -11,7 +11,7 @@ import {
 import { composeEmail } from '../../../lib/emailChooser'
 import { SUPPORT_EMAIL } from '../../../lib/emailLinks'
 import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
-import { Icon, SWITCH_COLORS, Title } from '../../../lib/ui'
+import { Icon, SWITCH_COLORS, Title, focusInput } from '../../../lib/ui'
 import { Banner, Btn, Card, Field, PasswordChecklist, PasswordField, Pill, Skeleton, confirmDialog, toast, WIDE } from '../../../components/owner/kit'
 
 // ─── Profile: who the owner is, their organization, security, notifications ──
@@ -84,6 +84,7 @@ export default function OwnerProfile() {
   const [pwStep, setPwStep] = useState<'start' | 'code'>('start')
   const [pwCode, setPwCode] = useState('')
   const [pw, setPw] = useState('')
+  const pwRef = useRef<TextInput>(null)
   const [codeSentTo, setCodeSentTo] = useState('')
   const [resendIn, setResendIn] = useCountdown()
   const [pwBusy, setPwBusy] = useState(false)
@@ -319,13 +320,17 @@ export default function OwnerProfile() {
                 <Banner tone="info" text={`We sent a 6-digit code to ${codeSentTo || me?.owner.email}. Check your inbox (and spam). It expires in 10 minutes.`} />
               </View>
               <Field label="Code from the email" value={pwCode}
-                onChangeText={(v) => { setPwCode(v.replace(/\D/g, '').slice(0, 6)); setPwErr(null) }}
+                onChangeText={(t) => {
+                  const v = t.replace(/\D/g, '').slice(0, 6)
+                  if (v.length === 6 && pwCode.length < 6) focusInput(pwRef.current, pw.length)
+                  setPwCode(v); setPwErr(null)
+                }}
                 placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code"
                 error={pwErr?.field === 'code' ? pwErr.text : null} />
               <Text style={[p.hint, resendIn > 0 ? null : p.link]} onPress={() => sendPasswordCode(true)} accessibilityRole="button">
                 {resendIn > 0 ? `Send a new code in ${resendIn}s` : 'Send a new code'}
               </Text>
-              <PasswordField label="New password" value={pw} onChangeText={(v) => { setPw(v); setPwErr(null) }}
+              <PasswordField label="New password" value={pw} onChangeText={(v) => { setPw(v); setPwErr(null) }} inputRef={pwRef}
                 autoComplete="new-password" error={pwErr?.field === 'next' ? pwErr.text : null} onSubmitEditing={changePassword} />
               <PasswordChecklist password={pw} />
               {pwErr && pwErr.field !== 'code' && pwErr.field !== 'next' && <View style={{ marginTop: Space.sm }}><Banner text={pwErr.text} /></View>}

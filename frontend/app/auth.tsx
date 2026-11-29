@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from 'react-native'
+import { useState, useEffect, useRef } from 'react'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform, type TextInput } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { supabase } from '../lib/supabaseClient'
@@ -9,7 +9,7 @@ import { fetchProfile, upsertProfile } from '../lib/supabaseStorage'
 import { ApiError, fetchOwnerMe, requestPasswordReset } from '../lib/api'
 import { takePrefill } from '../lib/owner'
 import { Colors, Typography, Space, Radius, Weight } from '../lib/theme'
-import { Field, Icon, Loading, Notice, PasswordField, PillButton, TextLink } from '../lib/ui'
+import { Field, Icon, Loading, Notice, PasswordField, PillButton, TextLink, focusInput, wholeCodeArrived } from '../lib/ui'
 import { DateOfBirthField, parseDob, type DobValue } from '../components/DateOfBirthField'
 import { AccountKindSwitch } from '../components/AccountKindSwitch'
 import { AuthFrame } from '../components/AuthFrame'
@@ -124,6 +124,7 @@ export default function AuthScreen() {
   const [email, setEmail]     = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode]       = useState('')
+  const newPasswordRef = useRef<TextInput>(null)
   const [loading, setLoading] = useState(false)
   const [oauthLoading, setOauthLoading] = useState<null | 'google' | 'apple'>(null)
   const [error, setError]     = useState<string | null>(null)
@@ -429,7 +430,11 @@ export default function AuthScreen() {
         <>
           <Field
             label="Code from the email" value={code}
-            onChangeText={(v) => { setCode(v.replace(/\D/g, '').slice(0, 10)); setResetVerified(false) }}
+            onChangeText={(t) => {
+              const v = t.replace(/\D/g, '').slice(0, 10)
+              if (wholeCodeArrived(code, v)) focusInput(newPasswordRef.current, password.length)
+              setCode(v); setResetVerified(false)
+            }}
             placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode"
             inputStyle={s.codeInput} containerStyle={{ marginTop: Space.lg }} editable={!resetVerified}
           />
@@ -438,7 +443,7 @@ export default function AuthScreen() {
             onPress={resendResetCode} style={{ alignSelf: 'flex-end', marginTop: Space.sm }}
           />
           <PasswordField
-            label="New password" value={password} onChangeText={setPassword}
+            label="New password" value={password} onChangeText={setPassword} inputRef={newPasswordRef}
             placeholder="At least 8 characters" autoComplete="new-password" textContentType="newPassword"
             onSubmitEditing={submit}
           />

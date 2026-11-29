@@ -10,6 +10,7 @@ import { Italiana_400Regular } from '@expo-google-fonts/italiana/400Regular'
 import { Colors, NATIVE_FONTS } from '../lib/theme'
 import { DialogHost, ToastHost } from '../lib/ui'
 import { EmailChooserHost } from '../lib/emailChooser'
+import { WebCameraHost } from '../lib/webCamera'
 import { supabase } from '../lib/supabaseClient'
 import { useAccountStore } from '../lib/account'
 import { useStoreSession } from '../lib/b2b'
@@ -68,6 +69,7 @@ export default function RootLayout() {
       <ToastHost />
       <DialogHost />
       <EmailChooserHost />
+      <WebCameraHost />
     </View>
   )
 }

@@ -1,14 +1,21 @@
 import { Platform } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import * as FileSystem from 'expo-file-system/legacy'
+import { captureFromWebcam, webcamPreferred } from './webCamera'
 
 // Camera or photo-library pick, returned as a data URI (what the API and the
-// Storage upload both take). Works on native and web — on web the camera option
-// opens the device camera through the browser's file input.
+// Storage upload both take). Works on native and web. On a phone or tablet's
+// browser the camera option opens the device camera through the file input; on
+// a laptop / desktop it opens the webcam window (lib/webCamera.tsx).
 export async function pickImageDataUri(
   source: 'camera' | 'library',
   opts: { quality?: number; allowsEditing?: boolean } = {},
 ): Promise<string | null> {
+  if (source === 'camera' && webcamPreferred()) {
+    const shot = await captureFromWebcam(opts.quality ?? 0.85)
+    if (shot !== 'upload') return shot
+    source = 'library' // "Choose a file instead"
+  }
   if (Platform.OS !== 'web') {
     const perm = source === 'camera'
       ? await ImagePicker.requestCameraPermissionsAsync()

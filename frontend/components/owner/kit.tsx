@@ -9,7 +9,7 @@ import {
 } from 'react-native'
 import { Colors, Typography, Space, Radius, Shadow, Weight } from '../../lib/theme'
 import {
-  Icon, PillButton, Notice, TextLink, type IconName, type NoticeTone,
+  Icon, PillButton, Notice, TextLink, useSelectAllOnDoubleTap, type IconName, type NoticeTone,
 } from '../../lib/ui'
 import { PASSWORD_RULES, STATUS_META, TONES, type Tone } from '../../lib/owner'
 import type { OwnerStoreStatus } from '../../lib/api'
@@ -104,6 +104,9 @@ export function OtpInput({ value, onChange, onComplete, disabled, error }: {
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
         maxLength={6}
+        // The caret always sits after the last digit, wherever a box is clicked,
+        // so typing fills the next box and Backspace clears the last one.
+        selection={{ start: value.length, end: value.length }}
         caretHidden
         style={k.otpHidden}
         accessibilityLabel="Verification code"
@@ -181,6 +184,7 @@ export function SelectField({ label, value, options, onChange, error, placeholde
 }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
+  const searchTap = useSelectAllOnDoubleTap(q)
   const shown = options.filter((o) => o.toLowerCase().includes(q.toLowerCase()))
   return (
     <View style={k.field}>
@@ -209,7 +213,7 @@ export function SelectField({ label, value, options, onChange, error, placeholde
             </View>
             <View style={k.searchWrap}>
               <Icon name="search" size={18} color={Colors.textMuted} />
-              <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={Colors.textFaint}
+              <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={Colors.textFaint} {...searchTap}
                 style={[k.searchInput, ({ outlineStyle: 'none' } as object)]} autoFocus accessibilityLabel={`Search ${label}`} />
             </View>
             <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">

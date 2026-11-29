@@ -7,7 +7,7 @@ import {
 } from '../../../lib/api'
 import { fmtDate, num, ownerErrorText, preActive, STATUS_META, STATUS_ORDER, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, Layout, Shadow } from '../../../lib/theme'
-import { Card, EmptyState, Icon, PageHeader, type IconName } from '../../../lib/ui'
+import { Card, EmptyState, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName } from '../../../lib/ui'
 import type { MenuItem } from '../../../components/owner/kit'
 
 /** Every row menu starts with View details, so the drawer is reachable from the keyboard. */
@@ -104,6 +104,7 @@ export default function OwnerHome() {
   const orgName = useOwnerStore((s) => s.me?.organization.name ?? '')
   const [query, setQuery] = useState<Query>(EMPTY)
   const [searchText, setSearchText] = useState('')
+  const searchTap = useSelectAllOnDoubleTap(searchText)
   const [summary, setSummary] = useState<OwnerSummary | null>(null)
   const [page, setPage] = useState<OwnerStorePage | null>(null)
   const [loading, setLoading] = useState(true)
@@ -218,7 +219,7 @@ export default function OwnerHome() {
               <View style={h.search}>
                 <Icon name="search" size={18} color={Colors.textMuted} />
                 <TextInput
-                  value={searchText} onChangeText={setSearchText} placeholder="Search by store, location or manager email"
+                  value={searchText} onChangeText={setSearchText} placeholder="Search by store, location or manager email" {...searchTap}
                   placeholderTextColor={Colors.textFaint} style={h.searchInput} accessibilityLabel="Search stores"
                   autoCapitalize="none" autoCorrect={false}
                 />

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { View, Text, StyleSheet } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { View, Text, StyleSheet, type TextInput } from 'react-native'
 import { supabase } from '../lib/supabaseClient'
 import { ApiError, requestPasswordReset } from '../lib/api'
 import { Colors, Typography, Space } from '../lib/theme'
-import { Field, Notice, PasswordField, PillButton, TextLink, toast } from '../lib/ui'
+import { Field, Notice, PasswordField, PillButton, TextLink, focusInput, toast, wholeCodeArrived } from '../lib/ui'
 
 // "Change password" for a signed-in shopper (Profile) or store login (Company).
 // Step 1: "Update password" emails a one-time code to the account's email
@@ -16,6 +16,7 @@ export function ChangePassword({ email }: { email: string }) {
   const [step, setStep] = useState<'start' | 'code'>('start')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
+  const passwordRef = useRef<TextInput>(null)
   const [verified, setVerified] = useState(false) // code accepted; only the password is left
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -95,7 +96,11 @@ export function ChangePassword({ email }: { email: string }) {
       <Notice tone="info" text={`We sent a code to ${email}. Check your inbox (and spam). It expires in 1 hour.`} />
       <Field
         label="Code from the email" value={code}
-        onChangeText={(v) => { setCode(v.replace(/\D/g, '').slice(0, 10)); setVerified(false) }}
+        onChangeText={(t) => {
+          const v = t.replace(/\D/g, '').slice(0, 10)
+          if (wholeCodeArrived(code, v)) focusInput(passwordRef.current, password.length)
+          setCode(v); setVerified(false)
+        }}
         placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode"
         inputStyle={s.codeInput} containerStyle={{ marginTop: 0 }} editable={!verified && !busy}
       />
@@ -104,7 +109,7 @@ export function ChangePassword({ email }: { email: string }) {
         onPress={() => sendCode(true)} style={{ alignSelf: 'flex-end' }}
       />
       <PasswordField
-        label="New password" value={password} onChangeText={setPassword}
+        label="New password" value={password} onChangeText={setPassword} inputRef={passwordRef}
         placeholder="At least 8 characters" autoComplete="new-password" textContentType="newPassword"
         onSubmitEditing={save} containerStyle={{ marginTop: 0 }}
       />
