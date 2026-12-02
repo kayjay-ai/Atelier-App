@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sendEmail, emailProviders, renderEmail } from '../lib/email.mjs'
+import { sendEmail, emailProviders, renderEmail, renderQuasarEmail } from '../lib/email.mjs'
 
 const KEYS = ['RESEND_API_KEY', 'NOTIFY_FROM_EMAIL', 'SMTP_USER', 'SMTP_PASS', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'NODE_ENV']
 
@@ -73,4 +73,20 @@ test('the HTML layout escapes what it is given', () => {
   assert.match(html, /href="https:\/\/x.test\/\?a=1&amp;b=&quot;2&quot;"/)
   assert.match(text, /Open: https:\/\/x.test/)
   assert.match(text, /Your code: <1>/)
+})
+
+test('the Quasar layout escapes what it is given and keeps a plain-text copy', () => {
+  const { html, text } = renderQuasarEmail({
+    subject: 'Hi', assetBase: 'https://app.test/', greeting: 'Hello <i>A</i>,', headline: 'Head', accent: '<script>',
+    paragraphs: ['One & two'], note: { from: 'Sam', text: '"buy"' },
+    details: { title: 'Details', rows: [{ label: 'Store', value: '<PUNE>', strong: true }, { label: 'City', value: null }] },
+    steps: [{ title: 'Accept', text: 'Tap it.' }], link: { url: 'https://x.test/?a=1&b=2', label: 'Accept invite' },
+  })
+  assert.ok(!html.includes('<script>') && !html.includes('<i>A</i>') && !html.includes('<PUNE>'))
+  assert.match(html, /src="https:\/\/app.test\/email\/quasar-mark.png"/)
+  assert.match(html, /href="https:\/\/x.test\/\?a=1&amp;b=2"/)
+  assert.ok(!html.includes('>City<'), 'empty rows are left out')
+  assert.match(text, /Store: <PUNE>/)
+  assert.match(text, /1\. Accept: Tap it\./)
+  assert.match(text, /Accept invite: https:\/\/x.test\/\?a=1&b=2/)
 })

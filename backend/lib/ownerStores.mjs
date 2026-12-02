@@ -1,5 +1,5 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
-import { sendEmail } from './email.mjs'
+import { renderQuasarEmail, sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { OwnerError, audit } from './ownerAuth.mjs'
 import { notifyOwner } from './ownerNotify.mjs'
@@ -325,16 +325,51 @@ function inviteUrl(appBase, inviteId, nonce) {
 }
 
 async function sendInviteEmail(ctx, invite, store, appBase) {
-  const who = ctx.owner.name || orgName(ctx.company)
+  const company = orgName(ctx.company)
+  const who = ctx.owner.name || company
+  const from = ctx.owner.name ? `${ctx.owner.name} from ${company}` : company
   const first = String(invite.manager_name || '').split(' ')[0] || 'there'
+  const subject = `${company} invited you to manage ${store.store_name} on Quasar’s Atelier`
   return sendEmail({
     to: invite.manager_email,
-    subject: `${orgName(ctx.company)} invited you to manage ${store.store_name} on Atelier`,
-    body: `Hi ${first},\n\n${who} has invited you to manage ${store.store_name}${store.city ? ` (${store.city})` : ''} ` +
-      'on Atelier, the virtual try-on app for your store’s devices.' +
-      (invite.note ? `\n\nA note from ${who}:\n“${invite.note}”` : '') +
-      '\n\nAccept the invite to set up your store login. The link works once and expires in 7 days.',
-    link: { url: inviteUrl(appBase, invite.id, invite.token_nonce), label: 'Accept invite' },
+    subject,
+    rendered: renderQuasarEmail({
+      subject,
+      preheader: `${who} invited you to manage ${store.store_name}. The link expires in 7 days.`,
+      assetBase: appBase,
+      greeting: `Hello ${first},`,
+      headline: 'You’re invited to Quasar’s Atelier.',
+      accent: `Manage ${store.store_name}.`,
+      paragraphs: [
+        `${from} has invited you to manage ${store.store_name}${store.city ? ` (${store.city})` : ''} on Quasar’s Atelier, ` +
+          'the virtual try-on app for your store’s devices. Accept the invite to set up your store login.',
+      ],
+      note: invite.note ? { from: who, text: invite.note } : null,
+      details: {
+        title: 'Your store details',
+        rows: [
+          { label: 'Company', value: company },
+          { label: 'Store', value: store.store_name, strong: true },
+          { label: 'City', value: store.city },
+          { label: 'Invited by', value: who },
+          { label: 'Your email', value: invite.manager_email },
+        ],
+      },
+      stepsTitle: 'Get started in three steps',
+      steps: [
+        { title: 'Accept the invite', text: 'Tap the button below. The link works once and expires in 7 days.' },
+        { title: 'Set your password', text: 'Choose a secure password for this email. Already on Quasar’s Atelier? Sign in with the one you have.' },
+        { title: 'Sign in on your store’s devices', text: 'Use this email and your password on your store’s iPads and phones.' },
+      ],
+      link: { url: inviteUrl(appBase, invite.id, invite.token_nonce), label: 'Accept invite' },
+      hint: { lead: 'Signing in later?', text: 'Open Quasar’s Atelier and sign in with this email and your password.' },
+      footnotes: [
+        'This link is meant for you alone. Quasar’s Atelier will never ask for your password, code or card details by email.',
+        `Questions? Ask ${who}, who sent this invite.`,
+      ],
+      reason: `You received this email because ${from} invited this address to manage a store on Quasar’s Atelier. ` +
+        'If you weren’t expecting it, you can ignore this message.',
+    }),
   })
 }
 
