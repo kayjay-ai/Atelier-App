@@ -76,7 +76,7 @@ export default function CompanyScreen() {
             ) : stores.map((st, i) => (
               <View key={st.id} style={[s.storeRow, i > 0 && s.rowBorder]}>
                 <View style={s.storeIcon}><Icon name="company" size={18} color={Colors.secondary} /></View>
-                <View style={{ flex: 1, gap: 2 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text style={s.value}>{st.name}</Text>
                   {(st.city || st.address) && <Text style={s.muted}>{[st.address, st.city].filter(Boolean).join(', ')}</Text>}
                 </View>
@@ -117,12 +117,14 @@ const s = StyleSheet.create({
   logo: { width: 72, height: 72, borderRadius: Radius.lg, backgroundColor: Colors.bgCard },
   logoEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgDark },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg, alignItems: 'flex-start' },
-  colMain: { flexBasis: 420, flexGrow: 3, gap: Space.lg },
-  colSide: { flexBasis: 300, flexGrow: 2, gap: Space.lg },
+  // flexShrink + minWidth: on a phone narrower than the basis the column fits the
+  // screen instead of running off it (React Native items never shrink by default).
+  colMain: { flexBasis: 420, flexGrow: 3, flexShrink: 1, minWidth: 0, gap: Space.lg },
+  colSide: { flexBasis: 300, flexGrow: 2, flexShrink: 1, minWidth: 0, gap: Space.lg },
   muted: { ...Typography.bodySmall, color: Colors.textMuted },
   cardTitle: { ...Typography.h3 },
   fields: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: Space.lg },
-  field: { flexBasis: 200, flexGrow: 1, gap: 2 },
+  field: { flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 },
   label: { ...Typography.caption },
   value: { ...Typography.body },
   valueEmpty: { ...Typography.body, color: Colors.textMuted },

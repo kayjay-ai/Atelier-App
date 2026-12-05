@@ -377,8 +377,8 @@ const d = StyleSheet.create({
   close:    { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
   scroll:   { padding: Space.lg, paddingBottom: Space.xxl },
   layout:   { flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg },
-  imageCol: { flexBasis: 300, flexGrow: 1, gap: Space.base },
-  infoCol:  { flexBasis: 280, flexGrow: 1, gap: Space.base },
+  imageCol: { flexBasis: 300, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: Space.base },
+  infoCol:  { flexBasis: 280, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: Space.base },
 
   image:  { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.lg, backgroundColor: Colors.bgSubtle },
   badge:  { position: 'absolute', top: Space.md, left: Space.md },

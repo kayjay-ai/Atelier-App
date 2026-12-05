@@ -493,7 +493,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(250,248,245,0.2)', paddingTop: Space.lg,
   },
-  splitCell: { flexBasis: 220, flexGrow: 1, gap: Space.xs },
+  splitCell: { flexBasis: 220, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: Space.xs },
   splitNum: { ...Typography.numeral, fontSize: 32, lineHeight: 38, color: Colors.textOnDark },
 
   plans: { flexDirection: 'row', gap: Space.md },

@@ -287,10 +287,10 @@ function IconButton({ icon, label, onPress, danger }: { icon: IconName; label: s
 
 const s = StyleSheet.create({
   top: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xl },
-  photoCol: { flexBasis: 280, flexGrow: 1, maxWidth: 380, gap: Space.md },
+  photoCol: { flexBasis: 280, flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: 380, gap: Space.md },
   photo: { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.xl, backgroundColor: Colors.bgSubtle },
   photoEmpty: { alignItems: 'center', justifyContent: 'center', gap: Space.sm },
-  infoCol: { flexBasis: 320, flexGrow: 2, gap: Space.lg },
+  infoCol: { flexBasis: 320, flexGrow: 2, flexShrink: 1, minWidth: 0, gap: Space.lg },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.sm },
   cardTitle: { ...Typography.h3 },
   body: { ...Typography.bodySmall, ...Weight.medium },
@@ -307,7 +307,7 @@ const s = StyleSheet.create({
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
   result: {
-    flexBasis: 210, flexGrow: 1, maxWidth: 320, backgroundColor: Colors.bgCard,
+    flexBasis: 210, flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: 320, backgroundColor: Colors.bgCard,
     borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.borderSubtle, overflow: 'hidden',
   },
   resultImg: { width: '100%', aspectRatio: 3 / 4, backgroundColor: Colors.bgSubtle },

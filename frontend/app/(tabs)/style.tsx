@@ -297,7 +297,7 @@ const s = StyleSheet.create({
   bulletDot:  { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.primary, marginTop: 9 },
 
   twoCol: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg },
-  col:    { flexBasis: 220, flexGrow: 1, gap: Space.sm },
+  col:    { flexBasis: 220, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: Space.sm },
 
   outfitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },
   outfit:     { flexBasis: 180, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base, gap: Space.xs },

@@ -565,7 +565,7 @@ function ChangeBadge() {
 const s = StyleSheet.create({
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
   bigAction: {
-    flexGrow: 1, flexBasis: 280, minHeight: 168, gap: Space.lg, justifyContent: 'space-between',
+    flexGrow: 1, flexShrink: 1, minWidth: 0, flexBasis: 280, minHeight: 168, gap: Space.lg, justifyContent: 'space-between',
     backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg,
     borderWidth: 1, borderColor: Colors.border,
   },
@@ -617,7 +617,7 @@ const s = StyleSheet.create({
   sizeBig: { ...Typography.numeral, fontSize: 64, lineHeight: 70 },
 
   steps: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.lg },
-  step: { flexBasis: 240, flexGrow: 1, flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
+  step: { flexBasis: 240, flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   stepNum: {
     width: 30, height: 30, borderRadius: 15, textAlign: 'center', lineHeight: 30, overflow: 'hidden',
     backgroundColor: Colors.secondary, color: Colors.textOnDark, ...Weight.semibold, fontSize: 13,
