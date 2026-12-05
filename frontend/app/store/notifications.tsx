@@ -160,10 +160,14 @@ export default function StoreNotifications() {
                 ...(n.link ? [{ label: 'Open', icon: 'arrowRight' as const, onPress: () => open(n) }] : []),
                 { label: n.read ? 'Mark as unread' : 'Mark as read', icon: 'check' as const, onPress: () => setRead(n, !n.read) },
               ]
+              // The row is tappable but not a button: on the web the role makes it a
+              // <button>, and the ⋯ menu inside is a <button> too (nested buttons are
+              // invalid HTML). Keyboard and screen-reader users act through the menu,
+              // which offers everything a tap does (Open, Mark as read).
               return (
                 <TouchableOpacity
-                  key={n.id} style={[x.item, !n.read && x.unread]} onPress={() => open(n)} activeOpacity={0.85}
-                  accessibilityRole="button" accessibilityLabel={`${n.read ? '' : 'Unread. '}${meta.label}. ${n.title}. ${n.body}`}
+                  key={n.id} style={[x.item, !n.read && x.unread]} onPress={() => open(n)} activeOpacity={0.85} focusable={false}
+                  accessibilityLabel={`${n.read ? '' : 'Unread. '}${meta.label}. ${n.title}. ${n.body}`}
                 >
                   <View style={[x.dot, { opacity: n.read ? 0 : 1 }]} />
                   <View style={[x.icon, n.from === 'atelier' && x.iconAtelier]}>
