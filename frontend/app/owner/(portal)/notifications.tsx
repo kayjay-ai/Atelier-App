@@ -11,6 +11,7 @@ import {
 import { CATEGORY_META, fmtDate, fmtDateTime, inr, ownerErrorText, relativeTime, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
 import { Icon, Title } from '../../../lib/ui'
+import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Chip, RowMenu, Skeleton, toast, WIDE } from '../../../components/owner/kit'
 
 // ─── Notifications: one feed of everything across the owner's stores ──────────
@@ -255,7 +256,7 @@ export default function OwnerNotifications() {
           renderItem={renderItem}
           renderSectionHeader={({ section }) => <Text style={x.group}>{section.title.toUpperCase()}</Text>}
           stickySectionHeadersEnabled={false}
-          contentContainerStyle={[x.list, wide && x.listWide]}
+          contentContainerStyle={[x.list, x.listGrow, wide && x.listWide]}
           onEndReached={more}
           onEndReachedThreshold={0.4}
           ListEmptyComponent={(
@@ -268,7 +269,13 @@ export default function OwnerNotifications() {
               </Text>
             </View>
           )}
-          ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.primary} style={{ margin: Space.lg }} /> : null}
+          ListFooterComponent={(
+            <>
+              {loadingMore && <ActivityIndicator color={Colors.primary} style={{ margin: Space.lg }} />}
+              <LegalFooter business />
+            </>
+          )}
+          ListFooterComponentStyle={x.footer}
         />
       )}
 
@@ -305,6 +312,8 @@ const x = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md, flexWrap: 'wrap' },
   title: { ...Typography.h1 },
   list: { paddingHorizontal: Space.base, paddingBottom: Space.xxl },
+  listGrow: { flexGrow: 1, paddingBottom: Space.lg },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
   listWide: { paddingHorizontal: Space.xl, maxWidth: 900 + 64, width: '100%', alignSelf: 'center' },
   group: { ...Typography.label, marginTop: Space.base, marginBottom: Space.sm },
   item: {

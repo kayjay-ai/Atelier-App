@@ -9,6 +9,7 @@ import { useStoreUnread } from '../../lib/b2b'
 import { fmtDateTime, relativeTime } from '../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import { Chip, EmptyState, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 import { RowMenu } from '../../components/owner/kit'
 
 // ─── Notifications (/store/notifications) ─────────────────────────────────────
@@ -125,7 +126,7 @@ export default function StoreNotifications() {
   const anyUnread = !!items?.some((i) => !i.read)
 
   return (
-    <Page width="reading" gap={Space.base}>
+    <Page width="reading" gap={Space.base} footer={<LegalFooter business />}>
       <PageHeader
         title="Notifications"
         subtitle="Payments, credits, your plan, customers and devices — and messages from Atelier."

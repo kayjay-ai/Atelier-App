@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 // change to this list (the deployed apps call these paths).
 const ROUTES = [
   'POST /api/payments/webhook', 'GET /', 'GET /api/health', 'GET /health',
-  'GET /api/credits', 'GET /api/membership', 'POST /api/events', 'POST /api/auth/account-type', 'POST /api/auth/password-reset', 'POST /api/account/delete',
+  'GET /api/credits', 'GET /api/membership', 'POST /api/events', 'POST /api/auth/account-type', 'POST /api/auth/password-reset', 'POST /api/account/photos/delete', 'POST /api/account/delete',
   'GET /api/payments/pricing', 'POST /api/payments/create', 'GET /api/payments/status/:orderId',
   'POST /api/embed/session', 'POST /api/embed/refresh', 'GET /api/embed/me', 'GET /api/embed/config',
   'GET /api/embed/history', 'POST /api/embed/history', 'GET /api/partner/users/:externalUserId/history',
@@ -21,7 +21,7 @@ const ROUTES = [
   'POST /api/owner/stores', 'POST /api/owner/stores/:id/invite/resend', 'GET /api/owner/stores/:id/invite/link',
   'PATCH /api/owner/stores/:id/invite', 'DELETE /api/owner/stores/:id/invite', 'DELETE /api/owner/stores/:id',
   'POST /api/owner/stores/:id/deactivate', 'POST /api/owner/stores/:id/remove', 'GET /api/owner/profile', 'PATCH /api/owner/profile',
-  'POST /api/owner/profile/code', 'POST /api/owner/profile/password/code', 'POST /api/owner/profile/password', 'GET /api/owner/sessions', 'DELETE /api/owner/sessions',
+  'POST /api/owner/profile/code', 'POST /api/owner/profile/password/code', 'POST /api/owner/profile/password', 'POST /api/owner/terms/accept', 'GET /api/owner/sessions', 'DELETE /api/owner/sessions',
   'GET /api/owner/notifications', 'GET /api/owner/notifications/unread-count', 'POST /api/owner/notifications/read-all',
   'PATCH /api/owner/notifications/:id', 'DELETE /api/owner/notifications/:id',
   'GET /api/invites/:token', 'POST /api/invites/:token/accept',
@@ -74,6 +74,7 @@ test('signed-in-only routes refuse anonymous callers', async () => {
   assert.equal((await get(app.url, '/api/b2b/billing')).status, 401)
   assert.equal((await post(app.url, '/api/b2b/session', {})).status, 401)
   assert.equal((await post(app.url, '/api/account/delete', {})).status, 401)
+  assert.equal((await post(app.url, '/api/account/photos/delete', {})).status, 401, 'delete my photos needs a sign-in')
 })
 
 test('password reset checks the email, then needs the database', async () => {

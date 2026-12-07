@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { View, Text, Image, StyleSheet } from 'react-native'
-import { composeEmail } from '../../lib/emailChooser'
 import { router, useFocusEffect } from 'expo-router'
 import { supabase } from '../../lib/supabaseClient'
 import { useAccountStore } from '../../lib/account'
 import { signOutStore, useHeartbeat } from '../../lib/heartbeat'
-import { SUPPORT_EMAIL } from '../../lib/b2b'
 import { Colors, Typography, Space, Radius } from '../../lib/theme'
-import { Card, Icon, Initials, Page, PillButton, Tag, TextLink, Title } from '../../lib/ui'
+import { Card, Icon, Initials, Page, PillButton, Tag, Title } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
+import { SupportCard } from '../../components/SupportCard'
 import { ChangePassword } from '../../components/ChangePassword'
 
 // Spec §2.10. Company details are maintained by the Atelier admin for now (shown
@@ -42,7 +42,7 @@ export default function CompanyScreen() {
   }
 
   return (
-    <Page width="app">
+    <Page width="app" footer={<LegalFooter business />}>
       <View style={s.head}>
         {client.logoUrl
           ? <Image source={{ uri: client.logoUrl }} style={s.logo} resizeMode="contain" accessibilityLabel={`${client.companyName} logo`} />
@@ -92,15 +92,9 @@ export default function CompanyScreen() {
             <ChangePassword email={email} />
           </Card>
 
-          <Card variant="sunken">
-            <Text style={s.cardTitle}>Help</Text>
-            <Text style={s.muted}>
-              New customer, take their photo, upload a garment, then Try It On and choose the customer. Every result is kept in their folder for 15 days.
-            </Text>
-            {SUPPORT_EMAIL
-              ? <TextLink label={`Email ${SUPPORT_EMAIL}`} icon="mail" onPress={() => composeEmail({ to: SUPPORT_EMAIL, subject: `Atelier help — ${client.companyName}` })} />
-              : <Text style={s.muted}>Contact your Atelier account manager for help.</Text>}
-          </Card>
+          <SupportCard business variant="sunken"
+            supportDraft={{ subject: `Atelier help — ${client.companyName}`, body: `Company: ${client.companyName}\n\n` }}
+            intro="New customer, take their photo, upload a garment, then Try It On and choose the customer. Every result is kept in their folder for 15 days. For anything else, email Atelier support." />
 
           <View style={s.device}>
             {deviceCode && <Text style={s.deviceCode}>This device’s code: {deviceCode}</Text>}

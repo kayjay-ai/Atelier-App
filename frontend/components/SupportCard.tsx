@@ -1,0 +1,79 @@
+import { View, Text, Pressable, StyleSheet } from 'react-native'
+import { Link } from 'expo-router'
+import { Colors, Typography, Space, Radius, Weight } from '../lib/theme'
+import { Card, Icon, PillButton, type IconName } from '../lib/ui'
+import { LEGAL_PATHS, PRIVACY_CONTACT } from '../lib/legal'
+import { SUPPORT_EMAIL, type EmailDraft } from '../lib/emailLinks'
+import { composeEmail } from '../lib/emailChooser'
+
+// "Help & support" on the Profile tabs (shopper app, store app, owner portal):
+// who to write to for help and for privacy requests, as the Privacy Policy
+// publishes them, and links to the policies.
+
+function ContactRow({ icon, label, value, onPress }: { icon: IconName; label: string; value: string; onPress: () => void }) {
+  return (
+    // One link per row (no button inside it), so the web never nests buttons.
+    <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={`${label}: ${value}`}
+      style={(st: any) => [x.row, st.hovered && x.rowHover]}>
+      <View style={x.icon}><Icon name={icon} size={18} color={Colors.secondary} /></View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={x.label}>{label}</Text>
+        <Text style={x.value}>{value}</Text>
+      </View>
+      <Icon name="chevron" size={18} color={Colors.textMuted} />
+    </Pressable>
+  )
+}
+
+export function SupportCard({ intro, supportDraft, business = false, title = 'Help & support', variant = 'plain' }: {
+  intro?: string
+  /** The email "Email Atelier support" starts (subject and details support needs). */
+  supportDraft?: Omit<EmailDraft, 'to'>
+  /** Also link the Customer Data Protection Terms (store app, owner portal). */
+  business?: boolean
+  title?: string
+  variant?: 'plain' | 'sunken'
+}) {
+  const writeSupport = () => composeEmail({ subject: 'Atelier support', ...supportDraft, to: SUPPORT_EMAIL })
+  const writePrivacy = () => composeEmail({ to: PRIVACY_CONTACT.email, subject: 'Privacy request' })
+
+  return (
+    <Card variant={variant}>
+      <View style={{ gap: Space.xs }}>
+        <Text style={x.title}>{title}</Text>
+        <Text style={x.muted}>
+          {intro ?? 'Questions, problems or feedback? Email Atelier support and we’ll get back to you.'}
+        </Text>
+      </View>
+
+      <View>
+        <ContactRow icon="mail" label="Customer support" value={SUPPORT_EMAIL} onPress={writeSupport} />
+        <ContactRow icon="shield" label="Privacy requests and grievances" value={`${PRIVACY_CONTACT.name} · ${PRIVACY_CONTACT.email}`} onPress={writePrivacy} />
+      </View>
+
+      <View style={x.links}>
+        <Link href={LEGAL_PATHS.privacy} style={x.link}>Privacy Policy</Link>
+        {business && <Link href={LEGAL_PATHS.dataProtection} style={x.link}>Data Protection Terms</Link>}
+      </View>
+
+      <PillButton label="Email Atelier support" icon="mail" variant="secondary" size="sm" onPress={writeSupport} style={x.button} />
+    </Card>
+  )
+}
+
+const x = StyleSheet.create({
+  title: { ...Typography.h3 },
+  muted: { ...Typography.bodySmall, color: Colors.textMuted },
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, paddingHorizontal: Space.xs,
+    borderTopWidth: 1, borderTopColor: Colors.borderSubtle, borderRadius: Radius.sm,
+  },
+  rowHover: { backgroundColor: Colors.bgSubtle },
+  icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
+  label: { ...Typography.caption },
+  // Long addresses wrap instead of running off a phone screen.
+  value: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.text, flexShrink: 1 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Space.lg, rowGap: Space.xs },
+  link: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', paddingVertical: Space.xs },
+  button: { alignSelf: 'flex-start' },
+})

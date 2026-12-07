@@ -12,6 +12,7 @@ import { openB2BCheckout, confirmB2BPayment } from '../../lib/b2bCheckout'
 import { composeEmail } from '../../lib/emailChooser'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import { Card, Checkbox, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Sheet, Tag, TextLink } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 
 // Spec §2.9 — the store pays for its plan and credit top-ups here (Cashfree).
 // Prices, credits and what may be bought come from the server (GET
@@ -182,7 +183,7 @@ export default function PlanScreen() {
   const statusTone = (st: string) => (st === 'paid' ? 'success' : st === 'review' ? 'warning' : 'error') as 'success' | 'warning' | 'error'
 
   return (
-    <Page width="wide">
+    <Page width="wide" footer={<LegalFooter business />}>
       <PageHeader title="Plan & Credits" subtitle="Credits are shared by every device in this store." />
 
       {notice && (

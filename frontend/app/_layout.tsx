@@ -64,6 +64,9 @@ export default function RootLayout() {
         <Stack.Screen name="store"  options={{ headerShown: false }} />
         <Stack.Screen name="owner"  options={{ headerShown: false }} />
         <Stack.Screen name="invite" options={{ headerShown: false }} />
+        {/* Public legal pages, linked from the footer on every page. */}
+        <Stack.Screen name="privacy" options={{ headerShown: false, title: 'Privacy Policy' }} />
+        <Stack.Screen name="data-protection" options={{ headerShown: false, title: 'Data Protection Terms' }} />
       </Stack>
       {/* Toasts and dialogs for every part of the app (shopper, store, owner). */}
       <ToastHost />

@@ -5,6 +5,7 @@ import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '
 import { INDIAN_STATES, ownerErrorText } from '../../../lib/owner'
 import { Colors, Typography, Space } from '../../../lib/theme'
 import { PageHeader } from '../../../lib/ui'
+import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
 
 // ─── Add Store: one form creates the store and invites its manager ────────────
@@ -162,13 +163,15 @@ export default function AddStore() {
             <Btn icon="mail" label="Invite" onPress={invite} loading={busy} />
           </View>
         </Card>
+        <LegalFooter business style={s.footer} />
       </ScrollView>
     </KeyboardAvoidingView>
   )
 }
 
 const s = StyleSheet.create({
-  page: { padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.xxl },
+  page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
   title: { ...Typography.h1 },
   sub: { ...Typography.bodySmall, color: Colors.textMuted },

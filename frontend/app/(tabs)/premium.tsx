@@ -7,6 +7,7 @@ import { PurchaseOptions, usePricingOptions } from '../../lib/purchaseOptions'
 import { FREE_CREDITS, inr } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import { Card, EmptyState, Page, PageHeader, SectionHeader } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 
 // Premium tab (spec §3.5): credits left (free starter credits shown as such),
 // the 3 plans side by side, current plan, and purchase history. Plans are
@@ -46,7 +47,7 @@ export default function PremiumScreen() {
 
   if (checked && !userId) {
     return (
-      <Page width="reading">
+      <Page width="reading" footer={<LegalFooter />}>
         <EmptyState icon="premium" title="Atelier Premium" body={`Sign in to get your ${FREE_CREDITS} free try-ons and buy more.`}
           action={{ label: 'Sign in', onPress: () => router.push('/auth') }} />
       </Page>
@@ -59,7 +60,7 @@ export default function PremiumScreen() {
   const last = purchases[0]
 
   return (
-    <Page width="app">
+    <Page width="app" footer={<LegalFooter />}>
       <PageHeader title="Premium" subtitle="Credits for try-ons. Plans are one-time packs: nothing renews, so there’s nothing to cancel." />
 
       <View style={s.balance}>

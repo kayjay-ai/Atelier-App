@@ -227,6 +227,36 @@ router.post('/api/auth/password-reset', async (req, res) => {
   }
 })
 
+// ---------------------------------------------------------------------------
+// POST /api/account/photos/delete → { ok: true }
+// Privacy → Delete my photos (shopper app), as the Privacy Policy describes:
+// the profile photo and every saved fitting (History) with its images, now,
+// before their 15 days are up. The account, credits, size, fit and style
+// report stay. Store photos are the store's (deleted in the store app).
+// ---------------------------------------------------------------------------
+router.post('/api/account/photos/delete', async (req, res) => {
+  const { user, store: company, storeError } = await callerOf(req)
+  if (!user) return res.status(401).json({ error: 'Sign in again to delete your photos.' })
+  const db = serviceDb()
+  if (!db || storeError) return res.status(503).json({ error: 'Deleting photos is not available right now.' })
+  if (company) return res.status(403).json({ error: 'Store customers’ photos are deleted from the customer’s page in the store app.' })
+  try {
+    // Rows first: once no row points at a file, the app can't open it again.
+    const { error: rowsErr } = await db.from('try_ons').delete().eq('user_id', user.id)
+    if (rowsErr && !isMissingSchema(rowsErr)) throw rowsErr
+    const { error: profileErr } = await db.from('profiles')
+      .update({ photo_path: null, updated_at: new Date().toISOString() }).eq('id', user.id)
+    if (profileErr && !isMissingSchema(profileErr)) throw profileErr
+    await removeUserFolder(db, 'user-photos', user.id)
+    await removeUserFolder(db, 'try-on-results', user.id)
+    console.info(`[Atelier] photos deleted: ${user.id}`)
+    return res.json({ ok: true })
+  } catch (err) {
+    console.error('[Atelier] photo delete failed:', err?.message)
+    return res.status(500).json({ error: 'Could not delete your photos — please try again or contact support.' })
+  }
+})
+
 router.post('/api/account/delete', async (req, res) => {
   const { user, store: company, storeError } = await callerOf(req)
   if (!user) return res.status(401).json({ error: 'Sign in again to delete your account.' })

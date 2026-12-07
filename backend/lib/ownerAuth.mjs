@@ -321,8 +321,19 @@ async function passwordSession(email, password) {
   const client = passwordAuthClient()
   if (!client) throw new OwnerError(503, 'no_database', 'The owner portal is not available right now.')
   const { data, error } = await client.auth.signInWithPassword({ email, password })
-  if (error || !data?.session) return null
-  return data.session
+  if (error) {
+    const status = Number(error.status) || 0
+    // Supabase itself failing (rate limit, outage, network) is not a wrong
+    // password: say so, and don't count it toward the owner's lockout.
+    if (!status || status === 429 || status >= 500) {
+      console.error(`[Atelier] owner password check unavailable (${status || 'network'} ${error.code ?? ''}): ${error.message}`)
+      throw new OwnerError(503, 'auth_unavailable', 'Sign-in isn’t available right now. Try again in a few minutes.')
+    }
+    // A wrong password is routine; anything else (unconfirmed, banned) is worth a line in the log.
+    if (error.code !== 'invalid_credentials') console.warn(`[Atelier] owner password check refused (${status} ${error.code ?? ''}): ${error.message}`)
+    return null
+  }
+  return data?.session ?? null
 }
 
 /** End one Supabase session (e.g. the one a password check opened). */
@@ -570,7 +581,64 @@ export async function getProfile(ctx) {
     },
     totalStores: count ?? 0,
     notifyPrefs: prefsOf(o.notify_prefs),
+    dataTerms: await dataTermsStatus(ctx),
   }
+}
+
+// ── Customer Data Protection Terms ───────────────────────────────────────────
+// The organization (the business, "the Customer") accepts the terms through its
+// owner (supabase/migrations/data-protection-terms.sql). The text is the web
+// app's /data-protection page (frontend/lib/legal.ts): a new version there
+// means a new version here, and every organization is asked to accept again.
+export const DATA_TERMS = { document: 'data_protection', version: '2026-11-17', path: '/data-protection' }
+
+/**
+ * Whether the organization accepted the current version:
+ * { version, path, available, accepted: { at, name, email } | null }.
+ * available is false until the migration runs; the portal keeps working then.
+ */
+export async function dataTermsStatus(ctx) {
+  const base = { version: DATA_TERMS.version, path: DATA_TERMS.path }
+  const { data, error } = await db().from('b2b_data_terms_acceptances')
+    .select('accepted_at, accepted_name, accepted_email')
+    .eq('company_id', ctx.company.company_id).eq('document', DATA_TERMS.document).eq('version', DATA_TERMS.version)
+    .maybeSingle()
+  if (error) {
+    // Never take the whole portal down over this: report it as not available.
+    if (!isMissingSchema(error)) console.warn('[Atelier] terms status failed:', error.message)
+    return { ...base, available: false, accepted: null }
+  }
+  return {
+    ...base, available: true,
+    accepted: data ? { at: data.accepted_at, name: data.accepted_name, email: data.accepted_email } : null,
+  }
+}
+
+/** The owner accepts the current terms for the organization. Body: { version, accept: true }. */
+export async function acceptDataTerms(ctx, { version, accept, ip, userAgent }) {
+  if (accept !== true) throw new OwnerError(400, 'not_accepted', 'Tick the box to accept the terms.')
+  if (version !== DATA_TERMS.version) {
+    throw new OwnerError(409, 'terms_changed', 'These terms have been updated. Reload the page and read the current version.')
+  }
+  const status = await dataTermsStatus(ctx)
+  if (!status.available) {
+    throw new OwnerError(503, 'not_set_up', 'Accepting the terms isn’t available yet. Try again later or contact Atelier support.')
+  }
+  if (status.accepted) return getProfile(ctx) // already accepted: nothing to do
+  const { error } = await db().from('b2b_data_terms_acceptances').insert({
+    company_id: ctx.company.company_id,
+    owner_id: ctx.owner.owner_id,
+    document: DATA_TERMS.document,
+    version: DATA_TERMS.version,
+    accepted_name: (ctx.owner.name ?? '').trim() || ctx.owner.email,
+    accepted_email: ctx.owner.email,
+    ip: ip ?? null,
+    user_agent: userAgent ?? null,
+  })
+  // 23505: accepted a moment ago (another tab or device) — that counts.
+  if (error && error.code !== '23505') check(error)
+  if (!error) await audit(auditCtx(ctx), 'terms_accepted', null, { document: DATA_TERMS.document, version: DATA_TERMS.version })
+  return getProfile(ctx)
 }
 
 /**

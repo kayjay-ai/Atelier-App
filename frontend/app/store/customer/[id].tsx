@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, Image, StyleSheet, Platform } from 'react
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useAccountStore } from '../../../lib/account'
 import {
-  getFolder, listFolderResults, saveFolderMeasurements, saveFolderPhoto, deleteFolder, availabilityLabel, expiringSoon,
+  getFolder, listFolderResults, saveFolderMeasurements, saveFolderPhoto, deleteFolder, deleteFolderResult, availabilityLabel, expiringSoon,
   useStoreSession, useHiddenResults, reportShared, maskPhone,
 } from '../../../lib/b2b'
 import { pickImageDataUri } from '../../../lib/imageInput'
@@ -26,8 +26,8 @@ export default function CustomerFolderScreen() {
 
   const [folder, setFolder] = useState<CustomerFolder | null>(null)
   const [savedResults, setSavedResults] = useState<CustomerTryOn[]>([])
+  // Results older builds hid on this device (Delete now removes them for good).
   const hiddenIds = useHiddenResults((st) => st.hidden[id])
-  const hideResult = useHiddenResults((st) => st.hide)
   const results = savedResults.filter((r) => !hiddenIds?.includes(r.id))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -155,13 +155,22 @@ export default function CustomerFolderScreen() {
     if (ok) removeCustomer()
   }
 
-  async function askHideResult(r: CustomerTryOn) {
+  async function askDeleteResult(r: CustomerTryOn) {
+    const what = r.resultUrl ? 'try-on' : 'size check'
     const ok = await confirmDialog({
-      title: `Delete this ${r.resultUrl ? 'try-on' : 'size check'}?`,
-      body: 'It’s removed from this device. The saved copy stays in your store’s records.',
+      title: `Delete this ${what}?`,
+      body: `Its images are removed permanently, on every device. This can’t be undone.`,
       confirmLabel: 'Delete', danger: true,
     })
-    if (ok) { hideResult(folder!.id, r.id); toast('Deleted from this device.') }
+    if (!ok) return
+    setNotice(null)
+    try {
+      await deleteFolderResult(folder!.id, r.id)
+      setSavedResults((list) => list.filter((x) => x.id !== r.id))
+      toast(`The ${what} was deleted.`)
+    } catch (e: any) {
+      setNotice(`Couldn't delete this ${what} — ${e?.message ?? 'please try again'}.`)
+    }
   }
 
   return (
@@ -256,7 +265,7 @@ export default function CustomerFolderScreen() {
                       </>
                     )}
                     <View style={{ flex: 1 }} />
-                    <IconButton icon="trash" label="Delete" danger onPress={() => askHideResult(r)} />
+                    <IconButton icon="trash" label="Delete" danger onPress={() => askDeleteResult(r)} />
                   </View>
                 </View>
               </View>

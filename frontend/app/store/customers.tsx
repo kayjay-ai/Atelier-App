@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { listFolders, useHiddenResults, availabilityLabel, expiringSoon, maskPhone, phoneMatches, SEARCH_INPUT_PROPS } from '../../lib/b2b'
 import { Colors, Typography, Space, Radius, Layout, Shadow } from '../../lib/theme'
 import { EmptyState, Icon, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 import type { CustomerFolder } from '../../lib/types'
 
 // Spec §2.8: every customer folder, newest first, searchable by name or phone.
@@ -73,6 +74,8 @@ export default function CustomersScreen() {
           columnWrapperStyle={columns > 1 ? { gap: Space.md } : undefined}
           contentContainerStyle={[s.list, { paddingHorizontal: gutter, maxWidth: Layout.app + gutter * 2 }]}
           ListHeaderComponent={header}
+          ListFooterComponent={<LegalFooter business />}
+          ListFooterComponentStyle={s.footer}
           ListEmptyComponent={folders.length === 0 ? (
             <EmptyState icon="newCustomer" title="No customers yet" body="Each walk-in gets a folder with their photo and every try-on."
               action={{ label: 'New customer', icon: 'newCustomer', onPress: () => router.push('/store/new-customer') }} />
@@ -119,7 +122,8 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.bg },
   inner: { width: '100%', maxWidth: Layout.app + 64, alignSelf: 'center', paddingTop: Space.lg, gap: Space.md },
   head: { gap: Space.lg, marginBottom: Space.sm },
-  list: { width: '100%', alignSelf: 'center', paddingTop: Space.lg, gap: Space.md, paddingBottom: Space.xxl + Space.lg },
+  list: { flexGrow: 1, width: '100%', alignSelf: 'center', paddingTop: Space.lg, gap: Space.md, paddingBottom: Space.lg },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
   card: {
     flexDirection: 'row', alignItems: 'center', gap: Space.base,
     backgroundColor: Colors.bgCard, borderRadius: Radius.lg, padding: Space.md, paddingRight: Space.base,

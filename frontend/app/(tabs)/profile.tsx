@@ -1,16 +1,18 @@
 import { useState, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Switch, Image, ActivityIndicator, useWindowDimensions } from 'react-native'
-import { useRouter } from 'expo-router'
-import { useProfileStore, useMembershipStore, isPremium, creditsLeft } from '../../lib/store'
+import { Link, useRouter } from 'expo-router'
+import { useProfileStore, useMembershipStore, useGarmentStore, useTryOnCacheStore, isPremium, creditsLeft } from '../../lib/store'
 import { supabase } from '../../lib/supabaseClient'
 import { upsertProfile, uploadUserPhoto } from '../../lib/supabaseStorage'
-import { postEvent, deleteAccount } from '../../lib/api'
+import { postEvent, deleteAccount, deleteMyPhotos } from '../../lib/api'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { FREE_CREDITS } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import {
   Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, Segmented, TextLink, confirmDialog, toast,
 } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
+import { SupportCard } from '../../components/SupportCard'
 import { FIT_LABELS, type Measurements } from '../../lib/types'
 import { DateOfBirthField, parseDob, dobFromIso, type DobValue } from '../../components/DateOfBirthField'
 import { ChangePassword } from '../../components/ChangePassword'
@@ -56,7 +58,7 @@ export default function ProfileScreen() {
   const next = done.findIndex((d) => !d)
 
   return (
-    <Page width="reading">
+    <Page width="reading" footer={<LegalFooter />}>
       <PageHeader title="Your Profile" subtitle="Your photo, size and fit are used for every try-on and size recommendation." />
 
       {!session && (
@@ -92,6 +94,8 @@ export default function ProfileScreen() {
       <SizeSection session={session} />
       <FitSection session={session} />
       {session && <AccountSection session={session} />}
+      {session && <PrivacySection />}
+      <SupportCard supportDraft={{ subject: 'Atelier support', body: session ? `Account: ${session.email}\n\n` : undefined }} />
     </Page>
   )
 }
@@ -456,6 +460,55 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
   )
 }
 
+// ─── Privacy ──────────────────────────────────────────────────────────────────
+// "Delete my photos", as the Privacy Policy describes it: the profile photo and
+// every saved fitting with its images go now, before their 15 days are up. The
+// account, credits, size, fit and style report stay.
+function PrivacySection() {
+  const profile = useProfileStore()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function deletePhotos() {
+    const ok = await confirmDialog({
+      title: 'Delete your photos?',
+      body: 'Your profile photo and every fitting in History, with its images, are deleted now. Your account, credits, size and style report stay. This can’t be undone.',
+      confirmLabel: 'Delete my photos', danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    setError(null)
+    try {
+      await deleteMyPhotos()
+      // Nothing on this device keeps showing what was deleted.
+      profile.setPhotoUri(null)
+      useGarmentStore.getState().clear()
+      useTryOnCacheStore.getState().clear()
+      toast('Your photos and fittings were deleted.', { tone: 'success' })
+    } catch (e: any) {
+      setError(e?.message ?? 'Could not delete your photos.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <View style={{ gap: Space.xs }}>
+        <Text style={s.cardTitle}>Privacy</Text>
+        <Text style={s.muted}>
+          Photos and try-on previews are deleted automatically 15 days after upload. You can delete them sooner here.
+        </Text>
+      </View>
+      {error && <Notice tone="error" text={error} />}
+      <View style={s.dangerRow}>
+        <PillButton label="Delete my photos" icon="trash" variant="outline" size="sm" onPress={deletePhotos} loading={busy} />
+        <Link href="/privacy" style={s.policyLink}>Privacy Policy</Link>
+      </View>
+    </Card>
+  )
+}
+
 // Brand colours for toggles. activeThumbColor / activeTrackColor are the web
 // (react-native-web) names; without them the "on" state falls back to teal.
 const SWITCH_COLORS = {
@@ -521,4 +574,5 @@ const s = StyleSheet.create({
   dangerRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Space.md },
   deleteLink: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, paddingVertical: Space.sm },
   deleteText: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.error },
+  policyLink: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', paddingVertical: Space.sm },
 })

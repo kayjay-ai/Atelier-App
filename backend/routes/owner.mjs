@@ -4,6 +4,7 @@ import { clientIp } from '../lib/rateLimit.mjs'
 import {
   OwnerError, startVerification, resendCode, confirmCode, tokenStatus, setPassword, login, logout,
   getProfile, updateProfile, sendProfileCode, changePassword, sendChangePasswordCode, listSessions, revokeOtherSessions,
+  acceptDataTerms,
 } from '../lib/ownerAuth.mjs'
 import {
   summary, queryStores, storeDetail, addStore, resendInvite, inviteLink, changeInviteEmail,
@@ -149,6 +150,12 @@ router.post('/api/owner/profile/password/code', ownerRoute('owner change passwor
 router.post('/api/owner/profile/password', ownerRoute('owner change password', (ctx, req) => {
   const b = body(req)
   return changePassword(ctx, { current: b.current, next: b.next, code: b.code, ...clientOf(req) })
+}))
+// The Customer Data Protection Terms, accepted for the organization (the status is
+// in /api/owner/me as dataTerms). Body: { version, accept: true } → the profile.
+router.post('/api/owner/terms/accept', ownerRoute('owner accept terms', (ctx, req) => {
+  const b = body(req)
+  return acceptDataTerms(ctx, { version: b.version, accept: b.accept, ...clientOf(req) })
 }))
 router.get('/api/owner/sessions', ownerRoute('owner sessions', async (ctx) => ({ sessions: await listSessions(ctx) })))
 router.delete('/api/owner/sessions', ownerRoute('owner sign out others', (ctx) => revokeOtherSessions(ctx)))

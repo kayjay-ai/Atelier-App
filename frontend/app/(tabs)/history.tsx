@@ -11,6 +11,7 @@ import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, FONT_DISPLAY
 import {
   Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast,
 } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 import type { GarmentCheck } from '../../lib/types'
 
 // History tab (spec §3.6): every fitting newest first with try-on + garment,
@@ -316,6 +317,8 @@ export default function HistoryScreen() {
         keyExtractor={(c) => c.id}
         columnWrapperStyle={columns > 1 ? { gap: Space.base } : undefined}
         contentContainerStyle={[s.list, { paddingHorizontal: gutter, maxWidth: Layout.app + gutter * 2 }]}
+        ListFooterComponent={<LegalFooter />}
+        ListFooterComponentStyle={s.footer}
         ListHeaderComponent={
           <View style={s.headerWrap}>
             <PageHeader title="History" subtitle="Every fitting, newest first." />
@@ -345,7 +348,8 @@ export default function HistoryScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
-  list: { paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.xxl + Space.lg, width: '100%', alignSelf: 'center' },
+  list: { flexGrow: 1, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg, width: '100%', alignSelf: 'center' },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
   headerWrap: { gap: Space.lg, marginBottom: Space.sm },
   filters:    { gap: Space.sm },
 

@@ -26,7 +26,7 @@ interface ProfileState {
   colorAnalysis: ColorAnalysisResult | null
   styleReport: StyleReport | null
   setMeasurements: (m: Measurements) => void
-  setPhotoUri: (uri: string) => void
+  setPhotoUri: (uri: string | null) => void
   setColorAnalysis: (c: ColorAnalysisResult) => void
   setStyleReport: (r: StyleReport) => void
   setAccount: (a: Partial<Pick<ProfileState, 'name' | 'dateOfBirth' | 'notifyEmail' | 'notifyPush'>>) => void

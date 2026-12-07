@@ -213,8 +213,27 @@ export async function deleteFolder(clientId: string, folderId: string): Promise<
   if (error) throw error
 }
 
-// Deleting one result only hides it on this device. Its database row and images
-// stay; other devices still list it, and folder expiry removes it as usual.
+/**
+ * Delete one result from a customer's folder: its garment and try-on images,
+ * then the row. Files go first so nothing is left orphaned.
+ */
+export async function deleteFolderResult(folderId: string, resultId: string): Promise<void> {
+  const { data: row, error } = await supabase.from('customer_tryons')
+    .select('garment_path, result_path').eq('id', resultId).eq('folder_id', folderId).maybeSingle()
+  if (error) throw error
+  if (!row) return // already gone (another device)
+  const paths = [row.garment_path, row.result_path].filter(Boolean) as string[]
+  if (paths.length) {
+    const { error: rmErr } = await supabase.storage.from(BUCKET).remove(paths)
+    if (rmErr) throw rmErr
+  }
+  const { error: delErr } = await supabase.from('customer_tryons').delete().eq('id', resultId).eq('folder_id', folderId)
+  if (delErr) throw delErr
+}
+
+// Results hidden on this device by older builds, where Delete only hid them.
+// Delete now removes a result for good (deleteFolderResult); results already
+// hidden stay hidden.
 interface HiddenResultsState {
   hidden: Record<string, string[]> // folder id → hidden result ids
   hide: (folderId: string, resultId: string) => void

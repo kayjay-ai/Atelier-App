@@ -8,6 +8,8 @@ import {
 import { fmtDate, num, ownerErrorText, preActive, STATUS_META, STATUS_ORDER, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, Layout, Shadow } from '../../../lib/theme'
 import { Card, EmptyState, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName } from '../../../lib/ui'
+import { LegalFooter } from '../../../components/LegalFooter'
+import { DataTermsCard } from '../../../components/owner/DataTermsCard'
 import type { MenuItem } from '../../../components/owner/kit'
 
 /** Every row menu starts with View details, so the drawer is reachable from the keyboard. */
@@ -184,6 +186,9 @@ export default function OwnerHome() {
 
         {error && <Banner text={error} actionLabel="Retry" onAction={reload} />}
 
+        {/* Until the organization accepts the Customer Data Protection Terms */}
+        <DataTermsCard compact />
+
         {/* Summary cards */}
         <View style={[h.cards, wide && { flexWrap: 'nowrap' }]}>
           {!summary ? Array.from({ length: 4 }, (_, i) => (
@@ -337,6 +342,7 @@ export default function OwnerHome() {
             )}
           </View>
         )}
+        <LegalFooter business style={h.footer} />
       </ScrollView>
 
       <StoreDrawer storeId={drawer?.id ?? null} section={drawer?.section} onClose={() => setDrawer(null)} onChanged={reload} />
@@ -345,7 +351,8 @@ export default function OwnerHome() {
 }
 
 const h = StyleSheet.create({
-  page: { padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.xxl },
+  page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: Layout.wide + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
 
   cards: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },

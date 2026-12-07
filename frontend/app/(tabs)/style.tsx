@@ -9,6 +9,7 @@ import { imageToDataUri } from '../../lib/dataUri'
 import { isFallback, isRetryable } from '../../lib/aiOutcome'
 import { Colors, Typography, Space, Radius, Weight, FONT_DISPLAY, Shadow } from '../../lib/theme'
 import { EmptyState, Icon, Notice, Page, PillButton, Title, displayProps, useReducedMotion } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 import { swatchHex } from '../../lib/swatch'
 import type { ColorSwatch, StyleReport } from '../../lib/types'
 
@@ -141,7 +142,7 @@ export default function StyleScreen() {
   const hasDetails = !!(style && (style.necklines?.length || style.lengths?.length || style.patterns?.length))
 
   return (
-    <Page tone="dark" width="reading" gap={Space.lg}>
+    <Page tone="dark" width="reading" gap={Space.lg} footer={<LegalFooter tone="dark" />}>
       <View style={{ gap: Space.md }}>
         <Title tone="light" size="display">Reveal Your Style</Title>
         <Text style={s.pageSub}>Colours, cuts and looks that suit you — read from your photo.</Text>

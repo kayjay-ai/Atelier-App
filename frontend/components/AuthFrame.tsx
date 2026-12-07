@@ -6,11 +6,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Colors, Typography, Space, Layout } from '../lib/theme'
 import { Title, Wordmark } from '../lib/ui'
+import { LegalFooter } from './LegalFooter'
 
 // The frame of every sign-in page (sign in, owner sign-in /
 // activation / reset, store invite). Phones and iPads in portrait: the
 // wordmark over one centred column. From Layout.desktop: split in two — the
 // charcoal stage with the photograph on the left, the form on the right.
+// The legal links sit under the form, at the bottom of the page.
 
 const STAGE = {
   personal: {
@@ -31,7 +33,7 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
   const gutter = Layout.gutter(width)
 
   const form = (
-    <View style={s.column}>
+    <View style={[s.column, desktop && s.columnCentred]}>
       {!desktop && <View style={s.brand}><Wordmark size="md" /></View>}
       {top}
       {!!title && <Title size="h1" style={s.title}>{title}</Title>}
@@ -43,10 +45,11 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
   const scroller = (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
-        contentContainerStyle={[s.scroll, { paddingHorizontal: gutter }, desktop && { justifyContent: 'center', minHeight: height }]}
+        contentContainerStyle={[s.scroll, { paddingHorizontal: gutter }, desktop && { minHeight: height }]}
         keyboardShouldPersistTaps="handled"
       >
         {form}
+        <View style={[s.footer, !desktop && s.footerPushed]}><LegalFooter compact business={audience === 'company'} /></View>
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -84,8 +87,13 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
 
 const s = StyleSheet.create({
   safe:   { flex: 1, backgroundColor: Colors.bg },
-  scroll: { flexGrow: 1, paddingTop: Space.xl, paddingBottom: Space.xxl },
+  scroll: { flexGrow: 1, paddingTop: Space.xl, paddingBottom: Space.lg },
   column: { width: '100%', maxWidth: 420, alignSelf: 'center' },
+  // Computers: the form centred in the window, the footer at its bottom edge.
+  columnCentred: { marginVertical: 'auto' },
+  footer: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingTop: Space.xxl },
+  // Phones and tablets: the form starts at the top, the footer is pushed to the bottom.
+  footerPushed: { marginTop: 'auto' },
   brand:  { alignItems: 'center', marginBottom: Space.xl },
   title:  { marginTop: Space.lg, marginBottom: Space.sm },
   subtitle: { ...Typography.body, color: Colors.textMuted, marginBottom: Space.xs },

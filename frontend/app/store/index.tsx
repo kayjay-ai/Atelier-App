@@ -17,6 +17,7 @@ import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import {
   Card, Field, Icon, Initials, Notice, Page, PillButton, SectionHeader, Segmented, Skeleton, Tag, TextLink, displayProps,
 } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 import { CustomerPicker } from '../../components/store/CustomerPicker'
 import type { CustomerFolder, SizeResult } from '../../lib/types'
 
@@ -243,7 +244,7 @@ export default function StoreHomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
-      <Page width="app">
+      <Page width="app" footer={<LegalFooter business />}>
 
         {/* ── Primary actions ── */}
         <View style={s.actionRow}>

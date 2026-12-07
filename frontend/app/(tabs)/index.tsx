@@ -15,6 +15,7 @@ import {
 import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/supabaseStorage'
 import { Colors, Typography, Space, Radius, Shadow, Weight, FONT_DISPLAY } from '../../lib/theme'
 import { Card, Field, Icon, Notice, Page, PillButton, Skeleton, Tag, Title, displayProps } from '../../lib/ui'
+import { LegalFooter } from '../../components/LegalFooter'
 import type { CapturedGarment, TryOnResult, SizeResult, VerdictResult } from '../../lib/types'
 
 type Action = 'tryon' | 'size' | 'verdict'
@@ -620,7 +621,7 @@ export default function HomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
-      <Page width={garment ? 'app' : 'reading'} gap={Space.xl}>
+      <Page width={garment ? 'app' : 'reading'} gap={Space.xl} footer={<LegalFooter />}>
         {/* ── The question the app answers ── */}
         <View style={s.header}>
           <View style={s.headerTitleRow}>

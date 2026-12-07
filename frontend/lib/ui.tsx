@@ -765,21 +765,35 @@ export function usePageGutter() {
   return Layout.gutter(width)
 }
 
-export function Page({ children, width = 'app', gap = Space.lg, scroll = true, style, contentStyle, tone = 'light', ...rest }: {
+export function Page({ children, width = 'app', gap = Space.lg, scroll = true, style, contentStyle, tone = 'light', footer, ...rest }: {
   children: ReactNode; width?: PageWidth; gap?: number; scroll?: boolean; tone?: 'light' | 'dark'
   style?: StyleProp<ViewStyle>; contentStyle?: StyleProp<ViewStyle>
+  /** Set at the very end of the page (the legal footer): after the content, or at the bottom of a short page. */
+  footer?: ReactNode
 } & Omit<ScrollViewProps, 'style' | 'contentContainerStyle'>) {
   const gutter = usePageGutter()
   const column = [{ width: '100%' as const, maxWidth: Layout[width] + gutter * 2, alignSelf: 'center' as const, paddingHorizontal: gutter, gap }, contentStyle]
   const bg = { backgroundColor: tone === 'dark' ? Colors.bgDark : Colors.bg }
   if (!scroll) return <View style={[{ flex: 1 }, bg, style]}><View style={[column, { flex: 1, paddingTop: Space.lg }]}>{children}</View></View>
   return (
-    <ScrollView style={[{ flex: 1 }, bg, style]} contentContainerStyle={[{ paddingTop: Space.lg, paddingBottom: Space.xxl + Space.lg }, column]}
+    <ScrollView style={[{ flex: 1 }, bg, style]}
+      contentContainerStyle={[{ paddingTop: Space.lg, paddingBottom: Space.xxl + Space.lg }, column, footer ? pg.withFooter : null]}
       keyboardShouldPersistTaps="handled" {...rest}>
-      {children}
+      {footer ? (
+        <>
+          {/* The content keeps its own spacing; the footer is pushed down to the end. */}
+          <View style={{ gap }}>{children}</View>
+          <View style={pg.footer}>{footer}</View>
+        </>
+      ) : children}
     </ScrollView>
   )
 }
+
+const pg = StyleSheet.create({
+  withFooter: { flexGrow: 1, paddingBottom: Space.lg },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
+})
 
 /** The top of a page: small-caps title, a line of context, actions on the right. */
 export function PageHeader({ title, subtitle, actions, back, tone = 'dark', style }: {

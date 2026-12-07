@@ -309,6 +309,22 @@ export function postEvent(event: AppEvent, data: { folderId?: string; metadata?:
 
 // ─── B2C account ──────────────────────────────────────────────────────────────
 
+/**
+ * Privacy → Delete my photos: the server deletes the profile photo and every
+ * saved fitting with its images. The account, credits, size and style stay.
+ */
+export async function deleteMyPhotos(): Promise<void> {
+  const res = await fetch(`${BASE}/api/account/photos/delete`, {
+    method: 'POST',
+    headers: { ...(await authHeaders()) },
+  })
+  if (!res.ok) {
+    let msg = ''
+    try { msg = errorText(await res.json()) } catch {}
+    throw new Error(msg || `Could not delete your photos (${res.status}).`)
+  }
+}
+
 /** Permanently delete the signed-in consumer account (server removes photos + data). */
 export async function deleteAccount(): Promise<void> {
   const res = await fetch(`${BASE}/api/account/delete`, {
@@ -521,11 +537,23 @@ export interface OwnerProfile {
   organization: { id: string; name: string; legalName: string; logoUrl: string | null; code: string }
   totalStores: number
   notifyPrefs: NotifyPrefs
+  /** The Customer Data Protection Terms for the organization (missing on older servers). */
+  dataTerms?: OwnerDataTerms
+}
+export interface OwnerDataTerms {
+  version: string
+  path: string
+  /** False until the database is set up for acceptances. */
+  available: boolean
+  accepted: { at: string; name: string; email: string } | null
 }
 export const fetchOwnerMe = () => ownerCall<OwnerProfile & { unread: number }>('GET', '/api/owner/me')
 /** A change to name or phone needs `code` (from sendOwnerProfileCode); notifyPrefs don't. */
 export const updateOwnerProfile = (patch: { name?: string; phone?: string; code?: string; notifyPrefs?: Partial<NotifyPrefs> }) =>
   ownerCall<OwnerProfile>('PATCH', '/api/owner/profile', patch)
+/** Accept the Customer Data Protection Terms (that version) for the organization. */
+export const acceptOwnerDataTerms = (version: string) =>
+  ownerCall<OwnerProfile>('POST', '/api/owner/terms/accept', { version, accept: true })
 /** Profile → Edit, step 1: email a 6-digit code to the signed-in owner. */
 export const sendOwnerProfileCode = () =>
   ownerCall<{ maskedEmail: string; resendInSec: number; expiresInSec: number }>('POST', '/api/owner/profile/code', {})

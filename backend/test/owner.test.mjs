@@ -8,7 +8,7 @@ const { inviteToken, inviteIdOf, inviteTokenMatches, passwordProblems, maskEmail
   await import('../lib/ownerSecrets.mjs')
 const { validateStoreForm } = await import('../lib/ownerStores.mjs')
 const { prefsOf, cleanPrefs } = await import('../lib/ownerNotify.mjs')
-const { detailsChange } = await import('../lib/ownerAuth.mjs')
+const { detailsChange, acceptDataTerms, DATA_TERMS } = await import('../lib/ownerAuth.mjs')
 
 const INVITE_ID = '3f2b8c1e-9a4d-4c3b-8e2f-1a2b3c4d5e6f'
 
@@ -87,6 +87,14 @@ test('profile edit: only a real change to name or phone counts (and needs a code
   assert.throws(() => detailsChange(owner, { phone: 'call me' }), (e) => e.code === 'bad_phone' && e.extra.field === 'phone')
 })
 
+test('data protection terms: accepting needs the tick and the current version', async () => {
+  const ctx = { owner: { owner_id: 'o1', email: 'owner@brand.com' }, company: { company_id: 'c1' } }
+  await assert.rejects(acceptDataTerms(ctx, { version: DATA_TERMS.version }), (e) => e.code === 'not_accepted' && e.status === 400)
+  await assert.rejects(acceptDataTerms(ctx, { version: '2020-01-01', accept: true }), (e) => e.code === 'terms_changed' && e.status === 409,
+    'an old version (a page open since before an update) is refused')
+  assert.match(DATA_TERMS.version, /^\d{4}-\d{2}-\d{2}$/)
+})
+
 let app
 before(async () => { app = await startApp() })
 after(async () => { await app.close() })
@@ -103,6 +111,8 @@ test('owner routes refuse anyone without an owner session', async () => {
   assert.equal(remove.status, 401, 'remove store')
   const profileCode = await post(app.url, '/api/owner/profile/code', {})
   assert.equal(profileCode.status, 401, 'profile code')
+  const terms = await post(app.url, '/api/owner/terms/accept', { version: DATA_TERMS.version, accept: true })
+  assert.equal(terms.status, 401, 'accept terms')
 })
 
 test('public owner routes validate before touching anything', async () => {

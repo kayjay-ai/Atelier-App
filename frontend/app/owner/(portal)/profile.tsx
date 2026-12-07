@@ -8,10 +8,11 @@ import {
 import {
   CATEGORY_META, copyText, fmtDate, ownerErrorText, passwordOk, relativeTime, signOutOwner, useOwnerStore,
 } from '../../../lib/owner'
-import { composeEmail } from '../../../lib/emailChooser'
-import { SUPPORT_EMAIL } from '../../../lib/emailLinks'
 import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
 import { Icon, SWITCH_COLORS, Title, focusInput } from '../../../lib/ui'
+import { LegalFooter } from '../../../components/LegalFooter'
+import { SupportCard } from '../../../components/SupportCard'
+import { DataTermsCard } from '../../../components/owner/DataTermsCard'
 import { Banner, Btn, Card, Field, PasswordChecklist, PasswordField, Pill, Skeleton, confirmDialog, toast, WIDE } from '../../../components/owner/kit'
 
 // ─── Profile: who the owner is, their organization, security, notifications ──
@@ -205,15 +206,14 @@ export default function OwnerProfile() {
     }
   }
 
-  /** A new email to Atelier support, with what support needs to find the account. */
-  function contactSupport() {
+  /** The email to Atelier support, with what support needs to find the account. */
+  function supportDraft() {
     const org = me!.organization
-    composeEmail({
-      to: SUPPORT_EMAIL,
+    return {
       subject: `Owner support: ${org.name} (${org.code})`,
       body: 'Hi Atelier team,\n\n[Describe the problem here]\n\n' +
         `Organization: ${org.name} (store code ${org.code})\nOwner: ${me!.owner.name || '—'}, ${me!.owner.email}\nOwner ID: ${me!.owner.id}\n`,
-    })
+    }
   }
 
   async function setPref(next: NotifyPrefs) {
@@ -416,25 +416,20 @@ export default function OwnerProfile() {
         </View>
       </Card>
 
-      {/* Help & support */}
-      <Card>
-        <Text style={p.section}>Help & support</Text>
-        <Text style={p.hint}>
-          Something not working, a payment or store problem, or need to change your login email? Email Atelier support and we’ll get back to you.
-        </Text>
-        <Row label="Support email" note="Your organization and owner ID are added to the email for you">
-          <Copyable value={SUPPORT_EMAIL} what="Support email" />
-        </Row>
-        <View style={p.saveRow}>
-          <Btn small kind="secondary" icon="mail" label="Email Atelier support" onPress={contactSupport} />
-        </View>
-      </Card>
+      {/* The organization's Customer Data Protection Terms: accept, or who accepted and when */}
+      <DataTermsCard />
+
+      {/* Help & support: support, the privacy contact and the policies */}
+      <SupportCard business supportDraft={supportDraft()}
+        intro="Something not working, a payment or store problem, or need to change your login email? Email Atelier support and we’ll get back to you. Your organization and owner ID are added to the email for you." />
+      <LegalFooter business style={p.footer} />
     </ScrollView>
   )
 }
 
 const p = StyleSheet.create({
-  page: { padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.xxl },
+  page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
+  footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
   device: { ...Typography.bodySmall, ...Weight.semibold },
   title: { ...Typography.h1 },
