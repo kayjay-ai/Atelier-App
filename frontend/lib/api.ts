@@ -150,25 +150,34 @@ export interface CreatePaymentResult {
   amount: number
   credits: number
   currency: string
+  /** Phone / tablet app: the checkout page to open in an in-app browser (null on the web; missing on older servers). */
+  checkoutUrl?: string | null
 }
 
 /** Public pricing (single source of truth lives on the server). */
-export async function fetchPricing(): Promise<{ freeCredits: number; options: PricingOption[] } | null> {
+export interface PricingPayload {
+  freeCredits: number
+  options: PricingOption[]
+  /** Whether the phone / tablet app may open checkout itself (missing on older servers = no). */
+  appCheckout?: boolean
+}
+
+export async function fetchPricing(): Promise<PricingPayload | null> {
   try {
     const res = await fetch(`${BASE}/api/payments/pricing`, { method: 'GET' })
     if (!res.ok) return null
-    return (await res.json()) as { freeCredits: number; options: PricingOption[] }
+    return (await res.json()) as PricingPayload
   } catch {
     return null
   }
 }
 
 /** Ask the server to create a Cashfree order for a purchase type. Secrets stay server-side. */
-export async function createPayment(type: PurchaseType, phone?: string): Promise<CreatePaymentResult> {
+export async function createPayment(type: PurchaseType, phone?: string, platform: 'web' | 'native' = 'web'): Promise<CreatePaymentResult> {
   const res = await fetch(`${BASE}/api/payments/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-    body: JSON.stringify({ type, phone }),
+    body: JSON.stringify({ type, phone, platform }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(errorText(body) || 'Could not start checkout.')
@@ -176,18 +185,23 @@ export async function createPayment(type: PurchaseType, phone?: string): Promise
 }
 
 /** Server-verified payment status. `membership` reflects the server-side credit grant. */
-export async function getPaymentStatus(orderId: string): Promise<{
+export interface PaymentStatus {
   paid: boolean
+  /** Cashfree's order status: ACTIVE (not paid yet), PAID, EXPIRED, TERMINATED… */
   orderStatus: string
+  /** Paid, but held for Atelier to check by hand (missing on older servers). */
+  review?: boolean
   membership: Membership | null
-}> {
+}
+
+export async function getPaymentStatus(orderId: string): Promise<PaymentStatus> {
   const res = await fetch(`${BASE}/api/payments/status/${encodeURIComponent(orderId)}`, {
     method: 'GET',
     headers: { ...(await authHeaders()) },
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(errorText(body) || 'Could not verify payment.')
-  return body as { paid: boolean; orderStatus: string; membership: Membership | null }
+  return body as PaymentStatus
 }
 
 export async function fetchVerdict(payload: {

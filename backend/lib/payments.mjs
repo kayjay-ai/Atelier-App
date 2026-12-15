@@ -1,6 +1,7 @@
+import crypto from 'crypto'
 import { cashfreeConfigured, cashfreeMode, createOrder, getOrder, normalizePhone, verifyWebhookSignature } from './cashfree.mjs'
 import { purchaseFor } from './pricing.mjs'
-import { createPurchase, getPurchaseUser, grantCredits } from './membership.mjs'
+import { createPurchase, getPurchaseUser, grantCredits, markPurchaseFailed } from './membership.mjs'
 import { BillingError, verifyAndApplyB2BOrder, isB2BOrderId, recordPaymentMethod } from './b2bBilling.mjs'
 import { onStorePaymentFailed } from './ownerNotify.mjs'
 import { storePaymentFailedNotice } from './storeNotify.mjs'
@@ -8,7 +9,7 @@ import { storePaymentFailedNotice } from './storeNotify.mjs'
 // =============================================================================
 // Cashfree payments, for two kinds of product behind one interface:
 //   creditPack   — B2C credit packs (₹15 / ₹350 / ₹700 → +1 / +30 / +100);
-//                  purchases table, credits added by add_credits (membership.mjs)
+//                  purchases table, credits added by apply_purchase (membership.mjs)
 //   storeBilling — B2B plans and top-ups; b2b_payments, applied by
 //                  apply_b2b_payment (b2bBilling.mjs, which owns its own rules)
 //
@@ -19,16 +20,31 @@ import { storePaymentFailedNotice } from './storeNotify.mjs'
 // Credits are never granted on the client's say-so.
 // =============================================================================
 
+// Shoppers' in-app checkout (Android / iOS app) is a server switch, so it can be
+// turned off without a new app build (Play / App Store billing rules). Off when
+// unset; the web app can always pay.
+const appCheckoutOn = () => /^(1|true|on|yes)$/i.test(String(process.env.B2C_APP_CHECKOUT || '').trim())
+const webAppBase = () => (process.env.APP_PUBLIC_URL || '').trim().replace(/\/$/, '')
+
 export const creditPack = {
   name: 'creditPack',
   owns: (orderId) => typeof orderId === 'string' && !isB2BOrderId(orderId),
 
+  /** True when the phone / tablet app may open checkout itself (needs APP_PUBLIC_URL). */
+  appCheckout: () => appCheckoutOn() && !!webAppBase(),
+
   /**
    * Create a Cashfree order for a credit pack. The amount comes from pricing,
    * never from the client.
+   * @param {{ platform?: 'web'|'native' }} args  native: the app opens checkoutUrl in
+   *   an in-app browser (the web app's /pay pages), which returns to atelier://premium
    */
-  async createOrder({ user, type, appUrl, phone }) {
+  async createOrder({ user, type, appUrl, phone, platform }) {
     if (!cashfreeConfigured()) throw new BillingError(400, 'Payments are not configured on the server.', 'not_configured')
+    const native = platform === 'native'
+    if (native && !creditPack.appCheckout()) {
+      throw new BillingError(403, 'Buying credits in the app isn’t available yet. Please use the Atelier web app.', 'app_checkout_off')
+    }
     const option = await purchaseFor(type)
     if (!option) throw new BillingError(400, 'Unknown purchase type.', 'unknown_item')
     // Cashfree requires the customer's mobile number (the app asks for it at checkout).
@@ -37,38 +53,56 @@ export const creditPack = {
       throw new BillingError(400, 'Enter a valid 10-digit mobile number to pay.', 'no_phone')
     }
 
-    const orderId = `atelier_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const orderId = `atelier_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
     const amount = option.amountInr
     const apiUrl = process.env.API_PUBLIC_URL || '' // public https base for the webhook (blank in local dev)
-    const order = await createOrder({
-      orderId,
-      amount,
-      currency: 'INR',
-      customerId: user.id,
-      customerEmail: user.email,
-      customerPhone,
-      orderNote: `Atelier: ${option.label} (${option.credits} credit${option.credits === 1 ? '' : 's'})`,
-      returnUrl: `${appUrl}/premium?order_id={order_id}`,
-      notifyUrl: apiUrl ? `${apiUrl}/api/payments/webhook` : undefined,
-    })
+    const webBase = webAppBase()
+    // Record the order BEFORE Cashfree knows about it, so a payment can never
+    // arrive for an order we have no row for.
     await createPurchase(user.id, { orderId, type: option.type, amountInr: amount, credits: option.credits })
-    console.log(`[Atelier] payments/create: order ${orderId} for ${user.id} (${option.type}, ₹${amount} → +${option.credits}, ${cashfreeMode()})`)
-    return { orderId, paymentSessionId: order.paymentSessionId, mode: cashfreeMode(), type: option.type, amount, credits: option.credits, currency: 'INR' }
+
+    let order
+    try {
+      order = await createOrder({
+        orderId,
+        amount,
+        currency: 'INR',
+        customerId: user.id,
+        customerEmail: user.email,
+        customerPhone,
+        orderNote: `Atelier: ${option.label} (${option.credits} credit${option.credits === 1 ? '' : 's'})`,
+        returnUrl: native ? `${webBase}/pay/return?order_id={order_id}` : `${appUrl}/premium?order_id={order_id}`,
+        notifyUrl: apiUrl ? `${apiUrl}/api/payments/webhook` : undefined,
+      })
+    } catch (err) {
+      // No payment session reached the shopper, so nothing can be paid on it.
+      await markPurchaseFailed(orderId, { neverOpened: true })
+      throw err
+    }
+    console.log(`[Atelier] payments/create: order ${orderId} for ${user.id} (${option.type}, ₹${amount} → +${option.credits}, ${native ? 'app' : 'web'}, ${cashfreeMode()})`)
+    const checkoutUrl = native
+      ? `${webBase}/pay/checkout?session=${encodeURIComponent(order.paymentSessionId ?? '')}&mode=${cashfreeMode()}`
+      : null
+    return { orderId, paymentSessionId: order.paymentSessionId, mode: cashfreeMode(), type: option.type, amount, credits: option.credits, currency: 'INR', checkoutUrl }
   },
 
   /**
    * @param {{ userId?: string }} owner  userId: refuse another user's order
-   * @returns {Promise<{ paid: boolean, orderStatus: string, granted: boolean, userId: string, membership: object|null }>}
+   * @returns {Promise<{ paid: boolean, orderStatus: string, granted: boolean, review: boolean, userId: string, membership: object|null }>}
    */
   async verifyAndApply(orderId, { userId } = {}) {
     const rec = await getPurchaseUser(orderId)
     if (!rec) throw new BillingError(userId ? 403 : 404, userId ? 'This order is not yours.' : 'Order not found.', 'unknown_order')
     if (userId && rec.user_id !== userId) throw new BillingError(403, 'This order is not yours.', 'not_yours')
     const order = await getOrder(orderId)
-    const paid = String(order.orderStatus).toUpperCase() === 'PAID'
-    // grantCredits checks the amount and is idempotent (atomic created→paid flip).
-    const r = paid ? await grantCredits(orderId, { paidAmount: order.orderAmount }) : null
-    return { paid, orderStatus: order.orderStatus, granted: !!r?.granted, userId: rec.user_id, membership: r?.membership ?? null }
+    const status = String(order.orderStatus).toUpperCase()
+    const paid = status === 'PAID'
+    // grantCredits checks the amount and currency and grants at most once (apply_purchase).
+    const r = paid
+      ? await grantCredits(orderId, { paidAmount: order.orderAmount, currency: order.raw?.order_currency || 'INR' })
+      : null
+    if (status === 'EXPIRED' || status === 'TERMINATED') await markPurchaseFailed(orderId)
+    return { paid, orderStatus: order.orderStatus, granted: !!r?.granted, review: !!r?.review, userId: rec.user_id, membership: r?.membership ?? null }
   },
 }
 

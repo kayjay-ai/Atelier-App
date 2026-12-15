@@ -1,22 +1,78 @@
 import { useEffect, useState } from 'react'
 import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { createPayment, getPaymentStatus, fetchPricing } from './api'
+import * as WebBrowser from 'expo-web-browser'
+import { createPayment, getPaymentStatus, fetchPricing, type PaymentStatus } from './api'
 import { showAlert } from './notify'
-import { openCashfreeCheckout } from './cashfreeCheckout'
+import { CheckoutNotOpened, openCashfreeCheckout } from './cashfreeCheckout'
 import { PRICING_OPTIONS, inr } from './pricing'
 import { useMembershipStore } from './store'
 import type { Membership, PricingOption, PurchaseType } from './types'
 import { Colors, Typography, Space, Radius, Shadow, Weight } from './theme'
 import { Field, PillButton, Tag } from './ui'
 
-/** Plans from the server (admin-editable names / prices), with the built-in fallback. */
-export function usePricingOptions(): PricingOption[] {
+/**
+ * Plans from the server (admin-editable names / prices), with the built-in
+ * fallback, and whether this device may open checkout: always on the web; in
+ * the phone / tablet app only when the server allows it (B2C_APP_CHECKOUT).
+ */
+export function usePricing(): { options: PricingOption[]; canPay: boolean } {
   const [options, setOptions] = useState<PricingOption[]>(PRICING_OPTIONS)
+  const [appCheckout, setAppCheckout] = useState(false)
   useEffect(() => {
-    fetchPricing().then((p) => { if (p?.options?.length) setOptions(p.options) })
+    fetchPricing().then((p) => {
+      if (p?.options?.length) setOptions(p.options)
+      setAppCheckout(p?.appCheckout === true)
+    })
   }, [])
-  return options
+  return { options, canPay: Platform.OS === 'web' || appCheckout }
+}
+
+export function usePricingOptions(): PricingOption[] {
+  return usePricing().options
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+// Orders this device is already confirming: in the app, the in-app browser's
+// return link (atelier://premium?order_id=…) can also land on the Premium tab.
+const confirming = new Set<string>()
+
+/** True the first time an order is claimed for confirming on this device. */
+export function claimConfirmation(orderId: string): boolean {
+  if (confirming.has(orderId)) return false
+  confirming.add(orderId)
+  return true
+}
+
+/**
+ * Ask the server whether the order is paid (it verifies with Cashfree and adds
+ * the credits). Retries briefly: Cashfree can take a few seconds to mark an
+ * order PAID after checkout closes.
+ */
+export async function confirmPurchase(orderId: string, attempts = 6): Promise<PaymentStatus> {
+  let last = await getPaymentStatus(orderId)
+  for (let i = 1; i < attempts; i++) {
+    if (last.paid || last.review || /^(EXPIRED|TERMINATED)$/i.test(last.orderStatus)) return last
+    await sleep(2000)
+    last = await getPaymentStatus(orderId)
+  }
+  return last
+}
+
+/** Tell the shopper how a checkout ended and show the server's new balance. */
+export function reportPurchase(status: PaymentStatus, credits?: number) {
+  if (status.paid && status.membership) {
+    useMembershipStore.getState().setMembership(status.membership)
+    const added = credits ? `+${credits} credit${credits > 1 ? 's' : ''} added — ` : 'Credits added — '
+    showAlert('Credits added', `${added}you now have ${status.membership.creditsBalance}.`, 'success')
+  } else if (status.review || status.paid) {
+    showAlert('Payment received', 'We’re checking this payment before adding your credits. If they don’t appear soon, contact Atelier support.')
+  } else if (/^(EXPIRED|TERMINATED)$/i.test(status.orderStatus)) {
+    showAlert('Payment not completed', 'No money was taken. Please try again.', 'error')
+  } else {
+    showAlert('Payment not completed', 'We haven’t received your payment. If money was taken, your credits are added automatically once the payment is confirmed.')
+  }
 }
 
 // The three Premium plans side by side (stacked on narrow phones), recommended
@@ -33,7 +89,7 @@ export function tenDigitMobile(input: string): string | null {
 }
 
 export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership | null) => void }) {
-  const options = usePricingOptions()
+  const { options, canPay } = usePricing()
   const { width } = useWindowDimensions()
   // One row on iPad / desktop, stacked on phones — decided from the space the
   // cards actually get (the iPad side rail takes some), not the window.
@@ -46,12 +102,11 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
   useEffect(() => {
     AsyncStorage.getItem(PHONE_KEY).then((v) => { if (v) setPhone(v) }).catch(() => {})
   }, [])
-  const membershipStore = useMembershipStore()
   const recommended = options.find((o) => o.recommended)?.type ?? options[Math.min(1, options.length - 1)]?.type
 
   async function buy(opt: PricingOption) {
     if (busy) return
-    if (Platform.OS !== 'web') {
+    if (!canPay) {
       showAlert('Use the web app', 'Secure checkout runs in the Atelier web app. Please buy credits there.')
       return
     }
@@ -60,19 +115,36 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
     setPhoneError(null)
     AsyncStorage.setItem(PHONE_KEY, mobile).catch(() => {})
     setBusy(opt.type)
+    const native = Platform.OS !== 'web'
     try {
-      const order = await createPayment(opt.type, mobile)  // amount computed server-side
-      await openCashfreeCheckout(order.paymentSessionId, order.mode)
-      const status = await getPaymentStatus(order.orderId) // server verifies + grants
-      if (status.paid && status.membership) {
-        membershipStore.setMembership(status.membership)
-        showAlert('Credits added', `+${order.credits} credit${order.credits > 1 ? 's' : ''} added — you now have ${status.membership.creditsBalance}.`, 'success')
-        onPurchased?.(status.membership)
-      } else {
-        showAlert('Payment not confirmed', `We haven't received confirmation yet (status: ${status.orderStatus}). If you were charged, it'll reflect shortly.`)
+      // The amount is computed server-side; the client only names the pack.
+      const order = await createPayment(opt.type, mobile, native ? 'native' : 'web')
+      claimConfirmation(order.orderId)
+      try {
+        if (native) {
+          // Secure in-app browser on the web app's /pay/checkout; Cashfree's return
+          // page opens atelier://premium, which closes it.
+          if (!order.checkoutUrl) throw new CheckoutNotOpened('Please update the app to buy credits here, or use the Atelier web app.')
+          await WebBrowser.openAuthSessionAsync(order.checkoutUrl, 'atelier://premium')
+        } else {
+          await openCashfreeCheckout(order.paymentSessionId, order.mode)
+        }
+      } catch (e) {
+        if (e instanceof CheckoutNotOpened) throw e
+        // Closed or failed checkout: a payment may still have gone through
+        // (e.g. paid in a UPI app, then closed the popup). The server decides.
       }
+      let status: PaymentStatus
+      try {
+        status = await confirmPurchase(order.orderId) // server verifies + grants
+      } catch {
+        showAlert('Couldn’t check your payment', 'If money was taken, your credits are added automatically once the payment is confirmed. Check back in a few minutes.')
+        return
+      }
+      reportPurchase(status, order.credits)
+      if (status.paid && status.membership) onPurchased?.(status.membership)
     } catch (e: any) {
-      showAlert('Payment not completed', e?.message || 'No money was taken. Please try again.', 'error')
+      showAlert('Payment not completed', e?.message || 'Something went wrong. Please try again.', 'error')
     } finally {
       setBusy(null)
     }
@@ -80,7 +152,7 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
 
   return (
     <View style={{ gap: Space.base }}>
-      {Platform.OS === 'web' && (
+      {canPay && (
         <Field
           label="Mobile number"
           hint="The payment provider needs it. It’s remembered on this device."

@@ -29,9 +29,11 @@ export async function webhookHandler(req, res) {
 }
 
 // GET /api/payments/pricing — public pricing (single source of truth) for the UI.
-router.get('/api/payments/pricing', async (_req, res) => res.json(await pricingPayload()))
+// appCheckout: whether the phone / tablet app may open checkout itself (B2C_APP_CHECKOUT).
+router.get('/api/payments/pricing', async (_req, res) => res.json({ ...(await pricingPayload()), appCheckout: creditPack.appCheckout() }))
 
-// POST /api/payments/create { type } — start checkout for a credit pack.
+// POST /api/payments/create { type, phone, platform? } — start checkout for a credit pack.
+// platform 'native' (the phone / tablet app) also returns checkoutUrl to open in an in-app browser.
 router.post('/api/payments/create', async (req, res) => {
   if (!cashfreeConfigured()) return res.status(400).json({ error: 'Payments are not configured on the server.' })
   const { user } = await callerOf(req)
@@ -44,6 +46,7 @@ router.post('/api/payments/create', async (req, res) => {
       user,
       type: req.body?.type,
       phone: req.body?.phone,
+      platform: req.body?.platform === 'native' ? 'native' : 'web',
       appUrl: process.env.APP_PUBLIC_URL || req.headers.origin || 'http://localhost:8081',
     }))
   } catch (err) {
@@ -64,7 +67,7 @@ router.get('/api/payments/status/:orderId', async (req, res) => {
   try {
     const r = await creditPack.verifyAndApply(orderId, { userId: user.id })
     console.log(`[Atelier] payments/status: order ${orderId} → ${r.orderStatus} (paid=${r.paid})`)
-    return res.json({ orderId, orderStatus: r.orderStatus, paid: r.paid, membership: r.membership ?? (await getMembership(user.id)) })
+    return res.json({ orderId, orderStatus: r.orderStatus, paid: r.paid, review: r.review, membership: r.membership ?? (await getMembership(user.id)) })
   } catch (err) {
     if (err instanceof BillingError) return res.status(err.status).json({ error: err.message })
     console.error('[Atelier] payments/status failed:', err.message)

@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { supabase } from '../../lib/supabaseClient'
 import { useMembershipStore, isPremium, creditsLeft } from '../../lib/store'
-import { PurchaseOptions, usePricingOptions } from '../../lib/purchaseOptions'
+import { PurchaseOptions, claimConfirmation, confirmPurchase, reportPurchase, usePricingOptions } from '../../lib/purchaseOptions'
+import { showAlert } from '../../lib/notify'
 import { FREE_CREDITS, inr } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import { Card, EmptyState, Page, PageHeader, SectionHeader } from '../../lib/ui'
@@ -44,6 +45,21 @@ export default function PremiumScreen() {
   }, [userId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useFocusEffect(useCallback(() => { load() }, [load]))
+
+  // Checkout can come back here with ?order_id=: on the web when the payment page
+  // took over the whole tab (e.g. inside another app's browser), and in the app
+  // from the in-app browser's return link. Confirm it once, with the server.
+  const params = useGlobalSearchParams<{ order_id?: string }>()
+  useEffect(() => {
+    const orderId = typeof params.order_id === 'string' ? params.order_id : null
+    if (!orderId || !userId) return
+    router.setParams({ order_id: undefined })
+    if (!/^atelier_[A-Za-z0-9_]{1,80}$/.test(orderId) || !claimConfirmation(orderId)) return
+    confirmPurchase(orderId)
+      .then((st) => reportPurchase(st))
+      .catch(() => showAlert('Couldn’t check your payment', 'If money was taken, your credits are added automatically once the payment is confirmed.'))
+      .finally(() => load())
+  }, [params.order_id, userId, router, load])
 
   if (checked && !userId) {
     return (

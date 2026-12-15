@@ -1,5 +1,5 @@
-import { FREE_CREDITS, purchaseFor } from './pricing.mjs'
-import { serviceDb } from './db.mjs'
+import { FREE_CREDITS, PRICING, purchaseFor } from './pricing.mjs'
+import { serviceDb, isMissingSchema } from './db.mjs'
 
 /** One-time free credit allowance for a new account (see pricing.mjs). */
 export const FREE_TRYON_LIMIT = FREE_CREDITS
@@ -110,9 +110,10 @@ export async function refundTryOn(userId) {
 // ── Cashfree credit purchases (service-role only) ────────────────────────────
 
 /**
- * Record an order we just created (status 'created') in `purchases`. This ties the
+ * Record an order (status 'created') in `purchases` BEFORE Cashfree hears of it,
+ * so a payment can never arrive for an order we have no row for. This ties the
  * Cashfree order to the user + the exact credits to grant, and is the idempotency
- * ledger: cashfree_order_id is unique and the created→paid flip is atomic.
+ * ledger: cashfree_order_id is unique and apply_purchase() grants at most once.
  */
 export async function createPurchase(userId, { orderId, type, amountInr, credits }) {
   const admin = serviceDb()
@@ -128,6 +129,29 @@ export async function createPurchase(userId, { orderId, type, amountInr, credits
   if (error) throw error
 }
 
+/**
+ * An order that can no longer be paid: Cashfree never opened it (no payment
+ * session reached the shopper), or it EXPIRED / was TERMINATED unpaid. Marked
+ * 'failed' so the reconcile job stops asking about it. Before apply-purchase.sql
+ * there is no 'failed' status: an order Cashfree never opened is then deleted
+ * (nothing can be paid on it), and an expired one is left as it is.
+ * Best-effort; never throws.
+ */
+export async function markPurchaseFailed(orderId, { neverOpened = false } = {}) {
+  const admin = serviceDb()
+  if (!admin) return
+  try {
+    const { error } = await admin.from('purchases').update({ status: 'failed' })
+      .eq('cashfree_order_id', orderId).eq('status', 'created')
+    if (!error) return
+    if (neverOpened) {
+      await admin.from('purchases').delete().eq('cashfree_order_id', orderId).eq('status', 'created')
+    }
+  } catch (err) {
+    console.warn(`[Atelier] purchases: could not close order ${orderId}:`, err?.message)
+  }
+}
+
 /** Who does this order belong to? Used by webhook + status to map order → user. */
 export async function getPurchaseUser(orderId) {
   const admin = serviceDb()
@@ -141,35 +165,87 @@ export async function getPurchaseUser(orderId) {
   return data ?? null
 }
 
+// Hold a paid order for a person to check (Cashfree dashboard), with the reason.
+// Needs apply-purchase.sql for the 'review' status; before it, only the log has it.
+async function holdForReview(admin, orderId, result) {
+  const { error } = await admin.from('purchases').update({ status: 'review', result })
+    .eq('cashfree_order_id', orderId).in('status', ['created', 'failed'])
+  if (error && !isMissingSchema(error) && error.code !== '23514') {
+    console.warn(`[Atelier] purchases: could not hold order ${orderId} for review:`, error.message)
+  }
+}
+
 /**
- * Grant credits for a VERIFIED order. Idempotent: the purchases row is flipped
- * created→paid atomically with `.neq('status','paid')`; only the first caller
- * matches a row and adds credits, so duplicate webhook/status calls never
- * double-grant. Credits are added to the balance via add_credits (service role).
+ * Grant credits for an order Cashfree has confirmed PAID (server to server).
+ * Idempotent: apply_purchase() checks the amount, flips the row to 'paid' and
+ * adds the credits in ONE transaction under a row lock, so the webhook, the
+ * app's status check and the reconcile job can all call this and only the first
+ * grants. A mismatch is held as 'review', never granted.
  *
- * @returns {{ granted: boolean, userId: string|null, membership: object|null }}
+ * @param {{ paidAmount?: number|string, currency?: string }} paid  what Cashfree reported
+ * @returns {Promise<{ granted: boolean, userId: string|null, membership: object|null, review?: boolean }>}
  */
-export async function grantCredits(orderId, { paidAmount } = {}) {
+export async function grantCredits(orderId, { paidAmount, currency = 'INR' } = {}) {
   const admin = serviceDb()
   if (!admin) return { granted: false, userId: null, membership: null }
 
-  // Verify before granting: the amount Cashfree actually charged must equal the
-  // amount this order was created for, and the credits must not exceed what
-  // that pack gives. (Rows are server-written since lock-down-purchases.sql;
-  // this also protects orders created before that migration ran.)
+  // The credits must not exceed what the pack gives (built-in or admin price):
+  // guards rows written before lock-down-purchases.sql, when a client could edit
+  // its own row. Every row since is written by this server.
   const pending = await getPurchaseUser(orderId)
+  if (pending && (pending.status === 'created' || pending.status === 'failed')) {
+    const pack = await purchaseFor(pending.type)
+    const most = Math.max(PRICING[pending.type]?.credits ?? 0, pack?.credits ?? 0)
+    if (pending.credits_granted > most) {
+      console.error(`[Atelier] grantCredits: order ${orderId} credits ${pending.credits_granted} exceed pack ${pending.type} (${most}) — held for review`)
+      await holdForReview(admin, orderId, { error: 'credits_exceed_pack', credits: pending.credits_granted, pack: most })
+      return { granted: false, userId: pending.user_id, membership: null, review: true }
+    }
+  }
+
+  const amount = Number(paidAmount)
+  const { data, error } = await admin.rpc('apply_purchase', {
+    p_order_id: orderId,
+    p_paid_amount: Number.isFinite(amount) ? amount : null,
+    p_currency: String(currency || 'INR').toUpperCase(),
+  })
+  if (error) {
+    if (isMissingSchema(error)) return grantCreditsTwoStep(admin, orderId, { paidAmount, currency }, pending)
+    throw error
+  }
+
+  const userId = data?.user_id ?? null
+  if (data?.applied) {
+    console.log(`[Atelier] grantCredits: +${data.credits} credits to ${userId} for order ${orderId}`)
+    return { granted: true, userId, membership: await getMembership(userId) }
+  }
+  if (data?.held) {
+    console.error(`[Atelier] grantCredits: order ${orderId} PAID but held for review (${data.reason}) paid=${paidAmount} ${currency}`)
+    return { granted: false, userId, membership: null, review: true }
+  }
+  if (data?.reason === 'no_user') {
+    // The account was deleted after ordering (keep-payment-records.sql keeps the
+    // order with no user): nobody to credit. Recorded as paid; refund by hand.
+    console.error(`[Atelier] grantCredits: order ${orderId} was paid but its account no longer exists — refund it from the Cashfree dashboard`)
+    return { granted: false, userId: null, membership: null, review: true }
+  }
+  return { granted: false, userId, membership: userId ? await getMembership(userId) : null }
+}
+
+/**
+ * The grant before apply-purchase.sql: check the amount here, flip the row,
+ * then add the credits. Two steps, so if adding fails the flip is undone and
+ * the next webhook retry, status check or reconcile run grants again.
+ */
+async function grantCreditsTwoStep(admin, orderId, { paidAmount, currency }, pending) {
   if (pending && pending.status !== 'paid') {
     const { data: row, error: rowErr } = await admin
       .from('purchases').select('amount_inr').eq('cashfree_order_id', orderId).maybeSingle()
     if (rowErr) throw rowErr
     const paise = (n) => Math.round(Number(n) * 100)
-    if (!Number.isFinite(Number(paidAmount)) || paise(paidAmount) !== paise(row?.amount_inr)) {
-      console.error(`[Atelier] grantCredits: order ${orderId} AMOUNT MISMATCH paid=${paidAmount} expected=${row?.amount_inr} — not granted`)
-      return { granted: false, userId: pending.user_id, membership: null, review: true }
-    }
-    const pack = await purchaseFor(pending.type)
-    if (!pack || pending.credits_granted > pack.credits) {
-      console.error(`[Atelier] grantCredits: order ${orderId} credits ${pending.credits_granted} exceed pack ${pending.type} (${pack?.credits}) — not granted`)
+    if (!Number.isFinite(Number(paidAmount)) || paise(paidAmount) !== paise(row?.amount_inr) ||
+        String(currency || 'INR').toUpperCase() !== 'INR') {
+      console.error(`[Atelier] grantCredits: order ${orderId} AMOUNT MISMATCH paid=${paidAmount} ${currency} expected=${row?.amount_inr} INR — not granted`)
       return { granted: false, userId: pending.user_id, membership: null, review: true }
     }
   }
@@ -178,9 +254,8 @@ export async function grantCredits(orderId, { paidAmount } = {}) {
     .from('purchases')
     .update({ status: 'paid', paid_at: new Date().toISOString() })
     .eq('cashfree_order_id', orderId)
-    .neq('status', 'paid')
+    .eq('status', 'created')
     .select('user_id, credits_granted, type')
-
   if (error) throw error
 
   if (!rows || rows.length === 0) {
@@ -192,9 +267,7 @@ export async function grantCredits(orderId, { paidAmount } = {}) {
 
   const row = rows[0]
   if (!row.user_id) {
-    // The account was deleted after ordering (keep-payment-records.sql keeps the
-    // order with no user): nobody to credit. Recorded as paid; refund by hand if needed.
-    console.error(`[Atelier] grantCredits: order ${orderId} was paid but its account no longer exists — no credits granted`)
+    console.error(`[Atelier] grantCredits: order ${orderId} was paid but its account no longer exists — refund it from the Cashfree dashboard`)
     return { granted: false, userId: null, membership: null, review: true }
   }
   const { error: addErr } = await admin.rpc('add_credits', {
@@ -202,7 +275,13 @@ export async function grantCredits(orderId, { paidAmount } = {}) {
     p_amount: row.credits_granted,
     p_plan: row.type,
   })
-  if (addErr) throw addErr
+  if (addErr) {
+    // Undo the flip so a retry grants; if even this fails, the log has the order.
+    const { error: undoErr } = await admin.from('purchases').update({ status: 'created', paid_at: null })
+      .eq('cashfree_order_id', orderId).eq('status', 'paid')
+    if (undoErr) console.error(`[Atelier] grantCredits: order ${orderId} PAID, credits NOT added and could not be retried — add ${row.credits_granted} credits to ${row.user_id} by hand`)
+    throw addErr
+  }
 
   console.log(`[Atelier] grantCredits: +${row.credits_granted} credits to ${row.user_id} for order ${orderId} (${row.type})`)
   return { granted: true, userId: row.user_id, membership: await getMembership(row.user_id) }

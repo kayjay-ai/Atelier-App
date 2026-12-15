@@ -8,9 +8,12 @@
 
 let sdkPromise: Promise<any> | null = null
 
+/** Checkout never opened (the SDK did not load), so nothing can have been paid. */
+export class CheckoutNotOpened extends Error {}
+
 function loadSdk(): Promise<any> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
-    return Promise.reject(new Error('Checkout is available on the web app.'))
+    return Promise.reject(new CheckoutNotOpened('Checkout is available on the web app.'))
   }
   const w = window as any
   if (w.Cashfree) return Promise.resolve(w.Cashfree)
@@ -19,8 +22,8 @@ function loadSdk(): Promise<any> {
       const sc = document.createElement('script')
       sc.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
       sc.async = true
-      sc.onload = () => (w.Cashfree ? resolve(w.Cashfree) : reject(new Error('Payment SDK failed to initialise.')))
-      sc.onerror = () => { sdkPromise = null; reject(new Error('Could not load the payment SDK.')) }
+      sc.onload = () => (w.Cashfree ? resolve(w.Cashfree) : reject(new CheckoutNotOpened('The payment page could not start. Please try again.')))
+      sc.onerror = () => { sdkPromise = null; reject(new CheckoutNotOpened('Could not load the payment page. Check your connection and try again.')) }
       document.head.appendChild(sc)
     })
   }
@@ -30,7 +33,10 @@ function loadSdk(): Promise<any> {
 /**
  * Open Cashfree checkout for a payment session. Resolves when the modal closes.
  * The RESULT IS NOT TRUSTED for granting anything — the caller must still ask the
- * server to verify (getPaymentStatus). Throws if the user could not complete.
+ * server to verify (getPaymentStatus). Throws CheckoutNotOpened when checkout
+ * never opened; any other throw (closed popup, failed attempt) may still hide a
+ * completed payment (e.g. a UPI app paid, then the popup was closed), so callers
+ * always ask the server after it.
  */
 export async function openCashfreeCheckout(
   paymentSessionId: string,

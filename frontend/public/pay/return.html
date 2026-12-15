@@ -8,9 +8,11 @@
 <title>Atelier — Payment</title>
 <!--
   Where Cashfree sends the iPad / phone app's checkout when it finishes
-  (return_url from backend/lib/b2bBilling.mjs). Opening atelier://store/plan closes
-  the in-app browser; the app then asks the API whether the order was paid. Nothing
-  here is trusted for granting credits.
+  (return_url from backend/lib/b2bBilling.mjs for stores, backend/lib/payments.mjs
+  for shoppers' credit packs). Opening atelier://store/plan (store orders, b2b_…)
+  or atelier://premium (credit packs, atelier_…) closes the in-app browser; the app
+  then asks the API whether the order was paid. Nothing here is trusted for
+  granting credits.
 -->
 <style>
   body { font-family: system-ui, sans-serif; background: #f6f3ee; color: #2b2622; display: flex;
@@ -26,7 +28,9 @@
 <script>
   (function () {
     var orderId = new URLSearchParams(location.search).get('order_id') || ''
-    var back = 'atelier://store/plan' + (/^b2b_[A-Za-z0-9_]{1,80}$/.test(orderId) ? '?order_id=' + encodeURIComponent(orderId) : '')
+    var back = /^atelier_[A-Za-z0-9_]{1,80}$/.test(orderId)
+      ? 'atelier://premium?order_id=' + encodeURIComponent(orderId)
+      : 'atelier://store/plan' + (/^b2b_[A-Za-z0-9_]{1,80}$/.test(orderId) ? '?order_id=' + encodeURIComponent(orderId) : '')
     document.getElementById('back').href = back
     location.replace(back)
   })()
