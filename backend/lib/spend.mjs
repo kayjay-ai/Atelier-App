@@ -135,6 +135,10 @@ export function createSpender(ledgers = realLedgers) {
         console.error('[Atelier] member credit charge failed:', err?.message)
         return busy('CreditCheckFailed', err)
       }
+      if (reservation.paused) {
+        const msg = 'Your account is paused — resume it on the Premium page to use Atelier again.'
+        return { ok: false, status: 403, body: { fallback: true, error: msg, message: msg, reason: 'paused', membership: reservation.membership } }
+      }
       if (!reservation.allowed) {
         console.info(`[Atelier] ${feature}: member ${user.id} is out of credits`)
         return {

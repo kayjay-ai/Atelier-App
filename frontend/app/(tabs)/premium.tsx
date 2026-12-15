@@ -1,18 +1,25 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { supabase } from '../../lib/supabaseClient'
 import { useMembershipStore, isPremium, creditsLeft } from '../../lib/store'
 import { PurchaseOptions, claimConfirmation, confirmPurchase, reportPurchase, usePricingOptions } from '../../lib/purchaseOptions'
 import { showAlert } from '../../lib/notify'
+import { setMembershipControl } from '../../lib/api'
+import type { MembershipAction } from '../../lib/types'
 import { FREE_CREDITS, inr } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
-import { Card, EmptyState, Page, PageHeader, SectionHeader } from '../../lib/ui'
+import { Card, EmptyState, Notice, Page, PageHeader, PillButton, SectionHeader, confirmDialog } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 
 // Premium tab (spec §3.5): credits left (free starter credits shown as such),
 // the 3 plans side by side, current plan, and purchase history. Plans are
-// one-time credit packs — nothing renews, so there is nothing to cancel.
+// one-time credit packs — nothing renews. "Cancel" turns buying off (credits
+// already bought stay); "Pause" turns AI features off, and credits left expire
+// if the account is still paused when the month ends (member-plan-controls.sql).
+
+/** 1 Jan 2027 style, for the month-end expiry. */
+const fmtDay = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : 'the end of the month'
 
 interface Purchase { id: string; type: string; amount_inr: number; credits_granted: number; paid_at: string | null; created_at: string }
 
@@ -20,12 +27,14 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day
 
 export default function PremiumScreen() {
   const router = useRouter()
-  const { membership, refresh } = useMembershipStore()
+  const { membership, refresh, setMembership } = useMembershipStore()
   const balance = creditsLeft(membership) ?? '—' // '—' until loaded
   const options = usePricingOptions()
   const [userId, setUserId] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'warning'; text: string } | null>(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setUserId(data.session?.user?.id ?? null); setChecked(true) })
@@ -61,6 +70,21 @@ export default function PremiumScreen() {
       .finally(() => load())
   }, [params.order_id, userId, router, load])
 
+  const control = useCallback(async (action: MembershipAction, done: string) => {
+    setBusy(true); setNotice(null)
+    try {
+      const { expired, ...m } = await setMembershipControl(action)
+      setMembership(m)
+      setNotice(expired
+        ? { tone: 'warning', text: `Your account is active again. ${expired} unused credit${expired === 1 ? '' : 's'} expired because the month ended while it was paused.` }
+        : { tone: 'success', text: done })
+    } catch (e: any) {
+      setNotice({ tone: 'error', text: e?.message ?? 'Couldn’t change your account. Try again.' })
+    } finally {
+      setBusy(false)
+    }
+  }, [setMembership])
+
   if (checked && !userId) {
     return (
       <Page width="reading" footer={<LegalFooter />}>
@@ -74,10 +98,21 @@ export default function PremiumScreen() {
   const onFreeCredits = !premium && !membership?.plan
   const planName = (type: string) => options.find((o) => o.type === type)?.label ?? type
   const last = purchases[0]
+  const paused = !!membership?.paused
+  const cancelled = !!membership?.cancelledAt
+  // Older servers don't send these fields: hide the controls rather than offer ones that fail.
+  const hasControls = !!membership && 'paused' in membership
 
   return (
     <Page width="app" footer={<LegalFooter />}>
-      <PageHeader title="Premium" subtitle="Credits for try-ons. Plans are one-time packs: nothing renews, so there’s nothing to cancel." />
+      <PageHeader title="Premium" subtitle="Credits for try-ons. Plans are one-time packs: nothing renews automatically." />
+
+      {!!notice && <Notice tone={notice.tone} text={notice.text} onClose={() => setNotice(null)} />}
+      {paused && (
+        <Notice tone="warning" title="Your account is paused"
+          text={`Try-ons, size advice and style tips are off. If you’re still paused at the end of the month (${fmtDay(membership?.creditsExpireAt)}), your remaining credits expire. Resume before then to keep them.`}
+          actionLabel={busy ? undefined : 'Resume now'} onAction={() => control('resume', 'Your account is active again.')} />
+      )}
 
       <View style={s.balance}>
         <View style={{ flex: 1, minWidth: 200, gap: Space.xs }}>
@@ -90,7 +125,9 @@ export default function PremiumScreen() {
               ? 'Premium: unlimited try-ons and clean downloads.'
               : onFreeCredits
                 ? `Free starter credits — ${balance} of ${FREE_CREDITS} left.`
-                : 'Each try-on uses one credit. Credits never expire.'}
+                : paused
+                  ? `Paused: these credits expire on ${fmtDay(membership?.creditsExpireAt)} unless you resume.`
+                  : 'Each try-on uses one credit. Credits don’t expire while your account is active.'}
           </Text>
           {onFreeCredits && <Text style={s.balanceHint}>Every new account starts with {FREE_CREDITS} free try-ons. Size advice and style tips are always free.</Text>}
         </View>
@@ -99,7 +136,13 @@ export default function PremiumScreen() {
       {!premium && (
         <View style={{ gap: Space.base }}>
           <SectionHeader title="Choose a plan" />
-          <PurchaseOptions onPurchased={() => load()} />
+          {cancelled ? (
+            <Card>
+              <Text style={s.subtle}>You cancelled buying credits, so plans are hidden. Choose “Keep buying” below to see them again.</Text>
+            </Card>
+          ) : (
+            <PurchaseOptions onPurchased={() => load()} />
+          )}
         </View>
       )}
 
@@ -118,6 +161,11 @@ export default function PremiumScreen() {
           )}
         </Card>
       </View>
+
+      {hasControls && (
+        <ManageAccount paused={paused} cancelled={cancelled} premium={premium} busy={busy}
+          expiresOn={fmtDay(membership?.creditsExpireAt)} onAction={control} />
+      )}
 
       {purchases.length > 0 && (
         <View style={{ gap: Space.base }}>
@@ -139,6 +187,73 @@ export default function PremiumScreen() {
   )
 }
 
+// ─── Cancel and pause ────────────────────────────────────────────────────────
+// The "Credits, cancellation and pausing" section of the privacy policy, as it
+// applies to one-time packs: nothing is billed again, so cancelling stops buying.
+
+function ControlRow({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <View style={s.controlRow}>
+      <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
+        <Text style={s.bodyStrong}>{title}</Text>
+        <Text style={s.subtle}>{text}</Text>
+      </View>
+      {!!children && <View style={s.controlButtons}>{children}</View>}
+    </View>
+  )
+}
+
+function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }: {
+  paused: boolean; cancelled: boolean; premium: boolean; busy: boolean; expiresOn: string
+  onAction: (action: MembershipAction, done: string) => void
+}) {
+  async function cancel() {
+    const ok = await confirmDialog({
+      title: 'Stop buying credits?',
+      body: 'Plans won’t be offered and you can’t buy credits until you undo this. Nothing is charged automatically either way. The credits you already have stay yours to use.',
+      confirmLabel: 'Stop buying', cancelLabel: 'Keep buying', danger: true,
+    })
+    if (ok) onAction('cancel', 'Buying credits is off. Your credits stay on your account.')
+  }
+
+  async function pause() {
+    const ok = await confirmDialog({
+      title: 'Pause your account?',
+      body: `Try-ons, size advice and style tips turn off until you resume. If you’re still paused when the month ends (${expiresOn}), any credits left expire.`,
+      confirmLabel: 'Pause account',
+    })
+    if (ok) onAction('pause', 'Your account is paused. Resume here whenever you’re ready.')
+  }
+
+  return (
+    <View style={{ gap: Space.base }}>
+      <SectionHeader title="Cancel or pause" />
+      <Card padded={false}>
+        {!premium && (cancelled ? (
+          <ControlRow title="Buying cancelled" text="You can’t buy credits until you undo this. The credits you have stay usable.">
+            <PillButton label="Keep buying" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', 'You can buy credits again.')} />
+          </ControlRow>
+        ) : (
+          <ControlRow title="Cancel" text="Stop buying credits. Nothing renews, so nothing more is charged; the credits you have stay usable.">
+            <PillButton label="Cancel" size="sm" variant="ghost" disabled={busy} onPress={cancel} />
+          </ControlRow>
+        ))}
+
+        {!premium && <View style={s.historyBorder} />}
+        {paused ? (
+          <ControlRow title="Account paused" text={`AI features are off. Resume before ${expiresOn} to keep your credits.`}>
+            <PillButton label="Resume" size="sm" variant="secondary" disabled={busy} onPress={() => onAction('resume', 'Your account is active again.')} />
+          </ControlRow>
+        ) : (
+          <ControlRow title="Pause" text="Turn Atelier’s AI features off for a while. Credits left expire if you’re still paused at the end of the month.">
+            <PillButton label="Pause" size="sm" variant="outline" disabled={busy} onPress={pause} />
+          </ControlRow>
+        )}
+      </Card>
+    </View>
+  )
+}
+
 const s = StyleSheet.create({
   balance: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: Space.lg,
@@ -155,4 +270,6 @@ const s = StyleSheet.create({
   amount:     { ...Typography.body, ...Weight.semibold },
   historyRow:    { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.base, paddingHorizontal: Space.lg },
   historyBorder: { borderTopWidth: 1, borderTopColor: Colors.borderSubtle },
+  controlRow:     { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.md, paddingVertical: Space.base, paddingHorizontal: Space.lg },
+  controlButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
 })

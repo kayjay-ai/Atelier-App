@@ -144,6 +144,7 @@ export default function HomeScreen() {
   const [verdictResult, setVerdictResult] = useState<VerdictResult | null>(null)
   const [paywall, setPaywall]           = useState(false)
   const [creditNote, setCreditNote]     = useState<string | null>(null)
+  const [pausedNote, setPausedNote]     = useState(false)
   const [cloudError, setCloudError]     = useState<string | null>(null)
   const cloudRetry = useRef<null | (() => void)>(null)
   const [actionState, setActionState]   = useState<Record<Action, ActionState>>({
@@ -260,6 +261,9 @@ export default function HomeScreen() {
     // to 0 and wrongly blocked the Verdict/Size buttons (worse since v17 lowered the
     // free allowance to 3). Now we block only when the real balance is genuinely 0.
     const m = membershipStore.membership
+    // Paused on the Premium page: every AI feature is off until resumed (the server refuses too).
+    if (m?.paused) { setPausedNote(true); return false }
+    setPausedNote(false)
     // Premium (admin-granted, plan='premium') is unlimited — never gated on credits.
     if (isPremium(m)) { setCreditNote(null); return true }
     const outOfCredits = !!m && typeof m.creditsBalance === 'number' && m.creditsBalance <= 0
@@ -496,11 +500,23 @@ export default function HomeScreen() {
           onAction={() => { const r = cloudRetry.current; setCloudError(null); r?.() }} />
       )}
 
+      {pausedNote && (
+        <Notice tone="warning" title="Your account is paused"
+          text="Try-ons, size advice and style tips are off until you resume on the Premium page."
+          actionLabel="Open Premium" onAction={() => router.push('/premium')} onClose={() => setPausedNote(false)} />
+      )}
+
       {(creditNote || paywall) && (
-        <Card variant="sunken" style={{ gap: Space.base }}>
-          <Text style={s.buyTitle}>{creditNote ?? 'You’re out of credits. Buy more to keep generating:'}</Text>
-          <PurchaseOptions onPurchased={() => { setCreditNote(null); setPaywall(false) }} />
-        </Card>
+        membershipStore.membership?.cancelledAt ? (
+          <Notice tone="info" title="You’re out of credits"
+            text="You cancelled buying credits. Undo it on the Premium page to buy more."
+            actionLabel="Open Premium" onAction={() => router.push('/premium')} />
+        ) : (
+          <Card variant="sunken" style={{ gap: Space.base }}>
+            <Text style={s.buyTitle}>{creditNote ?? 'You’re out of credits. Buy more to keep generating:'}</Text>
+            <PurchaseOptions onPurchased={() => { setCreditNote(null); setPaywall(false) }} />
+          </Card>
+        )
       )}
 
       {/* Try it on — the one gradient action */}

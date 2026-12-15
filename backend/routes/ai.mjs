@@ -13,7 +13,7 @@ import { creditContextFromBody } from '../lib/credits.mjs'
 import { clientActive } from '../lib/clients.mjs'
 import { suspendedByExpiry } from '../lib/b2bBilling.mjs'
 import { serviceDb } from '../lib/db.mjs'
-import { membershipEnabled } from '../lib/membership.mjs'
+import { getMembership, membershipEnabled } from '../lib/membership.mjs'
 import { embedSessionOf } from '../lib/embedSession.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
@@ -130,6 +130,12 @@ async function storeBlockedMessage(store, storeKey) {
   return null
 }
 
+/** A shopper who paused their account (member-plan-controls.sql): every AI feature, free ones too. */
+async function memberBlockedMessage(user) {
+  const m = await getMembership(user.id).catch(() => null) // can't tell → let it through; try-on re-checks
+  return m?.paused ? 'Your account is paused — resume it on the Premium page to use Atelier again.' : null
+}
+
 /**
  * Step 1. Sends the refusal and returns true when the caller may not use `feature`.
  * A failed store lookup lets the call through (the free features) unless
@@ -142,7 +148,7 @@ async function gateBlocked(req, res, feature, { storeLookupRequired = false } = 
     return true
   }
   if (!spec.storeKey || !membershipEnabled() || !hasBearer(req)) return false
-  const { store, storeError } = await callerOf(req)
+  const { user, store, storeError } = await callerOf(req)
   if (storeError) {
     console.error(`[Atelier] company lookup failed (${feature}):`, storeError.message)
     if (!storeLookupRequired) return false
@@ -152,7 +158,7 @@ async function gateBlocked(req, res, feature, { storeLookupRequired = false } = 
     })
     return true
   }
-  const blocked = store && await storeBlockedMessage(store, spec.storeKey)
+  const blocked = store ? await storeBlockedMessage(store, spec.storeKey) : user ? await memberBlockedMessage(user) : null
   if (!blocked) return false
   console.info(`[Atelier] blocked ${feature} for company ${store.clientId}: ${blocked}`)
   res.status(403).json({ fallback: true, error: blocked, message: blocked })

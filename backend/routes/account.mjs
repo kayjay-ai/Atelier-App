@@ -1,6 +1,6 @@
 import express from 'express'
 import { getCreditStatus } from '../lib/credits.mjs'
-import { getMembership, membershipEnabled } from '../lib/membership.mjs'
+import { MemberControlError, getMembership, membershipEnabled, setMemberControl } from '../lib/membership.mjs'
 import { logAppEvent } from '../lib/clients.mjs'
 import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
@@ -63,6 +63,30 @@ router.get('/api/membership', async (req, res) => {
 // NOTE: the old mock POST /api/membership/upgrade (instant free "premium") and
 // POST /api/membership/cancel were removed with the ₹499 plan. Credits are now
 // only ever added by the Cashfree-verified /api/payments flow below.
+
+// ---------------------------------------------------------------------------
+// POST /api/membership/controls { action: cancel|undo_cancel|pause|resume }
+// A shopper cancels (buying credits off; credits kept) or pauses the account
+// (AI features off; credits expire if still paused when the month ends).
+// Answers the membership, plus `expired` (credits removed on resume).
+// Rules: supabase/migrations/member-plan-controls.sql.
+// ---------------------------------------------------------------------------
+router.post('/api/membership/controls', async (req, res) => {
+  const { user, store } = await callerOf(req)
+  if (!user) return res.status(401).json({ error: 'Sign in first.' })
+  if (store) return res.status(403).json({ error: 'Store accounts manage their plan in Plan & Credits.' })
+  if (!allow('member-control', user.id, 30, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many changes — try again in a while.' })
+  }
+  try {
+    const { expired, membership } = await setMemberControl(user.id, req.body?.action)
+    return res.json({ enabled: true, ...membership, expired })
+  } catch (err) {
+    if (err instanceof MemberControlError) return res.status(err.status).json({ error: err.message })
+    console.error('[Atelier] membership control failed:', err?.message)
+    return res.status(500).json({ error: 'That change didn’t go through. Please try again.' })
+  }
+})
 
 // ---------------------------------------------------------------------------
 // POST /api/events — lifecycle events the server can't see itself (spec §6):

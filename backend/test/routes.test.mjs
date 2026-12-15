@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 // change to this list (the deployed apps call these paths).
 const ROUTES = [
   'POST /api/payments/webhook', 'GET /', 'GET /api/health', 'GET /health',
-  'GET /api/credits', 'GET /api/membership', 'POST /api/events', 'POST /api/auth/account-type', 'POST /api/auth/password-reset', 'POST /api/account/photos/delete', 'POST /api/account/delete',
+  'GET /api/credits', 'GET /api/membership', 'POST /api/membership/controls', 'POST /api/events', 'POST /api/auth/account-type', 'POST /api/auth/password-reset', 'POST /api/account/photos/delete', 'POST /api/account/delete',
   'GET /api/payments/pricing', 'POST /api/payments/create', 'GET /api/payments/status/:orderId',
   'POST /api/embed/session', 'POST /api/embed/refresh', 'GET /api/embed/me', 'GET /api/embed/config',
   'GET /api/embed/history', 'POST /api/embed/history', 'GET /api/partner/users/:externalUserId/history',

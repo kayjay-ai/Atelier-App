@@ -50,6 +50,7 @@ function shape(row) {
   const plan = row?.plan ?? null
   const isPremium = plan === 'premium'
   const creditsBalance = row?.credits_balance ?? FREE_CREDITS
+  const paused = !!row?.paused_at
   return {
     plan,
     isPremium,
@@ -57,7 +58,22 @@ function shape(row) {
     freeCreditsUsed: !!row?.free_credits_used,
     // legacy field kept for older clients; premium is effectively unlimited.
     remaining: isPremium ? null : creditsBalance,
+    // Cancel and pause (supabase/migrations/member-plan-controls.sql).
+    /** Paused: AI features are off; credits left expire if still paused when the month ends. */
+    paused,
+    pausedAt: row?.paused_at ?? null,
+    /** When the credits left expire if the account is still paused (India time). */
+    creditsExpireAt: paused ? nextMonthStartIst() : null,
+    /** Cancelled: buying credits is off until undone. Credits already bought stay. */
+    cancelledAt: row?.cancelled_at ?? null,
   }
+}
+
+const IST_MS = 5.5 * 3_600_000
+/** The first moment of next calendar month in India time (the database's ist_month_start rule). */
+export function nextMonthStartIst(now = Date.now()) {
+  const ist = new Date(now + IST_MS)
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1) - IST_MS).toISOString()
 }
 
 // Columns added by supabase/migrations/credit-packs.sql. If that migration hasn't
@@ -69,7 +85,10 @@ const isMissingCreditCol = (msg) => !!msg && /credits_balance|free_credits_used|
 export async function getMembership(userId) {
   const admin = serviceDb()
   if (!admin) return null
-  let { data, error } = await admin.from('memberships').select(CREDIT_COLS).eq('user_id', userId).maybeSingle()
+  const read = (cols) => admin.from('memberships').select(cols).eq('user_id', userId).maybeSingle()
+  // The cancel / pause columns need member-plan-controls.sql; without them, read the rest.
+  let { data, error } = await read(`${CREDIT_COLS}, paused_at, cancelled_at`)
+  if (error && isMissingSchema(error)) ({ data, error } = await read(CREDIT_COLS))
   if (error && isMissingCreditCol(error.message)) {
     // Migration not applied yet — report the free default rather than erroring.
     return shape({ plan: null, credits_balance: FREE_CREDITS })
@@ -85,7 +104,9 @@ export async function reserveTryOn(userId) {
   if (!admin) return { allowed: true, membership: null }
   // Premium (admin-granted, plan='premium') is unlimited — never consume a credit
   // or block, regardless of credits_balance. plan is the source of truth.
+  // A paused account (premium too) is refused before anything is spent.
   const current = await getMembership(userId)
+  if (current?.paused) return { allowed: false, paused: true, membership: current }
   if (current?.isPremium) return { allowed: true, membership: current }
   const { data, error } = await admin.rpc('consume_tryon', { p_user_id: userId })
   if (error) throw error
@@ -93,6 +114,40 @@ export async function reserveTryOn(userId) {
     allowed: !!data?.allowed,
     membership: shape({ plan: data?.plan, credits_balance: data?.credits_balance }),
   }
+}
+
+// ── Cancel and pause (supabase/migrations/member-plan-controls.sql) ─────────
+
+export const MEMBER_CONTROL_ACTIONS = ['cancel', 'undo_cancel', 'pause', 'resume']
+
+/** A refusal the route sends as it is (status + message). */
+export class MemberControlError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+/**
+ * Cancel (buying off) or undo it; pause the account or resume it. Resuming
+ * after a month ended while paused expires the credits left (`expired`).
+ * @returns {Promise<{ expired: number, membership: object|null }>}
+ */
+export async function setMemberControl(userId, action) {
+  if (!MEMBER_CONTROL_ACTIONS.includes(action)) throw new MemberControlError(400, 'Unknown action.')
+  const admin = serviceDb()
+  if (!admin) throw new MemberControlError(503, 'This isn’t available right now.')
+  const { data, error } = await admin.rpc('member_plan_control', { p_user_id: userId, p_action: action })
+  if (error) {
+    if (isMissingSchema(error)) throw new MemberControlError(503, 'Cancelling and pausing aren’t switched on yet — contact Atelier support.')
+    throw error
+  }
+  if (!data?.ok) {
+    throw new MemberControlError(data?.error === 'no_account' ? 404 : 400,
+      data?.error === 'no_account' ? 'Your account couldn’t be found — sign in again.' : 'Unknown action.')
+  }
+  console.log(`[Atelier] member ${userId}: ${action}${data.expired ? ` (${data.expired} credits expired)` : ''}`)
+  return { expired: Number(data.expired) || 0, membership: await getMembership(userId) }
 }
 
 /** Return a reserved try-on (used when generation ultimately fails). */

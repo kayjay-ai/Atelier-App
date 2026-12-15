@@ -137,6 +137,15 @@ export async function runDailyJob() {
   })
   await step('storeNotifications', () => notifyCompanies(db, settings))
   await step('consumerNotifications', () => notifyConsumers(db, settings))
+  // Shoppers still paused when a month ended lose the credits left (member-plan-controls.sql).
+  await step('pausedMemberCreditsExpired', async () => {
+    const { data, error } = await db.rpc('expire_paused_member_credits')
+    if (error) {
+      if (isMissingSchema(error)) return 'not set up'
+      throw error
+    }
+    return data
+  })
   await step('paymentsReconciled', () => reconcilePayments())
   await step('ownerNotifications', () => ownerSweep())
   await step('storeFeed', () => storeSweep())

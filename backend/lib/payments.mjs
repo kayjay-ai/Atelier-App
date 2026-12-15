@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import { cashfreeConfigured, cashfreeMode, createOrder, getOrder, normalizePhone, verifyWebhookSignature } from './cashfree.mjs'
 import { purchaseFor } from './pricing.mjs'
-import { createPurchase, getPurchaseUser, grantCredits, markPurchaseFailed } from './membership.mjs'
+import { createPurchase, getMembership, getPurchaseUser, grantCredits, markPurchaseFailed } from './membership.mjs'
 import { BillingError, verifyAndApplyB2BOrder, isB2BOrderId, recordPaymentMethod } from './b2bBilling.mjs'
 import { onStorePaymentFailed } from './ownerNotify.mjs'
 import { storePaymentFailedNotice } from './storeNotify.mjs'
@@ -47,6 +47,10 @@ export const creditPack = {
     }
     const option = await purchaseFor(type)
     if (!option) throw new BillingError(400, 'Unknown purchase type.', 'unknown_item')
+    // Cancelled (member-plan-controls.sql): buying is off until the shopper undoes it.
+    if ((await getMembership(user.id))?.cancelledAt) {
+      throw new BillingError(409, 'You cancelled buying credits. Undo it on the Premium page to buy again.', 'cancelled')
+    }
     // Cashfree requires the customer's mobile number (the app asks for it at checkout).
     const customerPhone = normalizePhone(phone) || normalizePhone(user.phone)
     if (!customerPhone && cashfreeMode() === 'production') {

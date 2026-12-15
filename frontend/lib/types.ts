@@ -78,7 +78,16 @@ export interface Membership {
   freeCreditsUsed?: boolean
   enabled?: boolean
   remaining?: number | null    // legacy mirror; null when premium (unlimited)
+  // Cancel and pause (member-plan-controls.sql); missing on older servers.
+  /** Paused: AI features are off; the credits left expire if still paused at creditsExpireAt. */
+  paused?: boolean
+  pausedAt?: string | null
+  creditsExpireAt?: string | null
+  /** Cancelled: buying credits is off until undone. Credits already bought stay. */
+  cancelledAt?: string | null
 }
+
+export type MembershipAction = 'cancel' | 'undo_cancel' | 'pause' | 'resume'
 
 export interface TryOnResult extends AiFallbackFlags {
   image?: string

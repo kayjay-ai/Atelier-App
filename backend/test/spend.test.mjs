@@ -114,3 +114,11 @@ test('store: paused and reserved refusals say where to change it', async () => {
     assert.match(r.body.message, /Plan & Credits/, reason)
   }
 })
+
+test('member: a paused account is refused (403), not sent to the paywall', async () => {
+  const { ledgers } = fakeLedgers({ member: { allowed: false, paused: true, membership: { creditsBalance: 5, paused: true } } })
+  const r = await createSpender(ledgers).reserve({ feature: 'tryon', caller: memberCaller })
+  assert.equal(r.status, 403)
+  assert.equal(r.body.reason, 'paused')
+  assert.match(r.body.message, /Premium/)
+})

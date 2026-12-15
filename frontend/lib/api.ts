@@ -1,4 +1,4 @@
-import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, VerdictResult, ColorAnalysisResult, StyleResult, Membership, SafetyResult, PurchaseType, PricingOption } from './types'
+import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, VerdictResult, ColorAnalysisResult, StyleResult, Membership, MembershipAction, SafetyResult, PurchaseType, PricingOption } from './types'
 import { supabase } from './supabaseClient'
 import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } from './device'
 
@@ -123,6 +123,11 @@ export async function fetchSizeAssist(payload: {
   sizeChartText?: string
 }): Promise<SizeResult> {
   return post<SizeResult>('/api/size', payload)
+}
+
+/** Cancel (buying off) or undo; pause or resume. `expired`: credits removed on resume after a month ended while paused. */
+export function setMembershipControl(action: MembershipAction): Promise<Membership & { expired?: number }> {
+  return post<Membership & { expired?: number }>('/api/membership/controls', { action })
 }
 
 export async function fetchMembership(): Promise<Membership | null> {

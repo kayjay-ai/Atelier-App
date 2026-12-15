@@ -51,6 +51,12 @@ these terms; when one changes meaning, update it here.
 - **Paused store**: turned off by the store or its owner (`paused_at`): every AI
   feature is refused and its credits are on hold. Not a suspension: the cycle
   keeps running and plan credits still expire at its end.
+- **Cancelled buying (shopper)**: a shopper turned buying credits off
+  (`memberships.cancelled_at`). Packs never renew, so nothing else stops; credits
+  already bought stay usable. Undone from the Premium page.
+- **Paused account (shopper)**: a shopper turned AI features off
+  (`memberships.paused_at`). If still paused when a calendar month ends (India
+  time), the credits left expire. `supabase/migrations/member-plan-controls.sql`.
 - **Reserved credits**: credits a store set aside for the last days of its cycle.
   Held (not spendable) until `b2b_reserve_release_days` before the cycle ends.
 - **Spendable credits**: what a try-on may spend now: usable credits minus held
