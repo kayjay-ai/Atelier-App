@@ -590,7 +590,7 @@ export async function getProfile(ctx) {
 // owner (supabase/migrations/data-protection-terms.sql). The text is the web
 // app's /data-protection page (frontend/lib/legal.ts): a new version there
 // means a new version here, and every organization is asked to accept again.
-export const DATA_TERMS = { document: 'data_protection', version: '2026-11-17', path: '/data-protection' }
+export const DATA_TERMS = { document: 'data_protection', version: '2026-12-15', path: '/data-protection' }
 
 /**
  * Whether the organization accepted the current version:

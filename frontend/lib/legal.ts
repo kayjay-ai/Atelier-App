@@ -1,9 +1,12 @@
 // ─── Legal: the Privacy Policy and the Customer Data Protection Terms ─────────
 // The published wording, as NexoQuasar issued it (versions dated 2026-11-17,
-// revised to add "Credits, cancellation and pausing" to both). One change of
-// ours, 2026-12-15, pending NexoQuasar's sign-off: "will not be charged
-// automatically from the next billing period" became "will not be charged for
-// the next billing period" (plans are never charged automatically).
+// revised to add "Credits, cancellation and pausing" to both). Ours, dated
+// 2026-12-15 and pending NexoQuasar's sign-off: that section rewritten to the
+// rules the app follows, split into the Atelier app (one-time packs: cancel
+// stops buying, a pause past a month end expires the credits) and businesses
+// (per-cycle plans: cancel, pause, reserve); "charged automatically" dropped,
+// since nothing is. The Data Protection Terms version moved to 2026-12-15 with
+// it, so every organization is asked to accept again (backend DATA_TERMS).
 // Change the text only when a new version is issued, and update the dates with
 // it. app/privacy.tsx and app/data-protection.tsx render these; the footer on
 // every page links to them (components/LegalFooter.tsx).
@@ -65,7 +68,7 @@ export const PRIVACY_POLICY: LegalDoc = {
   path: LEGAL_PATHS.privacy,
   title: 'Atelier privacy policy',
   linkLabel: 'Privacy Policy',
-  effective: 'Nov 17, 2026',
+  effective: 'Dec 15, 2026',
   description: 'How NexoQuasar Innovates Private Limited collects, uses, keeps and deletes personal data in Atelier, how to exercise your privacy rights, and how credits, cancellation and pausing work.',
   audience: 'For everyone who uses Atelier',
   intro: [
@@ -131,11 +134,20 @@ export const PRIVACY_POLICY: LegalDoc = {
       id: 'credits-cancellation-pausing',
       title: 'Credits, cancellation and pausing',
       blocks: [
-        p('This section applies to both the Atelier app (D2C) and Atelier for businesses (B2B).'),
-        p('**Cancelling.** You can cancel your plan at any time. Once you cancel, your plan will not renew and you will not be charged for the next billing period. You can keep using the credits left on your account until the end of your current billing period.'),
-        p('**Pausing.** You can pause your account. While it is paused, no one on the account can use Atelier’s features and your remaining credits are put on hold. Paused credits do not carry over: any credits left unused expire at the end of the month.'),
-        p('**Reserving credits.** If you want to keep credits for use in the last days of your billing period, you can reserve them instead of pausing your account.'),
-        p('**Deleting your account.** If you delete your account, any remaining credits are lost and cannot be restored or transferred. Your personal data is then handled as described under Retention and deletion.'),
+        p('The rules depend on how you use Atelier.'),
+        p('**If you use the Atelier app (D2C).** You buy credits in one-time packs. Packs never renew and you are never charged automatically.'),
+        list(
+          '**Cancelling.** You can cancel at any time on the Premium page. Once you cancel, you cannot buy more credits until you undo it, and nothing more is charged. The credits already on your account stay usable and do not expire.',
+          '**Pausing.** You can pause your account on the Premium page. While it is paused, Atelier’s features (try-on, size guidance and style suggestions) are off for your account and your remaining credits are put on hold. You can resume at any time. Paused credits do not carry over: if your account is still paused at the end of a calendar month (India time), any credits left unused expire. Resuming before the month ends keeps them.',
+          '**Deleting your account.** If you delete your account, any remaining credits are lost and cannot be restored or transferred. Your personal data is then handled as described under Retention and deletion.',
+        ),
+        p('**If you use Atelier through a business (B2B).** The business pays for each store’s plan one billing cycle at a time and may also buy top-up credits. The business can do the following for its stores; the full rules are in the Customer Data Protection Terms.'),
+        list(
+          '**Cancelling.** The business can cancel a store’s plan at any time. Once cancelled, the plan will not renew and the business will not be charged for the next billing cycle. The store can keep using the credits left on its account until the end of the current billing cycle; after that, Atelier’s features stop until a plan is paid for again.',
+          '**Pausing.** The business can pause a store. While it is paused, no one at the store can use Atelier’s features and its remaining credits are put on hold. Pausing does not stop the billing cycle: plan credits left unused expire at the end of the billing cycle. Top-up credits are kept.',
+          '**Reserving credits.** To keep credits for use in the last days of a billing cycle, the business can reserve them instead of pausing the store. Reserved credits become usable again by themselves in the last days of the cycle (currently the last 3 days), or sooner if the business releases them.',
+          '**Deleting the account.** If a store’s account is deleted, all its remaining credits, including top-up credits, are lost and cannot be restored or transferred.',
+        ),
       ],
     },
     {
@@ -157,8 +169,8 @@ export const DATA_PROTECTION_TERMS: LegalDoc = {
   path: LEGAL_PATHS.dataProtection,
   title: 'Atelier Customer Data Protection Terms',
   linkLabel: 'Data Protection Terms',
-  effective: 'Nov 17, 2026',
-  version: '2026-11-17',
+  effective: 'Dec 15, 2026',
+  version: '2026-12-15',
   description: 'The data protection terms between NexoQuasar Innovates Private Limited and businesses that use Atelier: roles, purposes, providers, safeguards, retention, credits and cancellation, and incidents.',
   audience: 'For businesses using Atelier',
   intro: [],
@@ -222,11 +234,11 @@ export const DATA_PROTECTION_TERMS: LegalDoc = {
       id: 'credits-cancellation-pausing',
       title: 'Credits, cancellation and pausing',
       blocks: [
-        p('These rules are the same as those for individual users of the Atelier app (D2C), which are set out in [Atelier’s privacy policy](/privacy).'),
-        p('**Cancelling.** The Customer can cancel its plan at any time. Once cancelled, the plan will not renew and the Customer will not be charged for the next billing period. The Customer and its users can keep using the credits left on the account until the end of the current billing period.'),
-        p('**Pausing.** The Customer can pause its account. While it is paused, no one on the account can use Atelier’s features and the remaining credits are put on hold. Paused credits do not carry over: any credits left unused expire at the end of the month.'),
-        p('**Reserving credits.** To keep credits for use in the last days of a billing period, the Customer can reserve them instead of pausing the account.'),
-        p('**Deleting the account.** If the Customer deletes its account, any remaining credits are lost and cannot be restored or transferred. End-user data is then deleted or returned as described under Requests, incidents and termination.'),
+        p('These rules apply to the Customer’s stores. Each store’s plan is paid one billing cycle at a time; plan credits expire at the end of each cycle and top-up credits do not. They match the rules for businesses in [Atelier’s privacy policy](/privacy) and in the B2B Terms & Conditions of Payment. Individual users of the Atelier app (D2C) have their own rules, set out in the privacy policy.'),
+        p('**Cancelling.** The Customer can cancel a store’s plan at any time. Once cancelled, the plan will not renew and the Customer will not be charged for the next billing cycle. The store and its users can keep using the credits left on its account until the end of the current billing cycle, with no grace period after it. The Customer can undo a cancellation until then.'),
+        p('**Pausing.** The Customer can pause a store, or all of its stores at once. While a store is paused, no one at it can use Atelier’s features and its remaining credits are put on hold. Pausing does not stop or extend the billing cycle: plan credits left unused expire at the end of the billing cycle. Top-up credits are kept. A paused store can be resumed at any time.'),
+        p('**Reserving credits.** To keep credits for use in the last days of a billing cycle, the Customer can reserve them instead of pausing the store. Reserved credits cannot be used until the last days of the cycle (currently the last 3 days), when they become available again by themselves; the Customer can also release them sooner. Reserved plan credits still expire at the end of the cycle.'),
+        p('**Deleting the account.** If the Customer deletes a store’s account, all its remaining credits, including top-up credits, are lost and cannot be restored or transferred. End-user data is then deleted or returned as described under Requests, incidents and termination.'),
       ],
     },
     {
