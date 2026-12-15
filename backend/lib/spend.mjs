@@ -51,6 +51,8 @@ const STORE_REFUSED = {
   expired: 'Your plan has expired — renew it in Plan & Credits.',
   not_activated: 'Your store isn’t activated yet — contact Atelier support.',
   feature_disabled: 'This feature is switched off for your store — contact Atelier support.',
+  paused: 'Your store is paused — resume it in Plan & Credits to use Atelier again.',
+  reserved: 'Your remaining credits are reserved for the end of your billing cycle — release them in Plan & Credits to use them now.',
 }
 
 export function createSpender(ledgers = realLedgers) {

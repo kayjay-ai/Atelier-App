@@ -436,7 +436,36 @@ export interface B2BBilling {
   plans: B2BPlanOption[]
   packs: B2BTopupPack[]
   payments: B2BPayment[]
+  /** Cancel / pause / reserve. Missing on older servers, null before the database update. */
+  controls?: B2BPlanControls | null
 }
+
+/**
+ * A store's cancel / pause / reserve state (supabase/migrations/store-plan-controls.sql).
+ * The can* flags say which buttons to offer; the server re-checks every change.
+ */
+export interface B2BPlanControls {
+  paused: boolean
+  pausedAt: string | null
+  /** Set when the plan is cancelled: it ends at `endsAt` (the end of the cycle), with no grace days. */
+  cancelledAt: string | null
+  endsAt: string | null
+  /** Credits set aside for the end of the cycle that are locked right now. */
+  reservedCredits: number
+  /** What a try-on may spend now: usable credits minus the reserve; 0 while paused. */
+  spendableCredits: number
+  reserveReleasesAt: string | null
+  /** Reserved credits unlock this many days before the cycle ends. */
+  releaseDays: number
+  canCancel: boolean
+  canUndoCancel: boolean
+  canPause: boolean
+  canResume: boolean
+  canReserve: boolean
+  reserveMax: number
+}
+
+export type B2BPlanAction = 'cancel' | 'undo_cancel' | 'pause' | 'resume' | 'reserve'
 
 export interface B2BOrder {
   orderId: string
@@ -467,6 +496,11 @@ async function getJson<T>(path: string): Promise<T> {
 
 export function fetchB2BBilling(): Promise<B2BBilling> {
   return getJson<B2BBilling>('/api/b2b/billing')
+}
+
+/** Cancel the plan (or undo it), pause / resume the store, or reserve credits (0 releases them). */
+export function setB2BPlanControl(action: B2BPlanAction, credits?: number): Promise<B2BBilling> {
+  return post<B2BBilling>('/api/b2b/billing/controls', { action, credits })
 }
 
 export function createB2BOrder(payload: {
@@ -630,6 +664,8 @@ export interface OwnerStoreDetail {
   credits: { packageName: string | null; packageCredits: number; used: number; remaining: number; topup: number; startsAt: string | null; endsAt: string | null }
   usage: { day: string; used: number }[]
   payments: { id: string; date: string; package: string; amount: number; currency: string; method: string | null; last4: string | null; status: 'paid' | 'failed' | 'on_hold'; invoiceUrl: string | null }[]
+  /** Cancel / pause / reserve (missing on older servers; null when unavailable). */
+  controls?: B2BPlanControls | null
 }
 export interface AddStoreInput {
   storeName: string
@@ -665,6 +701,9 @@ export const changeStoreInviteEmail = (id: string, email: string) => ownerCall<I
 export const revokeStoreInvite = (id: string) => ownerCall<{ ok: true }>('DELETE', `${storePath(id)}/invite`)
 export const deleteInvitedStore = (id: string) => ownerCall<{ ok: true }>('DELETE', storePath(id))
 export const deactivateOwnerStore = (id: string) => ownerCall<{ store: OwnerStoreRow }>('POST', `${storePath(id)}/deactivate`, {})
+/** Cancel / undo, pause / resume, or reserve credits for a store (credits: 0 releases). */
+export const changeOwnerStorePlan = (id: string, action: B2BPlanAction, credits?: number) =>
+  ownerCall<OwnerStoreDetail>('POST', `${storePath(id)}/plan`, { action, credits })
 /** Remove a deactivated store; one with payment records is only hidden (they're kept). */
 export const removeOwnerStore = (id: string) => ownerCall<{ ok: true; paymentRecordsKept: boolean }>('POST', `${storePath(id)}/remove`, {})
 

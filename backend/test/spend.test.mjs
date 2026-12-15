@@ -105,3 +105,12 @@ test('a companyId in the request body is never a payer: only the partner the rou
   assert.equal(r.ledger, 'member')
   assert.deepEqual(calls, [['member.charge', 'u2']])
 })
+
+test('store: paused and reserved refusals say where to change it', async () => {
+  for (const reason of ['paused', 'reserved']) {
+    const r = await createSpender(fakeLedgers({ store: { allowed: false, reason } }).ledgers).reserve({ feature: 'tryon', caller: storeCaller })
+    assert.equal(r.status, 403, reason)
+    assert.equal(r.body.reason, reason)
+    assert.match(r.body.message, /Plan & Credits/, reason)
+  }
+})

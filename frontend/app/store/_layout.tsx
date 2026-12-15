@@ -113,12 +113,22 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
   const trialEnd = client.trialEndsAt ? Date.parse(client.trialEndsAt) : null
   const pctLeft = included > 0 ? Math.round((credits / included) * 100) : 0
 
+  const reserved = client.reservedCredits ?? 0
+  const cancelled = !!client.planCancelledAt && !!renewal
+
   let warning: { key: string; tone: 'warn' | 'error'; text: string } | null = null
-  if (lapsed) {
+  if (client.paused) {
+    // Paused by the store or its owner (Plan & Credits → Pause store).
+    warning = { key: 'paused', tone: 'warn',
+      text: 'Your store is paused — Atelier’s features are off and your credits are on hold. Resume it in Plan & Credits.' }
+  } else if (lapsed) {
     warning = { key: `lapsed:${client.renewalAt ?? client.trialEndsAt ?? ''}`, tone: 'error',
       text: 'Your plan or free trial has ended — try-ons are paused. Renew in Plan & Credits to continue.' }
   } else if (client.status === 'trial' && trialEnd && trialEnd < now) {
     warning = { key: `trial:${client.trialEndsAt}`, tone: 'error', text: 'Your free trial has ended — choose a plan in Plan & Credits.' }
+  } else if (cancelled && renewal! < now) {
+    warning = { key: `cancel_ended:${client.renewalAt}`, tone: 'error',
+      text: 'Your cancelled plan has ended — choose a plan in Plan & Credits to start try-ons again.' }
   } else if (renewal && renewal < now) {
     const pauseAt = renewal + graceDays * DAY_MS
     warning = { key: `renewal:${client.renewalAt}`, tone: 'error', text: pauseAt > now
@@ -129,9 +139,15 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
     warning = { key: 'noplan', tone: 'warn', text: 'Welcome to Atelier — choose a plan in Plan & Credits to start try-ons.' }
   } else if (credits <= 0) {
     warning = { key: 'out', tone: 'error', text: 'Credits used up — new try-ons are paused. Renew, upgrade or buy top-up credits in Plan & Credits.' }
+  } else if (reserved > 0 && credits - reserved <= 0) {
+    warning = { key: `reserved:${client.renewalAt}`, tone: 'warn',
+      text: 'All your remaining credits are reserved for the end of your billing cycle. Release some in Plan & Credits to keep using try-ons.' }
   } else if (low) {
     warning = { key: 'low', tone: 'warn',
       text: `${pctLeft}% of your plan credits are left (${credits.toLocaleString('en-IN')}). Upgrade or buy top-up credits in Plan & Credits.` }
+  } else if (cancelled) {
+    warning = { key: `cancelled:${client.renewalAt}`, tone: 'warn',
+      text: `Your plan is cancelled and ends on ${fmtDay(renewal!)}. Keep it in Plan & Credits if you change your mind.` }
   }
   if (!warning || closed?.[warning.key]) return null
 

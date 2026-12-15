@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { View, Text, ScrollView, StyleSheet, Linking, useWindowDimensions, Platform } from 'react-native'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { supabase } from '../../lib/supabaseClient'
@@ -6,12 +6,15 @@ import { useAccountStore, usableCredits } from '../../lib/account'
 import { SUPPORT_EMAIL } from '../../lib/b2b'
 import { inr } from '../../lib/pricing'
 import {
-  fetchB2BBilling, createB2BOrder, type B2BBilling, type B2BPlanOption, type B2BTopupPack, type B2BPaymentStatus,
+  fetchB2BBilling, createB2BOrder, setB2BPlanControl,
+  type B2BBilling, type B2BPlanAction, type B2BPlanControls, type B2BPlanOption, type B2BTopupPack, type B2BPaymentStatus,
 } from '../../lib/api'
 import { openB2BCheckout, confirmB2BPayment } from '../../lib/b2bCheckout'
 import { composeEmail } from '../../lib/emailChooser'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
-import { Card, Checkbox, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Sheet, Tag, TextLink } from '../../lib/ui'
+import {
+  Card, Checkbox, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Sheet, Tag, TextLink, confirmDialog, promptDialog,
+} from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 
 // Spec §2.9 — the store pays for its plan and credit top-ups here (Cashfree).
@@ -22,6 +25,8 @@ import { LegalFooter } from '../../components/LegalFooter'
 //   • top-up credits never expire and are spent after plan credits;
 //   • every payment needs the Terms ticked;
 //   • prices are shown excl. GST; the store is charged price + 18% GST.
+// The store can also cancel its plan, pause the store and reserve credits for
+// the end of the cycle (ManagePlan below; rules in store-plan-controls.sql).
 
 const fmtDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
@@ -97,7 +102,22 @@ export default function PlanScreen() {
   const [billingError, setBillingError] = useState<string | null>(null)
   const [purchase, setPurchase] = useState<Purchase | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [controlBusy, setControlBusy] = useState(false)
   const clientId = account?.type === 'b2b_company' ? account.client.id : null
+
+  // Cancel / pause / reserve: the server answers with the refreshed billing.
+  const control = useCallback(async (action: B2BPlanAction, done: string, credits?: number) => {
+    setControlBusy(true)
+    try {
+      setBilling(await setB2BPlanControl(action, credits))
+      setNotice({ tone: 'ok', text: done })
+      refresh(true)
+    } catch (e: any) {
+      setNotice({ tone: 'error', text: e?.message ?? 'That change didn’t go through. Please try again.' })
+    } finally {
+      setControlBusy(false)
+    }
+  }, [refresh])
 
   const loadBilling = useCallback(async () => {
     if (!clientId) return
@@ -151,9 +171,13 @@ export default function PlanScreen() {
   // When plan credits stop: the end of the cycle, or of the trial.
   const planCreditsEnd = renewalAt ?? (onTrial ? trialEndsAt : null)
   const endPassed = !!planCreditsEnd && Date.parse(planCreditsEnd) < Date.now()
+  const controls = billing?.controls ?? null
+  const cancelled = !!(controls?.cancelledAt ?? client.planCancelledAt)
+  const paused = controls?.paused ?? client.paused ?? false
+  const reserved = controls?.reservedCredits ?? client.reservedCredits ?? 0
   const periodLine = !planCreditsEnd ? null
     : onTrial ? `Free trial ${endPassed ? 'ended' : 'ends'} ${fmtDate(planCreditsEnd)}`
-      : `${endPassed ? 'Plan ended' : 'Renews'} ${fmtDate(planCreditsEnd)}`
+      : `${endPassed ? 'Plan ended' : cancelled ? 'Cancelled · ends' : 'Renews'} ${fmtDate(planCreditsEnd)}`
   const planName = billing?.store.planName ?? plan?.name ?? null
 
   // Until the server answers, show the plans without GST totals or buttons —
@@ -198,6 +222,8 @@ export default function PlanScreen() {
             <View style={s.planRow}>
               <Text style={s.heroPlan}>{planName ?? 'No plan yet'}</Text>
               {onTrial && <Tag label="Free trial" tone="warning" />}
+              {cancelled && !endPassed && <Tag label="Cancelled" tone="warning" />}
+              {paused && <Tag label="Paused" tone="warning" />}
             </View>
           </View>
           {!!periodLine && (
@@ -212,6 +238,13 @@ export default function PlanScreen() {
           <View accessible accessibilityLabel={`${total.toLocaleString('en-IN')} credits available`}>
             <Text style={s.big}>{total.toLocaleString('en-IN')}</Text>
             <Text style={s.heroLine}>credits available to use</Text>
+            {paused
+              ? <Text style={s.heroMuted}>On hold while the store is paused</Text>
+              : reserved > 0 && (
+                <Text style={s.heroMuted}>
+                  {reserved.toLocaleString('en-IN')} reserved until {fmtDate(controls?.reserveReleasesAt ?? null)}
+                </Text>
+              )}
           </View>
           {included > 0 && (
             <View style={s.allowance}>
@@ -307,6 +340,10 @@ export default function PlanScreen() {
         )}
       </View>
 
+      {!!controls && (
+        <ManagePlan controls={controls} renewalAt={renewalAt} busy={controlBusy} onAction={control} />
+      )}
+
       {billing && billing.payments.length > 0 && (
         <View style={s.block}>
           <SectionHeader title="Payments" detail="Amounts include GST." />
@@ -365,6 +402,120 @@ export default function PlanScreen() {
         />
       )}
     </Page>
+  )
+}
+
+// ─── Cancel, pause and reserve ───────────────────────────────────────────────
+// The "Credits, cancellation and pausing" terms (privacy policy, data
+// protection terms). Which buttons show comes from the server (can* flags).
+
+function ControlRow({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <View style={s.controlRow}>
+      <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
+        <Text style={s.bodyStrong}>{title}</Text>
+        <Text style={s.muted}>{text}</Text>
+      </View>
+      {!!children && <View style={s.controlButtons}>{children}</View>}
+    </View>
+  )
+}
+
+function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
+  controls: B2BPlanControls
+  renewalAt: string | null
+  busy: boolean
+  onAction: (action: B2BPlanAction, done: string, credits?: number) => void
+}) {
+  const cycleEnd = fmtDate(c.endsAt ?? renewalAt)
+  const releaseOn = renewalAt ? fmtDate(new Date(Date.parse(renewalAt) - c.releaseDays * 86_400_000).toISOString()) : '—'
+
+  async function cancel() {
+    const ok = await confirmDialog({
+      title: 'Cancel your plan?',
+      body: `Your plan won’t renew and you won’t be charged for the next billing period. You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again. Top-up credits stay on the account. You can undo this until ${cycleEnd}.`,
+      confirmLabel: 'Cancel plan', cancelLabel: 'Keep plan', danger: true,
+    })
+    if (ok) onAction('cancel', `Your plan is cancelled. It ends on ${cycleEnd}.`)
+  }
+
+  async function pause() {
+    const ok = await confirmDialog({
+      title: 'Pause this store?',
+      body: `No one at the store can use Atelier’s features until you resume, and your credits are put on hold. Pausing doesn’t stop your billing cycle: plan credits still expire on ${cycleEnd}. Top-up credits are kept.`,
+      confirmLabel: 'Pause store',
+    })
+    if (ok) onAction('pause', 'The store is paused. Resume it here whenever you’re ready.')
+  }
+
+  async function reserve() {
+    const value = await promptDialog({
+      title: 'Reserve credits',
+      body: `Set credits aside for the end of your cycle. Try-ons can’t use them until ${releaseOn} (${c.releaseDays} days before the cycle ends), when they unlock by themselves. You can release them sooner.`,
+      confirmLabel: 'Reserve',
+      input: {
+        label: `Credits to reserve (up to ${c.reserveMax.toLocaleString('en-IN')})`,
+        initial: c.reservedCredits > 0 ? String(c.reservedCredits) : '',
+        keyboardType: 'number-pad',
+        validate: (v) => {
+          const n = Number(v)
+          if (!/^\d+$/.test(v) || n < 1) return 'Enter a whole number of credits.'
+          if (n > c.reserveMax) return `You have ${c.reserveMax.toLocaleString('en-IN')} credits to reserve from.`
+          return null
+        },
+      },
+    })
+    if (value) onAction('reserve', `${Number(value).toLocaleString('en-IN')} credits reserved until ${releaseOn}.`, Number(value))
+  }
+
+  return (
+    <View style={s.block}>
+      <SectionHeader title="Cancel, pause or reserve" detail="Changes apply to every device in this store." />
+      <Card padded={false}>
+        {c.cancelledAt ? (
+          <ControlRow title="Plan cancelled"
+            text={`Your plan won’t renew. You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again.`}>
+            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', 'Your plan is no longer cancelled.')} />}
+          </ControlRow>
+        ) : (
+          <ControlRow title="Cancel plan"
+            text={c.canCancel
+              ? `Stop your plan at the end of this billing period (${cycleEnd}). You keep using your credits until then.`
+              : 'There’s no paid plan running to cancel.'}>
+            {c.canCancel && <PillButton label="Cancel plan" size="sm" variant="ghost" disabled={busy} onPress={cancel} />}
+          </ControlRow>
+        )}
+
+        <View style={s.listBorder} />
+        {c.paused ? (
+          <ControlRow title={`Store paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}`}
+            text={`Atelier’s features are off on every device and your credits are on hold. Plan credits still expire on ${cycleEnd}; top-up credits are kept.`}>
+            {c.canResume && <PillButton label="Resume store" size="sm" variant="secondary" disabled={busy} onPress={() => onAction('resume', 'The store is active again.')} />}
+          </ControlRow>
+        ) : (
+          <ControlRow title="Pause store"
+            text="Turn Atelier off on every device and put your credits on hold. Pausing doesn’t stop your billing cycle: unused plan credits still expire at its end.">
+            {c.canPause && <PillButton label="Pause store" size="sm" variant="outline" disabled={busy} onPress={pause} />}
+          </ControlRow>
+        )}
+
+        <View style={s.listBorder} />
+        {c.reservedCredits > 0 ? (
+          <ControlRow title={`${c.reservedCredits.toLocaleString('en-IN')} credits reserved`}
+            text={`Set aside for the end of your cycle. They unlock on ${fmtDate(c.reserveReleasesAt)}; until then try-ons use your other credits.`}>
+            {c.canReserve && <PillButton label="Change" size="sm" variant="outline" disabled={busy} onPress={reserve} />}
+            <PillButton label="Release" size="sm" variant="ghost" disabled={busy} onPress={() => onAction('reserve', 'Your reserved credits are released.', 0)} />
+          </ControlRow>
+        ) : (
+          <ControlRow title="Reserve credits"
+            text={c.canReserve
+              ? `Keep credits for the last ${c.releaseDays} days of your cycle instead of pausing. They unlock by themselves on ${releaseOn}.`
+              : `You can reserve credits while a paid plan is running, until ${c.releaseDays} days before it ends.`}>
+            {c.canReserve && c.reserveMax > 0 && <PillButton label="Reserve credits" size="sm" variant="outline" disabled={busy} onPress={reserve} />}
+          </ControlRow>
+        )}
+      </Card>
+    </View>
   )
 }
 
@@ -523,6 +674,8 @@ const s = StyleSheet.create({
   listRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.md, paddingVertical: Space.base, paddingHorizontal: Space.lg },
   listBorder: { borderTopWidth: 1, borderTopColor: Colors.borderSubtle },
   listRight: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
+  controlRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.md, paddingVertical: Space.base, paddingHorizontal: Space.lg },
+  controlButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
 
   priceTable: { gap: Space.sm, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base },
   priceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },

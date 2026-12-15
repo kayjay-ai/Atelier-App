@@ -45,6 +45,16 @@ these terms; when one changes meaning, update it here.
   cycle has ended) plus top-up credits. Computed only by the `b2b_store_credits` view.
 - **Effective status**: a store's state as the app shows it: active, trial,
   suspended or revoked. Computed only in the database (`store_effective_status()`).
+- **Cancelled plan**: a store's paid plan marked not to continue
+  (`b2b_stores.plan_cancelled_at`). It ends at the end of its cycle with no grace
+  days; a new plan payment clears it. `supabase/migrations/store-plan-controls.sql`.
+- **Paused store**: turned off by the store or its owner (`paused_at`): every AI
+  feature is refused and its credits are on hold. Not a suspension: the cycle
+  keeps running and plan credits still expire at its end.
+- **Reserved credits**: credits a store set aside for the last days of its cycle.
+  Held (not spendable) until `b2b_reserve_release_days` before the cycle ends.
+- **Spendable credits**: what a try-on may spend now: usable credits minus held
+  reserved credits, 0 while paused. Computed only by the `b2b_store_credits` view.
 - **Credit pack**: a member's one-time credit purchase (₹15 / ₹350 / ₹700).
 - **Store billing**: a store's plan payments and top-ups (`backend/lib/b2bBilling.mjs`).
   Credit packs and store billing are the two product kinds in `backend/lib/payments.mjs`.

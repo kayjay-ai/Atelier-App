@@ -2,7 +2,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { getSettings, logAppEvent } from '../lib/clients.mjs'
 import { sendNotification } from '../lib/notify.mjs'
-import { serviceDb } from '../lib/db.mjs'
+import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { reconcilePayments } from './reconcile.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
 import { storeSweep } from '../lib/storeNotify.mjs'
@@ -58,9 +58,11 @@ async function notifyCompanies(db, settings) {
   const auto = settings.notify_auto || {}
   const lowPct = Number(settings.b2b_low_credit_pct) || 20
   const endingDays = Number(settings.plan_ending_days) || 7
-  const { data: stores, error } = await db.from('b2b_stores')
-    .select('store_id, credits_balance, renewal_at, b2b_plans(credits_included), b2b_companies(status)')
-    .eq('status', 'active')
+  // plan_cancelled_at needs store-plan-controls.sql; without it, read the rest.
+  const storeRows = (cols) => db.from('b2b_stores').select(cols).eq('status', 'active')
+  const COLS = 'store_id, credits_balance, renewal_at, b2b_plans(credits_included), b2b_companies(status)'
+  let { data: stores, error } = await storeRows(`${COLS}, plan_cancelled_at`)
+  if (error && isMissingSchema(error)) ({ data: stores, error } = await storeRows(COLS))
   if (error) throw error
   let sent = 0
   for (const s of stores ?? []) {
@@ -74,7 +76,8 @@ async function notifyCompanies(db, settings) {
       const r = await sendNotification({ recipientType: 'b2b_store', recipientId: c.id, template })
       if (r.sent) sent++
     }
-    if (c.renewal_at && auto.plan_ending !== false) {
+    // "Your plan renews soon" — not for a cancelled plan (the store feed tells it the plan ends).
+    if (c.renewal_at && !s.plan_cancelled_at && auto.plan_ending !== false) {
       const days = (Date.parse(c.renewal_at) - Date.now()) / 86_400_000
       if (days > 0 && days <= endingDays) {
         const r = await sendNotification({ recipientType: 'b2b_store', recipientId: c.id, template: 'plan_ending' })

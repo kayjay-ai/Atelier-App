@@ -124,6 +124,8 @@ async function storeBlockedMessage(store, storeKey) {
     const lapsed = store.status === 'suspended' && await suspendedByExpiry(serviceDb(), store.clientId).catch(() => false)
     return lapsed ? 'Your plan has ended — renew it in Plan & Credits to keep using try-ons.' : 'Your account is paused — contact Atelier support.'
   }
+  // Paused by the store or its owner (store-plan-controls.sql): every feature, free ones too.
+  if (store.paused) return 'Your store is paused — resume it in Plan & Credits to use Atelier again.'
   if (store.features[storeKey] === false) return 'This feature is not enabled for your company.'
   return null
 }

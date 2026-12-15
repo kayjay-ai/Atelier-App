@@ -41,17 +41,35 @@ function toPlan(row: any): Plan {
  * rules, for the app and the API alike. Before that migration: the status from
  * store_effective_status() and the raw balance.
  */
-async function storeState(row: any): Promise<{ status: ClientStatus; usableCredits: number }> {
-  const { data, error } = await supabase.from('b2b_store_credits')
-    .select('effective_status, usable_credits').eq('store_id', row.store_id).maybeSingle<any>()
-  if (!error && data) return { status: data.effective_status, usableCredits: data.usable_credits }
-  if (error && !isMissingTable(error.message)) throw error
+type StoreState = {
+  status: ClientStatus
+  usableCredits: number
+  paused?: boolean
+  planCancelledAt?: string | null
+  reservedCredits?: number
+}
+
+async function storeState(row: any): Promise<StoreState> {
+  const view = (cols: string) => supabase.from('b2b_store_credits').select(cols).eq('store_id', row.store_id).maybeSingle<any>()
+  // The cancel / pause / reserve columns need store-plan-controls.sql; without it, read the rest.
+  let { data, error } = await view('effective_status, usable_credits, paused, plan_cancelled_at, held_credits')
+  if (error && isMissingTable(error.message)) ({ data, error } = await view('effective_status, usable_credits'))
+  if (!error && data) {
+    return {
+      status: data.effective_status, usableCredits: data.usable_credits,
+      paused: data.paused === true, planCancelledAt: data.plan_cancelled_at ?? null, reservedCredits: data.held_credits ?? 0,
+    }
+  }
+  // A view the store may not read (a database change gone wrong) must not block
+  // sign-in: fall back to the status function and the raw balance.
+  if (error && !isMissingTable(error.message) && !/permission denied/i.test(error.message)) throw error
+  if (error) console.warn('[Atelier] b2b_store_credits unreadable, using the store status only:', error.message)
   const { data: status, error: sErr } = await supabase.rpc('store_effective_status', { p_store_id: row.store_id })
   if (sErr) throw sErr
   return { status: status as ClientStatus, usableCredits: row.credits_balance ?? 0 }
 }
 
-function toClient(row: any, state: { status: ClientStatus; usableCredits: number }): Client {
+function toClient(row: any, state: StoreState): Client {
   const c = row.b2b_companies ?? {}
   const address = [row.store_address, row.city, row.state, row.pincode].filter(Boolean).join(', ')
   return {
@@ -72,6 +90,9 @@ function toClient(row: any, state: { status: ClientStatus; usableCredits: number
     status: state.status,
     trialEndsAt: row.trial_ends_at ?? null,
     renewalAt: row.renewal_at ?? null,
+    paused: state.paused ?? false,
+    planCancelledAt: state.planCancelledAt ?? null,
+    reservedCredits: state.reservedCredits ?? 0,
   }
 }
 

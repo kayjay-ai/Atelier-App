@@ -2,17 +2,17 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, Modal, Pressable, StyleSheet, Animated, Platform, Linking, useWindowDimensions,
 } from 'react-native'
-import { fetchOwnerStore, type OwnerStoreDetail } from '../../lib/api'
+import { changeOwnerStorePlan, fetchOwnerStore, type B2BPlanAction, type B2BPlanControls, type OwnerStoreDetail } from '../../lib/api'
 import { copyText, fmtDate, inr, num, ownerErrorText, preActive, relativeTime } from '../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
 import { Icon } from '../../lib/ui'
 import { composeEmail } from '../../lib/emailChooser'
-import { Banner, Btn, Pill, Skeleton, StatusPill, toast } from './kit'
+import { Banner, Btn, Pill, Skeleton, StatusPill, confirmDialog, promptDialog, toast } from './kit'
 import { storeActions } from './storeActions'
 
 // The store detail drawer (flow doc): slides in from the right, the table stays
-// visible behind it. Header, Devices, Credits (with 30-day usage), Payment
-// history, and actions. `section` scrolls straight to one part (from a notification).
+// visible behind it. Header, Devices, Credits (with 30-day usage), Plan
+// (cancel / pause / reserve), Payment history, and actions. `section` scrolls straight to one part (from a notification).
 
 export type DrawerSection = 'devices' | 'credits' | 'payments'
 
@@ -73,6 +73,87 @@ function Row({ label, value, mono }: { label: string; value: React.ReactNode; mo
       {typeof value === 'string' || typeof value === 'number'
         ? <Text style={[d.kvValue, mono && d.mono]} selectable>{value}</Text>
         : value}
+    </View>
+  )
+}
+
+/**
+ * Cancel the store's plan, pause the store, or reserve credits for the end of
+ * its cycle — the same controls as the store's Plan & Credits screen. Which
+ * buttons show comes from the server (can* flags); it re-checks every change.
+ */
+function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
+  storeId: string; storeName: string; c: B2BPlanControls; endsAt: string | null; onDone: (d: OwnerStoreDetail) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const cycleEnd = fmtDate(c.endsAt ?? endsAt)
+  const releaseOn = endsAt ? fmtDate(new Date(Date.parse(endsAt) - c.releaseDays * 86_400_000).toISOString()) : '—'
+
+  const act = async (action: B2BPlanAction, done: string, credits?: number) => {
+    setBusy(true)
+    try {
+      onDone(await changeOwnerStorePlan(storeId, action, credits))
+      toast(done)
+    } catch (e) {
+      toast(ownerErrorText(e), { tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const cancel = async () => {
+    if (await confirmDialog({
+      title: `Cancel ${storeName}’s plan?`,
+      body: `The plan won’t renew and won’t be charged for the next billing period. The store keeps using its credits until ${cycleEnd}; after that, try-ons stop until a plan is chosen again. This can be undone until ${cycleEnd}.`,
+      confirmLabel: 'Cancel plan', cancelLabel: 'Keep plan', danger: true,
+    })) act('cancel', `${storeName}’s plan is cancelled. It ends on ${cycleEnd}.`)
+  }
+  const pause = async () => {
+    if (await confirmDialog({
+      title: `Pause ${storeName}?`,
+      body: `No one at the store can use Atelier’s features until it’s resumed, and its credits are put on hold. Pausing doesn’t stop the billing cycle: plan credits still expire on ${cycleEnd}. Top-up credits are kept.`,
+      confirmLabel: 'Pause store',
+    })) act('pause', `${storeName} is paused.`)
+  }
+  const reserve = async () => {
+    const value = await promptDialog({
+      title: 'Reserve credits',
+      body: `Set credits aside for the end of ${storeName}’s cycle. Try-ons can’t use them until ${releaseOn}, when they unlock by themselves.`,
+      confirmLabel: 'Reserve',
+      input: {
+        label: `Credits to reserve (up to ${num(c.reserveMax)})`,
+        initial: c.reservedCredits > 0 ? String(c.reservedCredits) : '',
+        keyboardType: 'number-pad',
+        validate: (v) => {
+          if (!/^\d+$/.test(v) || Number(v) < 1) return 'Enter a whole number of credits.'
+          if (Number(v) > c.reserveMax) return `The store has ${num(c.reserveMax)} credits to reserve from.`
+          return null
+        },
+      },
+    })
+    if (value) act('reserve', `${num(Number(value))} credits reserved until ${releaseOn}.`, Number(value))
+  }
+
+  return (
+    <View style={d.card}>
+      <Row label="Plan" value={c.cancelledAt ? `Cancelled · ends ${cycleEnd}` : c.canCancel ? `Renews ${cycleEnd}` : '—'} />
+      <Row label="Store" value={c.paused ? `Paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}` : 'Running'} />
+      <Row label="Reserved credits" value={c.reservedCredits > 0 ? `${num(c.reservedCredits)} until ${fmtDate(c.reserveReleasesAt)}` : 'None'} />
+      <View style={[d.actions, { marginTop: Space.xs }]}>
+        {c.canCancel && <Btn small kind="ghost" label="Cancel plan" disabled={busy} onPress={cancel} />}
+        {c.canUndoCancel && <Btn small kind="secondary" label="Keep plan" disabled={busy}
+          onPress={() => act('undo_cancel', `${storeName}’s plan is no longer cancelled.`)} />}
+        {c.canPause && <Btn small kind="secondary" label="Pause store" disabled={busy} onPress={pause} />}
+        {c.canResume && <Btn small label="Resume store" disabled={busy} onPress={() => act('resume', `${storeName} is active again.`)} />}
+        {c.canReserve && c.reserveMax > 0 && (
+          <Btn small kind="secondary" label={c.reservedCredits > 0 ? 'Change reserve' : 'Reserve credits'} disabled={busy} onPress={reserve} />
+        )}
+        {c.reservedCredits > 0 && <Btn small kind="ghost" label="Release reserve" disabled={busy}
+          onPress={() => act('reserve', 'The reserved credits are released.', 0)} />}
+      </View>
+      <Text style={d.caption}>
+        Cancelling stops the plan at the end of its billing period. Pausing turns Atelier off at the store without stopping the cycle.
+        Reserved credits unlock {c.releaseDays} days before the cycle ends.
+      </Text>
     </View>
   )
 }
@@ -230,6 +311,13 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
                   )}
                   {!early && <UsageChart data={detail.usage} />}
                 </Section>
+
+                {!!detail.controls && (
+                  <Section title="Plan">
+                    <PlanControls storeId={st.id} storeName={st.name} c={detail.controls} endsAt={detail.credits.endsAt}
+                      onDone={(r) => { setDetail(r); onChanged() }} />
+                  </Section>
+                )}
 
                 <Section title="Payment history" onLayout={(y) => { ys.current.payments = y }}>
                   {detail.payments.length === 0 ? (

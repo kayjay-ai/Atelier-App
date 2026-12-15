@@ -286,10 +286,12 @@ export async function storeSweep() {
     })
   }
 
-  // The free trial ending soon or over; a plan renewal overdue.
-  const { data: stores, error: sErr } = await db.from('b2b_stores')
-    .select('store_id, status, renewal_at, trial_ends_at')
+  // The free trial ending soon or over; a plan renewal overdue; a cancelled plan
+  // ending (plan_cancelled_at needs store-plan-controls.sql).
+  const storeRows = (cols) => db.from('b2b_stores').select(cols)
     .or('renewal_at.not.is.null,trial_ends_at.not.is.null').limit(5000)
+  let { data: stores, error: sErr } = await storeRows('store_id, status, renewal_at, trial_ends_at, plan_cancelled_at')
+  if (sErr && isMissingSchema(sErr)) ({ data: stores, error: sErr } = await storeRows('store_id, status, renewal_at, trial_ends_at'))
   if (sErr) throw sErr
   for (const s of stores ?? []) {
     if (s.status === 'revoked') continue
@@ -307,6 +309,21 @@ export async function storeSweep() {
           storeId: s.store_id, category: 'plan', title: 'Your free trial has ended',
           body: 'Try-ons are paused. Choose a plan in Plan & Credits to continue.',
           link: { screen: 'plan' }, dedupeKey: `trial_ended:${s.trial_ends_at}`,
+        })
+      }
+    } else if (renewal && s.plan_cancelled_at) {
+      // Cancelled: it ends with the cycle, so no "renewal overdue".
+      if (renewal > now && renewal - now <= 3 * DAY_MS) {
+        await post({
+          storeId: s.store_id, category: 'plan', title: 'Your cancelled plan ends soon',
+          body: `Your plan was cancelled and ends on ${fmtDay(s.renewal_at)}. Use your credits before then, or keep your plan in Plan & Credits.`,
+          link: { screen: 'plan' }, dedupeKey: `cancel_ending:${s.renewal_at}`,
+        })
+      } else if (renewal <= now && now - renewal <= 7 * DAY_MS) {
+        await post({
+          storeId: s.store_id, category: 'plan', title: 'Your plan has ended',
+          body: `Your cancelled plan ended on ${fmtDay(s.renewal_at)}. Choose a plan in Plan & Credits to start try-ons again.`,
+          link: { screen: 'plan' }, dedupeKey: `cancel_ended:${s.renewal_at}`,
         })
       }
     } else if (renewal && renewal <= now && now - renewal <= 14 * DAY_MS) {

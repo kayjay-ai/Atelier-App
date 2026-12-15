@@ -1,5 +1,6 @@
 // ─── Legal: the Privacy Policy and the Customer Data Protection Terms ─────────
-// The published wording, as NexoQuasar issued it (versions dated 2026-11-17).
+// The published wording, as NexoQuasar issued it (versions dated 2026-11-17,
+// revised to add "Credits, cancellation and pausing" to both).
 // Change the text only when a new version is issued, and update the dates with
 // it. app/privacy.tsx and app/data-protection.tsx render these; the footer on
 // every page links to them (components/LegalFooter.tsx).
@@ -62,7 +63,7 @@ export const PRIVACY_POLICY: LegalDoc = {
   title: 'Atelier privacy policy',
   linkLabel: 'Privacy Policy',
   effective: 'Nov 17, 2026',
-  description: 'How NexoQuasar Innovates Private Limited collects, uses, keeps and deletes personal data in Atelier, and how to exercise your privacy rights.',
+  description: 'How NexoQuasar Innovates Private Limited collects, uses, keeps and deletes personal data in Atelier, how to exercise your privacy rights, and how credits, cancellation and pausing work.',
   audience: 'For everyone who uses Atelier',
   intro: [
     p(`${COMPANY.legalName} ("NexoQuasar", "we") operates Atelier from ${COMPANY.address}. Atelier provides try-on, size guidance and style suggestions in two ways:`),
@@ -124,6 +125,17 @@ export const PRIVACY_POLICY: LegalDoc = {
       ],
     },
     {
+      id: 'credits-cancellation-pausing',
+      title: 'Credits, cancellation and pausing',
+      blocks: [
+        p('This section applies to both the Atelier app (D2C) and Atelier for businesses (B2B).'),
+        p('**Cancelling.** You can cancel your plan at any time. Once you cancel, your plan will not renew and you will not be charged automatically from the next billing period. You can keep using the credits left on your account until the end of your current billing period.'),
+        p('**Pausing.** You can pause your account. While it is paused, no one on the account can use Atelier’s features and your remaining credits are put on hold. Paused credits do not carry over: any credits left unused expire at the end of the month.'),
+        p('**Reserving credits.** If you want to keep credits for use in the last days of your billing period, you can reserve them instead of pausing your account.'),
+        p('**Deleting your account.** If you delete your account, any remaining credits are lost and cannot be restored or transferred. Your personal data is then handled as described under Retention and deletion.'),
+      ],
+    },
+    {
       id: 'contact',
       title: 'Contact',
       blocks: [
@@ -144,7 +156,7 @@ export const DATA_PROTECTION_TERMS: LegalDoc = {
   linkLabel: 'Data Protection Terms',
   effective: 'Nov 17, 2026',
   version: '2026-11-17',
-  description: 'The data protection terms between NexoQuasar Innovates Private Limited and businesses that use Atelier: roles, purposes, providers, safeguards, retention and incidents.',
+  description: 'The data protection terms between NexoQuasar Innovates Private Limited and businesses that use Atelier: roles, purposes, providers, safeguards, retention, credits and cancellation, and incidents.',
   audience: 'For businesses using Atelier',
   intro: [],
   sections: [
@@ -201,6 +213,17 @@ export const DATA_PROTECTION_TERMS: LegalDoc = {
           'System logs follow a rolling window of up to 180 days.',
           'Required billing and accounting records follow the retention period described in [Atelier’s privacy notice](/privacy).',
         ),
+      ],
+    },
+    {
+      id: 'credits-cancellation-pausing',
+      title: 'Credits, cancellation and pausing',
+      blocks: [
+        p('These rules are the same as those for individual users of the Atelier app (D2C), which are set out in [Atelier’s privacy policy](/privacy).'),
+        p('**Cancelling.** The Customer can cancel its plan at any time. Once cancelled, the plan will not renew and the Customer will not be charged automatically from the next billing period. The Customer and its users can keep using the credits left on the account until the end of the current billing period.'),
+        p('**Pausing.** The Customer can pause its account. While it is paused, no one on the account can use Atelier’s features and the remaining credits are put on hold. Paused credits do not carry over: any credits left unused expire at the end of the month.'),
+        p('**Reserving credits.** To keep credits for use in the last days of a billing period, the Customer can reserve them instead of pausing the account.'),
+        p('**Deleting the account.** If the Customer deletes its account, any remaining credits are lost and cannot be restored or transferred. End-user data is then deleted or returned as described under Requests, incidents and termination.'),
       ],
     },
     {

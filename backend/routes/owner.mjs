@@ -8,7 +8,7 @@ import {
 } from '../lib/ownerAuth.mjs'
 import {
   summary, queryStores, storeDetail, addStore, resendInvite, inviteLink, changeInviteEmail,
-  removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, acceptInvite,
+  removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, acceptInvite, changeStorePlan,
 } from '../lib/ownerStores.mjs'
 import { listNotifications, unreadCount, setRead, markAllRead, deleteNotification } from '../lib/ownerNotify.mjs'
 
@@ -131,6 +131,10 @@ router.delete('/api/owner/stores/:id', ownerRoute('owner delete store', (ctx, re
   removeInvitedStore(ctx, req.params.id, { action: 'delete' })))
 router.post('/api/owner/stores/:id/deactivate', ownerRoute('owner deactivate store', (ctx, req) =>
   deactivateStore(ctx, req.params.id)))
+// Cancel / undo, pause / resume, or reserve credits for a store.
+// Body: { action: cancel|undo_cancel|pause|resume|reserve, credits? }. Answers the store detail.
+router.post('/api/owner/stores/:id/plan', ownerRoute('owner store plan', (ctx, req) =>
+  changeStorePlan(ctx, req.params.id, body(req))))
 // Remove a deactivated store (kept out of sight when it has payment records).
 router.post('/api/owner/stores/:id/remove', ownerRoute('owner remove store', (ctx, req) =>
   removeDeactivatedStore(ctx, req.params.id)))

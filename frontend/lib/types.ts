@@ -185,6 +185,12 @@ export interface Client {
   status: ClientStatus
   trialEndsAt: string | null
   renewalAt: string | null
+  /** Paused by the store or its owner: Atelier's features are off (store-plan-controls.sql). */
+  paused?: boolean
+  /** Set when the plan is cancelled: it ends at renewalAt, with no grace days. */
+  planCancelledAt?: string | null
+  /** Credits set aside for the end of the cycle that are locked right now. */
+  reservedCredits?: number
 }
 
 export type Account =

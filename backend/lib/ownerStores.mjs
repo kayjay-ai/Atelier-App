@@ -3,6 +3,7 @@ import { renderQuasarEmail, sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { OwnerError, audit } from './ownerAuth.mjs'
 import { notifyOwner } from './ownerNotify.mjs'
+import { BillingError, PLAN_CONTROL_ACTIONS, planControls, setPlanControl } from './b2bBilling.mjs'
 import {
   newSecret, inviteToken, inviteIdOf, inviteTokenMatches, normEmail, isEmail, passwordProblems,
 } from './ownerSecrets.mjs'
@@ -207,13 +208,18 @@ export async function storeDetail(ctx, storeId) {
   const r = await rowFor(ctx, storeId)
   const supabase = db()
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-  const [devices, subs, pays, usage] = await Promise.all([
+  const [devices, subs, pays, usage, controls] = await Promise.all([
     supabase.from('b2b_devices').select('*').eq('store_id', storeId).order('last_seen', { ascending: false, nullsFirst: false }).limit(200),
     supabase.from('b2b_subscriptions').select('plan_id, started_at, renewal_at, payment_ref, invoice_url')
       .eq('store_id', storeId).order('started_at', { ascending: false }).limit(100),
     supabase.from('b2b_payments').select('*').eq('store_id', storeId).in('status', ['paid', 'failed', 'review'])
       .order('created_at', { ascending: false }).limit(100),
     usageSince(ctx.company.company_id, since, storeId),
+    // Cancel / pause / reserve state; the drawer still opens if it can't be read.
+    r.owner_status === 'deactivated' ? null : planControls(storeId).catch((err) => {
+      console.warn('[Atelier] owner store detail: plan controls unavailable:', err?.message)
+      return null
+    }),
   ])
   check(devices.error)
   if (subs.error && !isMissingSchema(subs.error)) throw subs.error
@@ -261,7 +267,28 @@ export async function storeDetail(ctx, storeId) {
       status: p.status === 'paid' ? 'paid' : p.status === 'failed' ? 'failed' : 'on_hold',
       invoiceUrl: subRows.find((s) => s.payment_ref === p.order_id)?.invoice_url ?? null,
     })),
+    controls,
   }
+}
+
+/**
+ * The owner cancels a store's plan (or undoes it), pauses / resumes it, or
+ * reserves credits for the end of its cycle. Same rules as the store's own
+ * Plan & Credits screen (b2bBilling.setPlanControl). Answers the fresh detail.
+ */
+export async function changeStorePlan(ctx, storeId, input) {
+  const r = await rowFor(ctx, storeId)
+  const action = input?.action
+  if (!PLAN_CONTROL_ACTIONS.includes(action)) throw new OwnerError(400, 'bad_action', 'Unknown action.')
+  if (r.owner_status === 'deactivated') throw new OwnerError(409, 'inactive', 'This store is deactivated.')
+  try {
+    await setPlanControl(storeId, action, { credits: input?.credits, actor: 'owner', actorId: ctx.owner.owner_id })
+  } catch (err) {
+    if (err instanceof BillingError) throw new OwnerError(err.status, err.code ?? 'refused', err.message)
+    throw err
+  }
+  await audit(auditCtx(ctx), `plan_${action}`, storeId, action === 'reserve' ? { credits: Number(input.credits) } : null)
+  return storeDetail(ctx, storeId)
 }
 
 // ── Add Store ────────────────────────────────────────────────────────────────

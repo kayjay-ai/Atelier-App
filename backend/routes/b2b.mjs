@@ -4,7 +4,9 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { cashfreeMode } from '../lib/cashfree.mjs'
 import { touchDevice, logAppEvent, getSettings, latestTabletNotice } from '../lib/clients.mjs'
-import { BillingError, billingOverview, createB2BOrder, suspendedByExpiry, verifyAndApplyB2BOrder } from '../lib/b2bBilling.mjs'
+import {
+  BillingError, billingOverview, createB2BOrder, setPlanControl, suspendedByExpiry, verifyAndApplyB2BOrder,
+} from '../lib/b2bBilling.mjs'
 import { ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
@@ -175,6 +177,24 @@ router.get('/api/b2b/billing', async (req, res) => {
     return res.json(await billingOverview(who.storeId, { apiBase: publicApiBase(req) }))
   } catch (err) {
     return billingFailed(res, err, 'b2b billing overview')
+  }
+})
+
+// POST /api/b2b/billing/controls  { action: cancel|undo_cancel|pause|resume|reserve, credits? }
+// Cancel the plan, pause the store, or reserve credits (credits: 0 releases them).
+// Answers with the refreshed billing overview.
+router.post('/api/b2b/billing/controls', async (req, res) => {
+  const who = await requireStore(req, res)
+  if (!who) return
+  if (!allow('b2b-plan-control', who.storeId, 30, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many changes — try again in a while.', code: 'too_many' })
+  }
+  const { action, credits } = req.body || {}
+  try {
+    await setPlanControl(who.storeId, action, { credits, actor: 'store', actorId: who.user.id })
+    return res.json(await billingOverview(who.storeId, { apiBase: publicApiBase(req) }))
+  } catch (err) {
+    return billingFailed(res, err, 'b2b plan control')
   }
 })
 

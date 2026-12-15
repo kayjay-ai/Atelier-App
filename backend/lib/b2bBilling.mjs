@@ -43,7 +43,7 @@ export class BillingError extends Error {
 // Built-in Terms (backend/legal/b2b-terms.html, served at /legal/b2b-terms).
 // Bump this together with the version line in that file whenever it changes —
 // stores must then accept the new version before their next payment.
-export const BUILTIN_TERMS_VERSION = '2026-11-03'
+export const BUILTIN_TERMS_VERSION = '2026-12-15'
 
 /**
  * The Terms the store must accept before paying: B2B_TERMS_URL when set (your
@@ -81,25 +81,31 @@ async function loadStore(supabase, storeId) {
   }
   if (error) throw error
   if (!data) throw new BillingError(404, 'Store not found.', 'unknown_store')
-  // Spendable credits from the database (b2b-store-credits.sql); null before that migration.
+  // Spendable credits from the database (b2b-store-credits.sql); null before that
+  // migration. The cancel / pause / reserve columns need store-plan-controls.sql.
   let credits = null
   if (!noMigration) {
-    const { data: c, error: cErr } = await supabase.from('b2b_store_credits')
-      .select('plan_credits, topup_credits, usable_credits').eq('store_id', storeId).maybeSingle()
+    const view = (cols) => supabase.from('b2b_store_credits').select(cols).eq('store_id', storeId).maybeSingle()
+    let { data: c, error: cErr } = await view(`${CREDIT_COLS}, ${CONTROL_COLS}`)
+    if (cErr && isMissingSchema(cErr)) ({ data: c, error: cErr } = await view(CREDIT_COLS))
     if (cErr && !isMissingSchema(cErr)) throw cErr
     credits = c ?? null
   }
   return { ...data, topup_credits: data.topup_credits ?? 0, noMigration, credits }
 }
 
+const CREDIT_COLS = 'plan_credits, topup_credits, usable_credits'
+const CONTROL_COLS = 'paused, paused_at, plan_cancelled_at, held_credits, spendable_credits, reserve_releases_at'
+
 async function loadCatalog(supabase, currentPlanId) {
-  const [plans, packs, current, grace] = await Promise.all([
+  const [plans, packs, current, grace, release] = await Promise.all([
     supabase.from('b2b_plans').select('id, name, price_inr, cycle, credits_included').eq('active', true).order('price_inr'),
     supabase.from('b2b_topup_packs').select('id, credits, price_inr').eq('active', true).order('credits'),
     currentPlanId
       ? supabase.from('b2b_plans').select('id, name, price_inr, credits_included').eq('id', currentPlanId).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from('app_settings').select('value').eq('key', 'b2b_grace_days').maybeSingle(),
+    supabase.from('app_settings').select('value').eq('key', 'b2b_reserve_release_days').maybeSingle(),
   ])
   if (plans.error) throw plans.error
   if (packs.error && !isMissingSchema(packs.error)) throw packs.error
@@ -108,6 +114,7 @@ async function loadCatalog(supabase, currentPlanId) {
     packs: packs.error ? [] : packs.data ?? [],
     currentPlan: current.data ?? null,
     graceDays: Number(grace.data?.value) || 7,
+    releaseDays: Number(release.data?.value) || 3,
   }
 }
 
@@ -155,7 +162,9 @@ function eligibility(store, catalog, byExpiry) {
 
   // Top-ups only make sense while the store can actually spend credits.
   const trialLive = store.trial_ends_at && !store.renewal_at && new Date(store.trial_ends_at).getTime() > now
-  const inGrace = renewalAt !== null && renewalAt + catalog.graceDays * DAY_MS > now
+  // A cancelled plan ends with its cycle: no grace days to spend top-ups in.
+  const graceDays = store.credits?.plan_cancelled_at ? 0 : catalog.graceDays
+  const inGrace = renewalAt !== null && renewalAt + graceDays * DAY_MS > now
   let topupReason = blocked
   if (!topupReason && store.status === 'suspended') topupReason = 'Renew your plan first — top-ups are added on top of an active plan.'
   if (!topupReason && !trialLive && !inGrace) {
@@ -237,7 +246,92 @@ export async function billingOverview(storeId, { apiBase } = {}) {
       orderId: x.order_id, kind: x.kind, itemName: x.item_name, amountInr: Number(x.amount_inr), credits: x.credits,
       status: x.status, createdAt: x.created_at, paidAt: x.paid_at,
     })),
+    controls: controlsOf(store, catalog),
   }
+}
+
+// ── Cancel, pause and reserve (supabase/migrations/store-plan-controls.sql) ──
+// The rules live in store_plan_control() and consume_store_credit(); this only
+// says which buttons to offer and turns the database's refusals into messages.
+
+export const PLAN_CONTROL_ACTIONS = ['cancel', 'undo_cancel', 'pause', 'resume', 'reserve']
+
+/**
+ * What the store's plan controls show, or null before store-plan-controls.sql.
+ * The can* flags only decide which buttons to offer; the database re-checks.
+ */
+function controlsOf(store, catalog) {
+  const c = store.credits
+  if (!c || !('paused' in c)) return null
+  const now = Date.now()
+  const renewalAt = store.renewal_at ? Date.parse(store.renewal_at) : null
+  const activeCycle = !!store.subscription_plan && renewalAt !== null && renewalAt > now
+  const inactive = store.status === 'inactive' || store.b2b_companies?.status === 'inactive'
+  const cancelled = !!c.plan_cancelled_at
+  const reserveOpen = activeCycle && now < renewalAt - catalog.releaseDays * DAY_MS
+  return {
+    paused: !!c.paused,
+    pausedAt: c.paused_at ?? null,
+    cancelledAt: c.plan_cancelled_at ?? null,
+    /** When a cancelled plan stops (the end of the current cycle). */
+    endsAt: cancelled ? store.renewal_at : null,
+    reservedCredits: c.held_credits ?? 0,
+    spendableCredits: c.spendable_credits ?? 0,
+    reserveReleasesAt: c.reserve_releases_at ?? null,
+    releaseDays: catalog.releaseDays,
+    canCancel: !inactive && activeCycle && !cancelled,
+    canUndoCancel: !inactive && activeCycle && cancelled,
+    canPause: !inactive && !c.paused,
+    canResume: !inactive && !!c.paused,
+    canReserve: !inactive && reserveOpen,
+    reserveMax: Math.max(0, c.usable_credits ?? 0),
+  }
+}
+
+/** The controls of one store (the owner portal's drawer). null before the migration. */
+export async function planControls(storeId) {
+  const supabase = db()
+  const store = await loadStore(supabase, storeId)
+  if (store.noMigration) return null
+  return controlsOf(store, await loadCatalog(supabase, store.subscription_plan))
+}
+
+const PLAN_CONTROL_ERRORS = {
+  bad_action: [400, 'Unknown action.'],
+  bad_actor: [400, 'Unknown action.'],
+  bad_credits: [400, 'Enter a whole number of credits.'],
+  unknown_store: [404, 'Store not found.'],
+  inactive: [409, 'This store is deactivated — contact Atelier support.'],
+  no_active_plan: [409, 'There’s no paid plan running right now.'],
+  plan_ended: [409, 'This plan has already ended — choose a plan to start again.'],
+  not_activated: [409, 'This store hasn’t been activated yet.'],
+  too_many: [409, 'You can’t reserve more credits than the store has.'],
+  release_window: [409, 'It’s too late to reserve credits this cycle — they would unlock straight away.'],
+}
+
+/**
+ * Cancel / undo a cancellation, pause / resume, or reserve credits (0 releases).
+ * @param {{ credits?: number, actor?: 'store'|'owner', actorId?: string|null }} opts
+ */
+export async function setPlanControl(storeId, action, { credits = null, actor = 'store', actorId = null } = {}) {
+  if (!PLAN_CONTROL_ACTIONS.includes(action)) throw new BillingError(400, 'Unknown action.', 'bad_action')
+  let n = null
+  if (action === 'reserve') {
+    n = credits == null || credits === '' ? NaN : Number(credits)
+    if (!Number.isInteger(n) || n < 0 || n > 10_000_000) throw new BillingError(400, PLAN_CONTROL_ERRORS.bad_credits[1], 'bad_credits')
+  }
+  const { data, error } = await db().rpc('store_plan_control', {
+    p_store_id: storeId, p_action: action, p_credits: n, p_actor: actor, p_actor_id: actorId ? String(actorId) : null,
+  })
+  if (error) {
+    if (isMissingSchema(error)) throw new BillingError(503, 'Cancelling, pausing and reserving aren’t switched on yet — contact Atelier support.', 'not_set_up')
+    throw error
+  }
+  if (!data?.ok) {
+    const [status, message] = PLAN_CONTROL_ERRORS[data?.error] ?? [409, 'That change isn’t possible right now.']
+    throw new BillingError(status, message, data?.error ?? 'refused')
+  }
+  console.log(`[Atelier] store ${storeId}: ${action}${n != null ? ` ${n}` : ''} by ${actor}`)
 }
 
 // Cashfree needs a 10-digit customer phone; production orders use the

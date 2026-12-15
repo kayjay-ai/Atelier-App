@@ -18,13 +18,15 @@ export const CLIENT_FEATURES = ['tryon', 'style', 'size']
  * that migration: status from store_effective_status() and the raw balance.
  */
 async function storeState(db, storeId, rawBalance) {
-  const { data, error } = await db.from('b2b_store_credits')
-    .select('effective_status, usable_credits').eq('store_id', storeId).maybeSingle()
-  if (!error && data) return { status: data.effective_status, usableCredits: data.usable_credits }
+  const view = (cols) => db.from('b2b_store_credits').select(cols).eq('store_id', storeId).maybeSingle()
+  // `paused` needs store-plan-controls.sql; without it, read the rest.
+  let { data, error } = await view('effective_status, usable_credits, paused')
+  if (error && isMissingSchema(error)) ({ data, error } = await view('effective_status, usable_credits'))
+  if (!error && data) return { status: data.effective_status, usableCredits: data.usable_credits, paused: data.paused === true }
   if (error && !isMissingSchema(error)) throw error
   const { data: status, error: sErr } = await db.rpc('store_effective_status', { p_store_id: storeId })
   if (sErr) throw sErr
-  return { status, usableCredits: rawBalance }
+  return { status, usableCredits: rawBalance, paused: false }
 }
 
 /**
@@ -62,6 +64,8 @@ export async function getClientContext(userId) {
     companyId: store.company_id ?? null,
     status: state.status,
     creditsBalance: state.usableCredits,
+    /** Paused by the store or its owner: every AI feature is refused. */
+    paused: state.paused,
     features,
   }
 }
