@@ -645,6 +645,8 @@ export interface OwnerStoreRow {
   activatedAt: string | null
   deactivatedAt: string | null
   invite: { id: string; status: string; sentAt: string; expiresAt: string; emailStatus: string } | null
+  /** Paused by the store or the owner (missing on older servers). */
+  paused?: boolean
 }
 export interface OwnerSummary {
   totalStores: number
@@ -653,6 +655,9 @@ export interface OwnerSummary {
   creditsUsedThisMonth: number
   creditsUsedPct: number
   needsAttention: number
+  /** Stores that can be paused, and how many are (null before the database update; missing on older servers). */
+  pausableStores?: number | null
+  pausedStores?: number | null
 }
 export type OwnerSortKey = 'name' | 'location' | 'manager' | 'status' | 'devices' | 'package' | 'credits' | 'lastPayment' | 'created'
 export interface OwnerStoreQuery { search?: string; status?: string[]; sort?: OwnerSortKey | null; dir?: 'asc' | 'desc'; page?: number }
@@ -701,6 +706,9 @@ export const changeStoreInviteEmail = (id: string, email: string) => ownerCall<I
 export const revokeStoreInvite = (id: string) => ownerCall<{ ok: true }>('DELETE', `${storePath(id)}/invite`)
 export const deleteInvitedStore = (id: string) => ownerCall<{ ok: true }>('DELETE', storePath(id))
 export const deactivateOwnerStore = (id: string) => ownerCall<{ store: OwnerStoreRow }>('POST', `${storePath(id)}/deactivate`, {})
+/** Pause (or resume) every store of the organization. `failed`: names of stores that couldn't be changed. */
+export const pauseAllOwnerStores = (pause: boolean) =>
+  ownerCall<{ changed: number; unchanged: number; failed: string[] }>('POST', '/api/owner/stores/pause-all', { pause })
 /** Cancel / undo, pause / resume, or reserve credits for a store (credits: 0 releases). */
 export const changeOwnerStorePlan = (id: string, action: B2BPlanAction, credits?: number) =>
   ownerCall<OwnerStoreDetail>('POST', `${storePath(id)}/plan`, { action, credits })

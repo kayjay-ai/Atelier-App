@@ -111,6 +111,8 @@ test('owner routes refuse anyone without an owner session', async () => {
   assert.equal(remove.status, 401, 'remove store')
   const plan = await post(app.url, '/api/owner/stores/TEST01MUM/plan', { action: 'pause' })
   assert.equal(plan.status, 401, 'pause store')
+  const pauseAll = await post(app.url, '/api/owner/stores/pause-all', { pause: true })
+  assert.equal(pauseAll.status, 401, 'pause all stores')
   const profileCode = await post(app.url, '/api/owner/profile/code', {})
   assert.equal(profileCode.status, 401, 'profile code')
   const terms = await post(app.url, '/api/owner/terms/accept', { version: DATA_TERMS.version, accept: true })

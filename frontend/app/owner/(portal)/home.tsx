@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, TextInput, ScrollView, TouchableOpacity, Pressable, StyleSheet, useWindowDimensions } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import {
-  fetchOwnerStores, fetchOwnerSummary,
+  fetchOwnerStores, fetchOwnerSummary, pauseAllOwnerStores,
   type OwnerSortKey, type OwnerStorePage, type OwnerStoreRow, type OwnerSummary,
 } from '../../../lib/api'
 import { fmtDate, num, ownerErrorText, preActive, STATUS_META, STATUS_ORDER, useOwnerStore } from '../../../lib/owner'
@@ -15,7 +15,7 @@ import type { MenuItem } from '../../../components/owner/kit'
 /** Every row menu starts with View details, so the drawer is reachable from the keyboard. */
 const withDetails = (items: MenuItem[], open: () => void): MenuItem[] =>
   items.some((i) => i.label === 'View details') ? items : [{ label: 'View details', icon: 'info', onPress: open }, ...items]
-import { Banner, Btn, Chip, RowMenu, Skeleton, StatusPill, WIDE } from '../../../components/owner/kit'
+import { Banner, Btn, Chip, Pill, RowMenu, Skeleton, StatusPill, WIDE, confirmDialog, toast } from '../../../components/owner/kit'
 import { StoreDrawer, type DrawerSection } from '../../../components/owner/StoreDrawer'
 import { storeMenu, storeActions } from '../../../components/owner/storeActions'
 
@@ -90,6 +90,7 @@ function StatusCell({ row, onResend }: { row: OwnerStoreRow; onResend: () => voi
   return (
     <View style={{ gap: 4 }}>
       <StatusPill status={row.status} />
+      {row.paused && <Pill label="Paused" tone="warning" />}
       {row.emailNotDelivered && (
         <TouchableOpacity onPress={onResend} accessibilityRole="button">
           <Text style={h.flag}>Email not delivered — Resend</Text>
@@ -147,6 +148,30 @@ export default function OwnerHome() {
   }, [params.store, params.section])
 
   const reload = () => load(query)
+
+  // Pause all / Resume all: the whole organization at once (store-plan-controls.sql).
+  const [pausingAll, setPausingAll] = useState(false)
+  const pausable = summary?.pausableStores ?? 0
+  const pausedCount = summary?.pausedStores ?? 0
+  const pauseAll = async (pause: boolean) => {
+    if (pause && !await confirmDialog({
+      title: `Pause all ${num(pausable - pausedCount)} running stores?`,
+      body: 'No one at your stores can use Atelier’s features until you resume them, and their credits are put on hold. Pausing doesn’t stop billing cycles: plan credits still expire at the end of each store’s cycle. Top-up credits are kept.',
+      confirmLabel: 'Pause all stores',
+    })) return
+    setPausingAll(true)
+    try {
+      const r = await pauseAllOwnerStores(pause)
+      const verb = pause ? 'paused' : 'resumed'
+      if (r.failed.length) toast(`${num(r.changed)} stores ${verb}. Couldn’t change: ${r.failed.join(', ')}.`, { tone: 'error' })
+      else toast(r.changed ? `${num(r.changed)} ${r.changed === 1 ? 'store' : 'stores'} ${verb}.` : `All stores were already ${verb}.`)
+    } catch (e) {
+      toast(ownerErrorText(e), { tone: 'error' })
+    } finally {
+      setPausingAll(false)
+      reload()
+    }
+  }
   const set = (patch: Partial<Query>) => setQuery((q) => ({ ...q, page: 1, ...patch }))
   const clearAll = () => { setSearchText(''); setQuery(EMPTY) }
   const toggleStatus = (s: string) => set({ status: query.status.includes(s) ? query.status.filter((x) => x !== s) : [...query.status, s] })
@@ -181,7 +206,13 @@ export default function OwnerHome() {
         <PageHeader
           title="Home"
           subtitle={orgName ? `Every ${orgName} store: status, devices, credits and payments.` : 'Status, devices, credits and payments for every store.'}
-          actions={<Btn icon="storePlus" label="Add store" onPress={() => router.navigate('/owner/add-store')} />}
+          actions={(
+            <View style={h.headerActions}>
+              {pausedCount > 0 && <Btn kind="secondary" label="Resume all stores" disabled={pausingAll} onPress={() => pauseAll(false)} />}
+              {pausable > pausedCount && <Btn kind="secondary" label="Pause all stores" disabled={pausingAll} onPress={() => pauseAll(true)} />}
+              <Btn icon="storePlus" label="Add store" onPress={() => router.navigate('/owner/add-store')} />
+            </View>
+          )}
         />
 
         {error && <Banner text={error} actionLabel="Retry" onAction={reload} />}
@@ -351,6 +382,7 @@ export default function OwnerHome() {
 }
 
 const h = StyleSheet.create({
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end' },
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: Layout.wide + 64, width: '100%', alignSelf: 'center', gap: Space.lg },

@@ -8,7 +8,7 @@ import {
 } from '../lib/ownerAuth.mjs'
 import {
   summary, queryStores, storeDetail, addStore, resendInvite, inviteLink, changeInviteEmail,
-  removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, acceptInvite, changeStorePlan,
+  removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, acceptInvite, changeStorePlan, pauseAllStores,
 } from '../lib/ownerStores.mjs'
 import { listNotifications, unreadCount, setRead, markAllRead, deleteNotification } from '../lib/ownerNotify.mjs'
 
@@ -111,6 +111,9 @@ router.get('/api/owner/dashboard/summary', ownerRoute('owner summary', (ctx) => 
 // Query: search, status (comma-separated; 'attention' = needs attention), sort, dir, page.
 router.get('/api/owner/stores', ownerRoute('owner stores', (ctx, req) => queryStores(ctx, req.query)))
 router.get('/api/owner/stores/:id', ownerRoute('owner store detail', (ctx, req) => storeDetail(ctx, req.params.id)))
+
+// Pause or resume every store at once. Body: { pause: boolean }. Answers { changed, unchanged, failed }.
+router.post('/api/owner/stores/pause-all', ownerRoute('owner pause all', (ctx, req) => pauseAllStores(ctx, body(req).pause)))
 
 // Add Store + invite. Body: { storeName, city, state, address, pincode, managerName,
 // managerEmail, countryCode, managerPhone, note }.

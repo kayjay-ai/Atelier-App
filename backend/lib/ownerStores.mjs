@@ -137,10 +137,61 @@ async function usageSince(companyId, sinceIso, storeId = null) {
   return data ?? []
 }
 
+// ── Pausing (store-plan-controls.sql) ───────────────────────────────────────
+
+/** A store that can be paused: its manager has signed in, and it isn't deactivated. */
+const pausable = (r) => !!r.activatedAt && r.status !== 'deactivated'
+
+/**
+ * The ids of these stores that are paused, or null before store-plan-controls.sql
+ * (pausing isn't available then).
+ */
+async function pausedStoreIds(storeIds) {
+  if (!storeIds.length) return new Set()
+  const { data, error } = await db().from('b2b_store_credits').select('store_id').in('store_id', storeIds).eq('paused', true)
+  if (isMissingSchema(error)) return null
+  check(error)
+  return new Set((data ?? []).map((r) => r.store_id))
+}
+
+/** The owner's rows, each with `paused`; `pausing` is false before the migration. */
+async function rowsWithPause(companyId) {
+  const rows = (await loadRows(companyId)).map(toRow)
+  const paused = await pausedStoreIds(rows.map((r) => r.id))
+  return { rows: rows.map((r) => ({ ...r, paused: paused?.has(r.id) ?? false })), pausing: paused !== null }
+}
+
+/**
+ * Pause (or resume) every store of the organization at once: "pause the
+ * account" in the Customer Data Protection Terms. Stores already in that state
+ * are left alone; one store failing doesn't stop the others.
+ * @returns {{ changed: number, unchanged: number, failed: string[] }}  failed: store names
+ */
+export async function pauseAllStores(ctx, pause) {
+  if (typeof pause !== 'boolean') throw new OwnerError(400, 'bad_request', 'Choose whether to pause or resume the stores.')
+  const { rows, pausing } = await rowsWithPause(ctx.company.company_id)
+  if (!pausing) throw new OwnerError(503, 'not_set_up', 'Pausing stores isn’t switched on yet — contact Atelier support.')
+  const candidates = rows.filter(pausable)
+  const targets = candidates.filter((r) => r.paused !== pause)
+  let changed = 0
+  const failed = []
+  for (const r of targets) {
+    try {
+      await setPlanControl(r.id, pause ? 'pause' : 'resume', { actor: 'owner', actorId: ctx.owner.owner_id })
+      changed++
+    } catch (err) {
+      console.warn(`[Atelier] owner ${pause ? 'pause' : 'resume'} all: store ${r.id} failed:`, err?.message)
+      failed.push(r.name)
+    }
+  }
+  await audit(auditCtx(ctx), pause ? 'stores_paused_all' : 'stores_resumed_all', null, { changed, failed: failed.length })
+  return { changed, unchanged: candidates.length - targets.length, failed }
+}
+
 // ── Home ─────────────────────────────────────────────────────────────────────
 
 export async function summary(ctx) {
-  const rows = (await loadRows(ctx.company.company_id)).map(toRow)
+  const { rows, pausing } = await rowsWithPause(ctx.company.company_id)
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, 0]))
   for (const r of rows) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1
   const live = rows.filter((r) => r.status === 'active' || r.status === 'low_credits')
@@ -154,6 +205,9 @@ export async function summary(ctx) {
     creditsUsedThisMonth: used,
     creditsUsedPct: used + available > 0 ? Math.round((used / (used + available)) * 100) : 0,
     needsAttention: rows.filter((r) => r.needsAttention).length,
+    // Pause all / Resume all (null before store-plan-controls.sql).
+    pausableStores: pausing ? rows.filter(pausable).length : null,
+    pausedStores: pausing ? rows.filter((r) => pausable(r) && r.paused).length : null,
   }
 }
 
@@ -175,7 +229,7 @@ const SORTS = {
  * order: needs attention first, then newest.
  */
 export async function queryStores(ctx, { search, status, sort, dir, page } = {}) {
-  let rows = (await loadRows(ctx.company.company_id)).map(toRow)
+  let { rows } = await rowsWithPause(ctx.company.company_id)
   const q = String(search ?? '').trim().toLowerCase().slice(0, 100)
   if (q) {
     rows = rows.filter((r) => [r.name, r.location, r.address, r.managerEmail, r.managerName, r.id]
