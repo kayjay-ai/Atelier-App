@@ -26,7 +26,7 @@ export const COMPANY = {
 export const SUPPORT_CONTACT = 'hello@quasarinnovates.com'
 
 /** Privacy requests and grievances (the DPDP Act contact), as both documents publish it. */
-export const PRIVACY_CONTACT = { email: 'hello@quasarinnovates.com' }
+export const PRIVACY_CONTACT = { email: 'Kunjal.jain@quasarinnovates.com' }
 
 export const LEGAL_PATHS = { privacy: '/privacy', dataProtection: '/data-protection' } as const
 
