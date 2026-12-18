@@ -43,7 +43,7 @@ export class BillingError extends Error {
 // Built-in Terms (backend/legal/b2b-terms.html, served at /legal/b2b-terms).
 // Bump this together with the version line in that file whenever it changes —
 // stores must then accept the new version before their next payment.
-export const BUILTIN_TERMS_VERSION = '2026-12-15'
+export const BUILTIN_TERMS_VERSION = '2026-12-18'
 
 /**
  * The Terms the store must accept before paying: B2B_TERMS_URL when set (your
@@ -98,8 +98,10 @@ const CREDIT_COLS = 'plan_credits, topup_credits, usable_credits'
 const CONTROL_COLS = 'paused, paused_at, plan_cancelled_at, held_credits, spendable_credits, reserve_releases_at'
 
 async function loadCatalog(supabase, currentPlanId) {
+  const planQuery = (cols) => supabase.from('b2b_plans').select(cols).eq('active', true).order('price_inr')
   const [plans, packs, current, grace, release] = await Promise.all([
-    supabase.from('b2b_plans').select('id, name, price_inr, cycle, credits_included').eq('active', true).order('price_inr'),
+    planQuery('id, name, price_inr, cycle, credits_included, topup_packs')
+      .then((r) => (r.error && isMissingSchema(r.error) ? planQuery('id, name, price_inr, cycle, credits_included') : r)),
     supabase.from('b2b_topup_packs').select('id, credits, price_inr').eq('active', true).order('credits'),
     currentPlanId
       ? supabase.from('b2b_plans').select('id, name, price_inr, credits_included').eq('id', currentPlanId).maybeSingle()
@@ -118,6 +120,72 @@ async function loadCatalog(supabase, currentPlanId) {
   }
 }
 
+// ── Top-ups (supabase/migrations/b2b-topup-rules.sql) ────────────────────────
+// The rules live in store_topup_status(); apply_b2b_payment() re-checks them
+// when a payment arrives. Here: what the Plan & Credits screen shows, and the
+// check before an order is created.
+
+/** The store's top-up state from the database, or null before b2b-topup-rules.sql. */
+async function topupStatusOf(supabase, storeId) {
+  const { data, error } = await supabase.rpc('store_topup_status', { p_store_id: storeId })
+  if (error) {
+    if (isMissingSchema(error)) return null
+    throw error
+  }
+  return data ?? null
+}
+
+const fmtIst = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+const num = (n) => Number(n ?? 0).toLocaleString('en-IN')
+
+export const TOPUPS_NOT_SET_UP = 'Top-ups are being updated — contact Atelier support if you need credits now.'
+
+/** Why the store can't buy a top-up right now (store_topup_status().block), as the store reads it. */
+export function topupBlockMessage(t) {
+  switch (t?.block) {
+    case null: case undefined: return null
+    case 'inactive': return 'Your account is on hold — contact Atelier support.'
+    case 'no_active_plan': return 'Top-ups can be bought while you have a monthly plan. Choose or renew a plan first.'
+    case 'plan_cancelled': return 'Your plan is cancelled, so top-ups are off until you subscribe again. Undo the cancellation to buy them.'
+    case 'limit_reached':
+      return `You’ve bought ${t.max_per_cycle} top-ups this billing month, the most allowed. You can buy more once your plan renews${t.renewal_at ? ` on ${fmtIst(t.renewal_at)}` : ''}.`
+    case 'topup_left': return `Use up your current top-up credits first (${num(t.topup_credits_left)} left).`
+    case 'plan_credits_left':
+      return `Top-ups open once your plan credits are down to ${t.threshold_pct}% (${num(t.threshold_credits)} of ${num(t.plan_credits_included)}). You have ${num(t.plan_credits_left)} left.`
+    default: return 'Top-ups aren’t available right now.'
+  }
+}
+
+/** "the Pro, Business and Scale plans" */
+function planList(names) {
+  if (names.length === 0) return null
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `the ${list} plan${names.length === 1 ? '' : 's'}`
+}
+
+/**
+ * The top-up packs with what the store may buy and why not (pure).
+ *   packs    active b2b_topup_packs rows
+ *   plans    active b2b_plans rows (with topup_packs)
+ *   status   store_topup_status(), or null before the migration
+ *   blocked  an account-level refusal that overrides everything
+ * Each pack: { ...row, onPlan, availableOn, allowed, reason }. A pack its plan
+ * doesn't offer says which plans do; the others share the store's reason.
+ */
+export function topupOptions({ packs, plans, status, blocked = null }) {
+  const shared = blocked ?? (status ? topupBlockMessage(status) : TOPUPS_NOT_SET_UP)
+  const onPlanIds = status?.allowed_packs ?? []
+  return packs.map((k) => {
+    const onPlan = onPlanIds.includes(k.id)
+    const availableOn = plans.filter((p) => (p.topup_packs ?? []).includes(k.id)).map((p) => p.name)
+    let reason = shared
+    if (!blocked && status && !onPlan) {
+      reason = availableOn.length ? `Available on ${planList(availableOn)}.` : 'Not available on your plan.'
+    }
+    return { ...k, onPlan, availableOn, allowed: !reason, reason }
+  })
+}
+
 /** True when a suspended store was suspended because its plan or trial ran out (not by an admin). */
 export async function suspendedByExpiry(supabase, storeId) {
   const { data, error } = await supabase.rpc('store_suspended_by_expiry', { p_store_id: storeId })
@@ -134,7 +202,7 @@ const fmtDate = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric',
  * What this store may buy right now, and why not when it can't. Server-side
  * source of truth — the app only displays it; createB2BOrder re-checks it.
  */
-function eligibility(store, catalog, byExpiry) {
+function eligibility(store, catalog, byExpiry, topupStatus) {
   const now = Date.now()
   const company = store.b2b_companies ?? {}
   const renewalAt = store.renewal_at ? new Date(store.renewal_at).getTime() : null
@@ -160,19 +228,8 @@ function eligibility(store, catalog, byExpiry) {
     }
   })
 
-  // Top-ups only make sense while the store can actually spend credits.
-  const trialLive = store.trial_ends_at && !store.renewal_at && new Date(store.trial_ends_at).getTime() > now
-  // A cancelled plan ends with its cycle: no grace days to spend top-ups in.
-  const graceDays = store.credits?.plan_cancelled_at ? 0 : catalog.graceDays
-  const inGrace = renewalAt !== null && renewalAt + graceDays * DAY_MS > now
-  let topupReason = blocked
-  if (!topupReason && store.status === 'suspended') topupReason = 'Renew your plan first — top-ups are added on top of an active plan.'
-  if (!topupReason && !trialLive && !inGrace) {
-    topupReason = store.subscription_plan || store.renewal_at
-      ? 'Renew your plan first — top-ups are added on top of an active plan.'
-      : 'Choose a plan first — top-ups are added on top of an active plan.'
-  }
-  const packs = catalog.packs.map((k) => ({ ...k, allowed: !topupReason, reason: topupReason }))
+  // Top-ups: the rules come from the database (store_topup_status).
+  const packs = topupOptions({ packs: catalog.packs, plans: catalog.plans, status: topupStatus, blocked })
 
   return { plans, packs }
 }
@@ -206,12 +263,13 @@ async function recentPayments(supabase, storeId) {
 export async function billingOverview(storeId, { apiBase } = {}) {
   const supabase = db()
   const store = await loadStore(supabase, storeId)
-  const [catalog, byExpiry, payments] = await Promise.all([
+  const [catalog, byExpiry, payments, topupStatus] = await Promise.all([
     loadCatalog(supabase, store.subscription_plan),
     store.status === 'suspended' ? suspendedByExpiry(supabase, storeId) : false,
     store.noMigration ? [] : recentPayments(supabase, storeId),
+    store.noMigration ? null : topupStatusOf(supabase, storeId),
   ])
-  let { plans, packs } = eligibility(store, catalog, byExpiry)
+  let { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus)
   if (store.noMigration) {
     plans = plans.map((p) => ({ ...p, allowed: false, reason: NOT_SET_UP }))
     packs = []
@@ -240,8 +298,20 @@ export async function billingOverview(storeId, { apiBase } = {}) {
     })),
     packs: packs.map((k) => ({
       id: k.id, credits: k.credits, priceInr: k.price_inr, gstInr: withGst(k.price_inr).gst, totalInr: withGst(k.price_inr).total,
-      allowed: k.allowed, reason: k.reason,
+      allowed: k.allowed, reason: k.reason, onPlan: k.onPlan, availableOn: k.availableOn,
     })),
+    // The top-up rules for this store (null before b2b-topup-rules.sql).
+    topups: topupStatus && {
+      open: !topupStatus.block,
+      reason: topupBlockMessage(topupStatus),
+      thresholdPct: topupStatus.threshold_pct,
+      thresholdCredits: topupStatus.threshold_credits,
+      planCreditsLeft: topupStatus.plan_credits_left,
+      planCreditsIncluded: topupStatus.plan_credits_included,
+      topupCreditsLeft: topupStatus.topup_credits_left,
+      boughtThisCycle: topupStatus.bought_this_cycle,
+      maxPerCycle: topupStatus.max_per_cycle,
+    },
     payments: payments.map((x) => ({
       orderId: x.order_id, kind: x.kind, itemName: x.item_name, amountInr: Number(x.amount_inr), credits: x.credits,
       status: x.status, createdAt: x.created_at, paidAt: x.paid_at,
@@ -362,7 +432,8 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
   if (store.noMigration) throw new BillingError(503, 'Payments are not set up yet.', 'no_migration')
   const catalog = await loadCatalog(supabase, store.subscription_plan)
   const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(supabase, storeId) : false
-  const { plans, packs } = eligibility(store, catalog, byExpiry)
+  const topupStatus = kind === 'topup' ? await topupStatusOf(supabase, storeId) : null
+  const { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus)
 
   const item = kind === 'plan' ? plans.find((p) => p.id === itemId) : packs.find((k) => k.id === itemId)
   if (!item) throw new BillingError(400, 'That option is no longer available.', 'unknown_item')

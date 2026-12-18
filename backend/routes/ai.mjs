@@ -14,6 +14,7 @@ import { clientActive } from '../lib/clients.mjs'
 import { suspendedByExpiry } from '../lib/b2bBilling.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { getMembership, membershipEnabled } from '../lib/membership.mjs'
+import { shopperBlock } from '../lib/consent.mjs'
 import { embedSessionOf } from '../lib/embedSession.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
@@ -22,7 +23,8 @@ import { cleanSwatches } from '../lib/colorSwatch.mjs'
 
 // =============================================================================
 // The AI features. Every one runs the same steps, in this order:
-//   1. gates     — embed-partner toggle, B2B store paused / feature off (features.mjs)
+//   1. gates     — embed-partner toggle, B2B store paused / feature off (features.mjs),
+//                  shopper under 18 / no consent (lib/consent.mjs) / paused
 //   2. validate  — a bad request is refused before anything is charged
 //   3. payer     — who pays: a verified embed partner, or a signed-in member /
 //                  store. Anonymous calls are refused whenever a database is
@@ -130,10 +132,16 @@ async function storeBlockedMessage(store, storeKey) {
   return null
 }
 
-/** A shopper who paused their account (member-plan-controls.sql): every AI feature, free ones too. */
-async function memberBlockedMessage(user) {
+/**
+ * A shopper (every AI feature, free ones too) who is under 18, hasn't given
+ * consent yet or withdrew it (lib/consent.mjs), or paused their account
+ * (member-plan-controls.sql). { message, reason } or null.
+ */
+async function memberBlocked(user) {
+  const block = await shopperBlock(user.id)
+  if (block) return block
   const m = await getMembership(user.id).catch(() => null) // can't tell → let it through; try-on re-checks
-  return m?.paused ? 'Your account is paused — resume it on the Premium page to use Atelier again.' : null
+  return m?.paused ? { reason: 'paused', message: 'Your account is paused — resume it on the Premium page to use Atelier again.' } : null
 }
 
 /**
@@ -147,8 +155,10 @@ async function gateBlocked(req, res, feature, { storeLookupRequired = false } = 
     res.status(403).json({ error: 'feature_disabled', message: 'This feature is not enabled for your account.' })
     return true
   }
-  if (!spec.storeKey || !membershipEnabled() || !hasBearer(req)) return false
+  // Embed users are the partner's customers: the partner handles their consent.
+  if (!membershipEnabled() || !hasBearer(req) || embedSessionOf(req)) return false
   const { user, store, storeError } = await callerOf(req)
+  if (store && !spec.storeKey) return false
   if (storeError) {
     console.error(`[Atelier] company lookup failed (${feature}):`, storeError.message)
     if (!storeLookupRequired) return false
@@ -158,10 +168,17 @@ async function gateBlocked(req, res, feature, { storeLookupRequired = false } = 
     })
     return true
   }
-  const blocked = store ? await storeBlockedMessage(store, spec.storeKey) : user ? await memberBlockedMessage(user) : null
+  if (store) {
+    const blocked = await storeBlockedMessage(store, spec.storeKey)
+    if (!blocked) return false
+    console.info(`[Atelier] blocked ${feature} for company ${store.clientId}: ${blocked}`)
+    res.status(403).json({ fallback: true, error: blocked, message: blocked })
+    return true
+  }
+  const blocked = user ? await memberBlocked(user) : null
   if (!blocked) return false
-  console.info(`[Atelier] blocked ${feature} for company ${store.clientId}: ${blocked}`)
-  res.status(403).json({ fallback: true, error: blocked, message: blocked })
+  console.info(`[Atelier] blocked ${feature} for member ${user.id}: ${blocked.reason}`)
+  res.status(403).json({ fallback: true, error: blocked.message, message: blocked.message, reason: blocked.reason })
   return true
 }
 

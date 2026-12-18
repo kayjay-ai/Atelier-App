@@ -280,7 +280,7 @@ export async function storeSweep() {
     await post({
       storeId, category: 'customers',
       title: one ? `${names[0]}’s folder will be deleted soon` : `${list.length} customer folders will be deleted soon`,
-      body: `${one ? `${names[0]}’s folder is` : `The folders of ${shown} are`} deleted on ${fmtDay(list[0].expires_at)} with their photos and try-ons. A new try-on keeps a folder for another 15 days.`,
+      body: `${one ? `${names[0]}’s folder is` : `The folders of ${shown} are`} deleted on ${fmtDay(list[0].expires_at)} with their photos and try-ons. Folders are deleted 15 days after they were created.`,
       link: one ? { screen: 'customer', folderId: list[0].id } : { screen: 'customers' },
       dedupeKey: `folders:${todayKey()}`,
     })

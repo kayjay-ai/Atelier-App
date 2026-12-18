@@ -6,6 +6,7 @@ import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { reconcilePayments } from './reconcile.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
 import { storeSweep } from '../lib/storeNotify.mjs'
+import { purgeOldLogs } from '../lib/retention.mjs'
 
 // =============================================================================
 // Daily maintenance (Admin spec §5.7, §5.9, §8). Safe to run more often — every
@@ -19,6 +20,7 @@ import { storeSweep } from '../lib/storeNotify.mjs'
 //   3. Automatic credit / plan-ending notifications for stores and B2C users.
 //   4. Payment reconcile, then the owner portal's notifications (expired
 //      invites, low credits, ended packages, new devices) and its clean-up.
+//   5. Delete system logs older than 180 days (lib/retention.mjs).
 // =============================================================================
 
 const BUCKET = 'customer-photos'
@@ -149,6 +151,7 @@ export async function runDailyJob() {
   await step('paymentsReconciled', () => reconcilePayments())
   await step('ownerNotifications', () => ownerSweep())
   await step('storeFeed', () => storeSweep())
+  await step('logsPurged', () => purgeOldLogs(db))
   console.log('[Atelier] daily job finished:', JSON.stringify(report))
   return report
 }

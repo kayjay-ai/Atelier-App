@@ -7,6 +7,7 @@ import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { sendEmail } from '../lib/email.mjs'
 import { embedSessionOf } from '../lib/embedSession.mjs'
+import { ConsentError, grantConsent, withdrawConsent } from '../lib/consent.mjs'
 
 // Accounts: embed-partner credit status, B2C membership, sign-in helpers,
 // account deletion, and lifecycle events the app reports.
@@ -85,6 +86,31 @@ router.post('/api/membership/controls', async (req, res) => {
     if (err instanceof MemberControlError) return res.status(err.status).json({ error: err.message })
     console.error('[Atelier] membership control failed:', err?.message)
     return res.status(500).json({ error: 'That change didn’t go through. Please try again.' })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// POST /api/account/consent { adult: true, accept: true } → { consentAt, version }
+// The shopper app's consent step: the shopper confirms they are 18 or older
+// and agrees to Atelier processing their photos and measurements (privacy
+// policy, "Consent"). The time is the server's. Refused when the date of birth
+// on the profile is missing or under 18. Rules: lib/consent.mjs.
+// ---------------------------------------------------------------------------
+router.post('/api/account/consent', async (req, res) => {
+  const { user, store, storeError } = await callerOf(req)
+  if (!user) return res.status(401).json({ error: 'Sign in again to continue.' })
+  if (storeError) return res.status(503).json({ error: 'This isn’t available right now. Try again in a few minutes.' })
+  if (store) return res.status(403).json({ error: 'Store accounts don’t need this.' })
+  if (req.body?.adult !== true || req.body?.accept !== true) {
+    return res.status(400).json({ error: 'Confirm that you are 18 or older and agree to continue.', code: 'not_accepted' })
+  }
+  if (!allow('consent', user.id, 20, 3_600_000)) return res.status(429).json({ error: 'Too many tries — wait a while and try again.' })
+  try {
+    return res.json(await grantConsent(user.id))
+  } catch (err) {
+    if (err instanceof ConsentError) return res.status(err.status).json({ error: err.message, code: err.code })
+    console.error('[Atelier] consent failed:', err?.message)
+    return res.status(500).json({ error: 'That didn’t go through. Please try again.' })
   }
 })
 
@@ -254,9 +280,11 @@ router.post('/api/auth/password-reset', async (req, res) => {
 // ---------------------------------------------------------------------------
 // POST /api/account/photos/delete → { ok: true }
 // Privacy → Delete my photos (shopper app), as the Privacy Policy describes:
-// the profile photo and every saved fitting (History) with its images, now,
-// before their 15 days are up. The account, credits, size, fit and style
+// the profile photo and every saved fitting (History) with its images, now
+// (in the shopper app they are kept until deleted). The account, credits, size, fit and style
 // report stay. Store photos are the store's (deleted in the store app).
+// Deleting photos also withdraws the shopper's consent (privacy policy,
+// "Consent"): the app asks again before photos or measurements are used.
 // ---------------------------------------------------------------------------
 router.post('/api/account/photos/delete', async (req, res) => {
   const { user, store: company, storeError } = await callerOf(req)
@@ -273,7 +301,8 @@ router.post('/api/account/photos/delete', async (req, res) => {
     if (profileErr && !isMissingSchema(profileErr)) throw profileErr
     await removeUserFolder(db, 'user-photos', user.id)
     await removeUserFolder(db, 'try-on-results', user.id)
-    console.info(`[Atelier] photos deleted: ${user.id}`)
+    await withdrawConsent(user.id)
+    console.info(`[Atelier] photos deleted, consent withdrawn: ${user.id}`)
     return res.json({ ok: true })
   } catch (err) {
     console.error('[Atelier] photo delete failed:', err?.message)

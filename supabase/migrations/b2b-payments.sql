@@ -428,6 +428,10 @@ as $$
   ), false)
 $$;
 
+-- SUPERSEDED (2026-12-18): the live database pays through b2b_apply_payment_core(),
+-- now recorded in b2b-topup-rules.sql. Re-running this file would put this older
+-- apply_b2b_payment() back and skip it: re-run b2b-topup-rules.sql afterwards.
+--
 -- Apply a VERIFIED Cashfree payment exactly once (the created→paid flip is the
 -- idempotency guard). Amount and credits come from the payment row, which only
 -- the service role can write.
