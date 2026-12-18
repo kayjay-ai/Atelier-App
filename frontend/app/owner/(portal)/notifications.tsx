@@ -9,8 +9,8 @@ import {
   type OwnerNotification, type OwnerNotificationCategory,
 } from '../../../lib/api'
 import { CATEGORY_META, fmtDate, fmtDateTime, inr, ownerErrorText, relativeTime, useOwnerStore } from '../../../lib/owner'
-import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
-import { Icon, Title } from '../../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
+import { Icon, Title, hoverProps } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Chip, RowMenu, Skeleton, toast, WIDE } from '../../../components/owner/kit'
 
@@ -40,6 +40,7 @@ function groupOf(iso: string): string {
 
 /** The message with the store name in bold. */
 function Message({ n }: { n: OwnerNotification }) {
+  useTheme()
   const name = n.storeName
   const i = name ? n.body.indexOf(name) : -1
   if (!name || i < 0) return <Text style={x.body}>{n.body}</Text>
@@ -52,6 +53,7 @@ function Message({ n }: { n: OwnerNotification }) {
 
 /** Relative time; the full date and time while hovered (web). */
 function When({ iso }: { iso: string }) {
+  useTheme()
   const [hover, setHover] = useState(false)
   return (
     <Pressable onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessibilityLabel={fmtDateTime(iso)}>
@@ -64,6 +66,7 @@ function When({ iso }: { iso: string }) {
 function SwipeRow({ children, actions, enabled }: {
   children: ReactNode; actions: { label: string; onPress: () => void; danger?: boolean }[]; enabled: boolean
 }) {
+  useTheme()
   const REVEAL = 168
   const dx = useRef(new Animated.Value(0)).current
   const openRef = useRef(false)
@@ -94,6 +97,7 @@ function SwipeRow({ children, actions, enabled }: {
 }
 
 export default function OwnerNotifications() {
+  const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
   const refreshUnread = useOwnerStore((s) => s.refreshUnread)
@@ -204,12 +208,12 @@ export default function OwnerNotifications() {
           { label: 'Delete', danger: true, onPress: () => remove(n) },
         ]}>
           <TouchableOpacity
-            style={[x.item, special && x.special, !n.read && x.unread]} onPress={() => open(n)} focusable={false}
+            style={[x.item, special && x.special, !n.read && x.unread]} {...hoverProps('row')} onPress={() => open(n)} focusable={false}
             accessibilityLabel={`${n.read ? '' : 'Unread. '}${meta.label}. ${n.body}`}
           >
             <View style={[x.dot, { opacity: n.read ? 0 : 1 }]} />
             <View style={[x.icon, special && { backgroundColor: Colors.secondary }]}>
-              <Icon name={meta.icon} size={18} color={special ? Colors.textOnDark : Colors.secondary} />
+              <Icon name={meta.icon} size={18} color={special ? Colors.onSecondary : Colors.secondary} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Message n={n} />
@@ -251,6 +255,8 @@ export default function OwnerNotifications() {
         </View>
       ) : (
         <SectionList
+          // Rows draw again when light / dark changes.
+          extraData={scheme}
           sections={sections}
           keyExtractor={(n) => n.id}
           renderItem={renderItem}
@@ -285,9 +291,9 @@ export default function OwnerNotifications() {
           {detail && (
             <View style={x.dialog}>
               <View style={[x.icon, { backgroundColor: Colors.secondary, alignSelf: 'flex-start' }]}>
-                <Icon name={CATEGORY_META[detail.category].icon} size={20} color={Colors.textOnDark} />
+                <Icon name={CATEGORY_META[detail.category].icon} size={20} color={Colors.onSecondary} />
               </View>
-              <Text style={x.dialogTitle}>{detail.title}</Text>
+              <Title size="h2">{detail.title}</Title>
               <Text style={x.body}>{detail.body}</Text>
               {detail.data?.amountInr != null && <Text style={x.big}>{inr(detail.data.amountInr)}</Text>}
               {!!detail.data?.code && (
@@ -306,11 +312,10 @@ export default function OwnerNotifications() {
   )
 }
 
-const x = StyleSheet.create({
+const x = themed(() => StyleSheet.create({
   head: { padding: Space.base, paddingTop: Space.lg, gap: Space.md },
   headWide: { paddingHorizontal: Space.xl, maxWidth: 900 + 64, width: '100%', alignSelf: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md, flexWrap: 'wrap' },
-  title: { ...Typography.h1 },
   list: { paddingHorizontal: Space.base, paddingBottom: Space.xxl },
   listGrow: { flexGrow: 1, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
@@ -333,13 +338,12 @@ const x = StyleSheet.create({
   expiry: { ...Typography.caption, color: Colors.warning, ...Weight.semibold },
   swipeActions: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'flex-end' },
   swipeBtn: { width: 84, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.secondary },
-  swipeText: { ...Typography.caption, color: Colors.textOnDark, ...Weight.semibold },
+  swipeText: { ...Typography.caption, color: Colors.onSecondary, ...Weight.semibold },
   empty: { alignItems: 'center', gap: Space.md, padding: Space.xxl },
   emptyText: { ...Typography.body, color: Colors.textMuted, textAlign: 'center', maxWidth: 360 },
   scrim: { flex: 1, backgroundColor: Colors.scrim, alignItems: 'center', justifyContent: 'center', padding: Space.base },
   dialog: { width: '100%', maxWidth: 420, backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg, gap: Space.sm },
-  dialogTitle: { ...Typography.h2 },
-  big: { ...Typography.h1 },
+  big: { ...Typography.numeral, fontSize: 36, lineHeight: 44 },
   code: { backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, padding: Space.md, alignItems: 'center' },
   codeText: { ...Typography.h3, letterSpacing: 2 },
-})
+}))

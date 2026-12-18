@@ -13,8 +13,8 @@ import {
   fetchVerdict, checkGarmentSafety, postEvent,
 } from '../../lib/api'
 import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/supabaseStorage'
-import { Colors, Typography, Space, Radius, Shadow, Weight, FONT_DISPLAY } from '../../lib/theme'
-import { Card, Field, Icon, Notice, Page, PillButton, Skeleton, Tag, Title, displayProps } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
+import { Card, Field, Icon, Notice, Page, PillButton, Skeleton, Tag, Title, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import type { CapturedGarment, TryOnResult, SizeResult, VerdictResult } from '../../lib/types'
 
@@ -62,6 +62,7 @@ const PANELS = [
 ]
 
 function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: () => void }) {
+  useTheme()
   if (!visible) return null
   return (
     <View style={[StyleSheet.absoluteFill, m.overlay]} accessibilityViewIsModal>
@@ -93,7 +94,7 @@ function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: 
   )
 }
 
-const m = StyleSheet.create({
+const m = themed(() => StyleSheet.create({
   overlay: { backgroundColor: Colors.scrim, justifyContent: 'center', alignItems: 'center', padding: Space.base, zIndex: 100 },
   card: {
     backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg, paddingTop: Space.xl,
@@ -106,9 +107,10 @@ const m = StyleSheet.create({
   panelLabel: { ...Typography.bodySmall, ...Weight.semibold, textAlign: 'center' },
   panelHint:  { ...Typography.caption, textAlign: 'center' },
   arrow:      { alignSelf: 'center', marginHorizontal: 2, marginTop: -Space.xl },
-})
+}))
 
 export default function HomeScreen() {
+  useTheme()
   const profile       = useProfileStore()
   const garmentStore  = useGarmentStore()
   const membershipStore = useMembershipStore()
@@ -467,28 +469,37 @@ export default function HomeScreen() {
     <View style={s.garmentCard}>
       <View>
         <Image source={{ uri: garment.imageBase64 }} style={s.garmentImg} resizeMode="cover" accessibilityLabel={garment.name ?? 'Your garment'} />
-        <TouchableOpacity style={s.trashBtn} onPress={clearGarment} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove this piece">
+        {/* Along the top of the photo: start again with another piece, or remove this one. */}
+        <TouchableOpacity style={s.newPieceBtn} {...hoverProps('icon')} onPress={clearGarment} hitSlop={8} accessibilityRole="button">
+          <Text style={s.newPieceText}>New piece</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={s.trashBtn} {...hoverProps('icon')} onPress={clearGarment} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove this piece">
           <Icon name="trash" size={20} color={Colors.textOnDark} />
         </TouchableOpacity>
       </View>
-      <View style={s.garmentBody}>
-        {!!garment.brand && <Text {...displayProps(20)} style={s.garmentBrand} numberOfLines={1}>{garment.brand.toUpperCase()}</Text>}
-        {(garment.name || garment.price) && (
-          <View style={s.garmentNameRow}>
-            <Text style={s.garmentName} numberOfLines={3}>{garment.name || 'Garment'}</Text>
-            {!!garment.price && <Text style={s.garmentPrice}>{garment.price}</Text>}
-          </View>
-        )}
-        <View style={s.sourceRow}>
-          <View style={s.sourcePill}>
-            <Icon name={garment.sourceUrl ? 'link' : 'gallery'} size={14} color={Colors.textMuted} />
-            <Text style={s.sourceText} numberOfLines={1}>
-              {garment.sourceUrl ? garment.sourceUrl.replace(/^https?:\/\/(www\.)?/, '') : 'Uploaded photo'}
-            </Text>
-          </View>
-          <PillButton label="New piece" variant="secondary" size="sm" onPress={clearGarment} />
+      {/* A piece from a link shows its brand, name, price and where it came from;
+          an uploaded photo needs no words under it. */}
+      {(!!garment.brand || !!garment.name || !!garment.price || !!garment.sourceUrl) && (
+        <View style={s.garmentBody}>
+          {!!garment.brand && <Title size="h2" numberOfLines={1}>{garment.brand}</Title>}
+          {(garment.name || garment.price) && (
+            <View style={s.garmentNameRow}>
+              <Text style={s.garmentName} numberOfLines={3}>{garment.name || 'Garment'}</Text>
+              {!!garment.price && <Text style={s.garmentPrice}>{garment.price}</Text>}
+            </View>
+          )}
+          {!!garment.sourceUrl && (
+            <View style={s.sourceRow}>
+              <View style={s.sourcePill}>
+                <Icon name="link" size={14} color={Colors.textMuted} />
+                <Text style={s.sourceText} numberOfLines={1}>
+                  {garment.sourceUrl.replace(/^https?:\/\/(www\.)?/, '')}
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
-      </View>
+      )}
     </View>
   )
 
@@ -519,12 +530,12 @@ export default function HomeScreen() {
         )
       )}
 
-      {/* Try it on — the one gradient action */}
+      {/* Try it on: the one gradient action, in NexoQuasar's own colours */}
       <View style={s.actionSection}>
         <PillButton
-          variant="primary"
+          variant="quasar"
           icon={retryIn.tryon > 0 ? 'refresh' : 'tryOn'}
-          label={retryIn.tryon > 0 ? `Retry in ${retryIn.tryon}s` : tryOnResult?.image && !tryOnResult.fallback ? 'Try It On Again' : 'Try It On'}
+          label={retryIn.tryon > 0 ? `Retry in ${retryIn.tryon}s` : tryOnResult?.image && !tryOnResult.fallback ? 'Try it on again' : 'Try it on'}
           loading={actionState.tryon === 'loading'}
           disabled={retryIn.tryon > 0}
           onPress={runTryOn}
@@ -535,7 +546,7 @@ export default function HomeScreen() {
         )}
         {actionState.tryon === 'loading' && (
           <View style={s.resultCard} accessibilityLiveRegion="polite">
-            <View style={s.resultHead}><Text {...displayProps(16)} style={s.resultTag}>AI TRY-ON</Text></View>
+            <View style={s.resultHead}><Title size="h2">AI Try-On</Title></View>
             <View style={s.tryOnLoading}>
               <Skeleton height="100%" radius={Radius.md} style={StyleSheet.absoluteFill} />
               <Icon name="tryOn" size={28} color={Colors.primaryDark} />
@@ -547,9 +558,9 @@ export default function HomeScreen() {
           tryOnResult.image && !tryOnResult.fallback ? (
             <View style={s.resultCard}>
               <View style={s.resultHead}>
-                <Text {...displayProps(16)} style={[s.resultTag, tryOnResult.debug && { color: Colors.error }]}>
-                  {tryOnResult.debug ? 'DEBUG MODE — STUB, NOT A REAL GENERATION' : tryOnResult.demo ? 'DEMO' : 'AI TRY-ON'}
-                </Text>
+                <Title size="h2" style={tryOnResult.debug ? { color: Colors.error } : undefined}>
+                  {tryOnResult.debug ? 'Debug mode — stub, not a real generation' : tryOnResult.demo ? 'Demo' : 'AI Try-On'}
+                </Title>
                 {tryOnResult.cached && <Tag label="Saved · no credit used" tone="success" />}
               </View>
               <Image source={{ uri: tryOnResult.image }} style={s.tryOnImg} resizeMode="contain" accessibilityLabel="You wearing this piece" />
@@ -566,7 +577,7 @@ export default function HomeScreen() {
         <PillButton
           variant="secondary"
           icon={retryIn.size > 0 ? 'refresh' : 'size'}
-          label={retryIn.size > 0 ? `Retry in ${retryIn.size}s` : 'Find My Size'}
+          label={retryIn.size > 0 ? `Retry in ${retryIn.size}s` : 'Find my size'}
           loading={actionState.size === 'loading'}
           disabled={retryIn.size > 0}
           onPress={runSize}
@@ -584,7 +595,7 @@ export default function HomeScreen() {
             <View style={s.sizeHeader}>
               <Text style={s.sizeBig}>{sizeResult.size}</Text>
               <View style={{ gap: Space.xs, flex: 1 }}>
-                <Text {...displayProps(16)} style={s.resultTag}>YOUR SIZE</Text>
+                <Title size="h2">Your Size</Title>
                 <Tag label={`${sizeResult.confidence} confidence`} tone={confidenceTone(sizeResult.confidence)} dot />
               </View>
             </View>
@@ -615,7 +626,7 @@ export default function HomeScreen() {
         {verdictResult && (
           <View style={s.resultCard}>
             <View style={s.resultHead}>
-              <Text {...displayProps(16)} style={s.resultTag}>OUR VERDICT</Text>
+              <Title size="h2">Our Verdict</Title>
               <Tag label={callLabel(verdictResult.call)} tone={callTone(verdictResult.call)} dot />
             </View>
             <Text style={s.verdictLine}>{verdictResult.verdict}</Text>
@@ -641,15 +652,15 @@ export default function HomeScreen() {
         {/* ── The question the app answers ── */}
         <View style={s.header}>
           <View style={s.headerTitleRow}>
-            <Title size={width < 400 ? 'h1' : 'display'} style={{ flexShrink: 1 }}>Found Something You Love?</Title>
+            <Title style={{ flexShrink: 1 }}>Found Something You Love?</Title>
             <TouchableOpacity
-              style={s.helpBadge}
+              style={s.helpBadge} {...hoverProps('icon')}
               onPress={() => setHasSeenOnboarding(false)}
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="How it works"
             >
-              <Icon name="help" size={16} color={Colors.textOnDark} />
+              <Icon name="help" size={12} color={Colors.onSecondary} />
             </TouchableOpacity>
           </View>
           <Text style={s.heroSub}>
@@ -662,7 +673,7 @@ export default function HomeScreen() {
           <View style={s.intake}>
             <View style={s.uploadCard}>
               <Icon name="upload" size={44} color={Colors.textOnDark} />
-              <Text style={s.uploadLabel}>Upload a photo</Text>
+              <Text style={s.uploadLabel}>Upload product photo</Text>
               <Text style={s.uploadHint}>A screenshot from any shopping app works</Text>
               <View style={s.uploadBtns}>
                 <PillButton label="Take a photo" icon="takePhoto" variant="light" size="sm" onPress={() => pickImage('camera')} style={{ flexGrow: 1 }} />
@@ -670,7 +681,7 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            <Text style={s.orText}>or paste a product link</Text>
+            <Text style={s.orText}>Or paste a product link</Text>
             <View style={s.urlRow}>
               <Field
                 pill
@@ -684,7 +695,7 @@ export default function HomeScreen() {
               />
               <PillButton label="Next" onPress={loadFromUrl} loading={urlLoading} disabled={!urlInput.trim()} size="md" style={{ minHeight: 50 }} />
             </View>
-            <Text style={s.linkHint}>A link also brings in the size chart for Find My Size.</Text>
+            <Text style={s.linkHint}>A link also brings in the size chart for “Find my size”.</Text>
 
             {urlError && (
               <Notice tone="warning" text={urlError} actionLabel="Upload a screenshot instead" onAction={() => pickImage('library')} />
@@ -711,21 +722,22 @@ export default function HomeScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   header:         { gap: Space.md },
   headerTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },
+  // Centred on the title's capitals (they sit 9–29px into its 38px line).
   helpBadge: {
-    width: 28, height: 28, borderRadius: 14, marginTop: 10,
+    width: 20, height: 20, borderRadius: 10, marginTop: 10,
     backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center',
   },
-  heroSub: { ...Typography.body, fontSize: 16, lineHeight: 25, color: Colors.text, maxWidth: 600 },
+  heroSub: { ...Typography.body, color: Colors.text, maxWidth: 600 },
 
   intake: { gap: Space.base, width: '100%', maxWidth: 720 },
   uploadCard: {
     backgroundColor: Colors.bgDark, borderRadius: Radius.xl, paddingVertical: Space.xxl, paddingHorizontal: Space.lg,
     alignItems: 'center', gap: Space.sm,
   },
-  uploadLabel: { ...Typography.h3, fontSize: 18, color: Colors.textOnDark, marginTop: Space.sm },
+  uploadLabel: { ...Typography.h3, color: Colors.textOnDark, marginTop: Space.sm },
   uploadHint:  { ...Typography.body, color: Colors.primaryLight, textAlign: 'center' },
   uploadBtns:  { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Space.sm, marginTop: Space.base, width: '100%', maxWidth: 420 },
   orText:   { ...Typography.body, color: Colors.text, textAlign: 'center', marginTop: Space.sm },
@@ -741,17 +753,21 @@ const s = StyleSheet.create({
   garmentImg:  { width: '100%', aspectRatio: 3 / 4, backgroundColor: Colors.bgSubtle },
   trashBtn: {
     position: 'absolute', top: Space.md, right: Space.md, width: 44, height: 44, borderRadius: 22,
-    backgroundColor: 'rgba(66,61,58,0.88)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(40,32,26,0.88)', alignItems: 'center', justifyContent: 'center',
   },
+  newPieceBtn: {
+    position: 'absolute', top: Space.md, left: Space.md, height: 44, paddingHorizontal: Space.base, borderRadius: 22,
+    backgroundColor: 'rgba(40,32,26,0.88)', alignItems: 'center', justifyContent: 'center',
+  },
+  newPieceText: { ...Typography.button, fontSize: 14, color: Colors.textOnDark },
   garmentBody:    { padding: Space.lg, gap: Space.sm },
-  garmentBrand:   { fontFamily: FONT_DISPLAY, fontSize: 20, lineHeight: 26, letterSpacing: 2, color: Colors.text },
   garmentNameRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Space.base },
   garmentName:    { ...Typography.body, flex: 1 },
   garmentPrice:   { ...Typography.body, ...Weight.semibold },
   sourceRow:      { flexDirection: 'row', alignItems: 'center', gap: Space.sm, marginTop: Space.sm },
   sourcePill: {
     flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Space.xs, minHeight: 40,
-    paddingHorizontal: Space.base, borderRadius: Radius.full, backgroundColor: Colors.bgSubtle, borderWidth: 1.5, borderColor: Colors.secondary,
+    paddingHorizontal: Space.base, borderRadius: Radius.full, backgroundColor: Colors.bg, borderWidth: 1.5, borderColor: Colors.secondary,
   },
   sourceText: { ...Typography.bodySmall, color: Colors.textMuted, flex: 1 },
 
@@ -768,7 +784,6 @@ const s = StyleSheet.create({
     padding: Space.lg, gap: Space.md, overflow: 'hidden',
   },
   resultHead:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.sm, flexWrap: 'wrap' },
-  resultTag:    { fontFamily: FONT_DISPLAY, fontSize: 16, lineHeight: 20, letterSpacing: 2, color: Colors.text },
   resultBody:   { ...Typography.bodySmall, lineHeight: 21, color: Colors.text },
   resultCaveat: { ...Typography.caption, fontStyle: 'italic' },
   resultFoot:   { ...Typography.caption, textAlign: 'center' },
@@ -779,8 +794,8 @@ const s = StyleSheet.create({
   sizeBig:     { ...Typography.numeral, fontSize: 64, lineHeight: 68 },
   detectedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
 
-  verdictLine:  { ...Typography.h3, fontSize: 18, lineHeight: 27 },
+  verdictLine:  { ...Typography.h3 },
   verdictGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
   verdictCell:  { flexBasis: 200, flexGrow: 1, gap: Space.xs },
   verdictLabel: { ...Typography.label },
-})
+}))

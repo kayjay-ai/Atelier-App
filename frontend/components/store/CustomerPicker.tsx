@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { View, Text, FlatList, Image, Pressable, StyleSheet } from 'react-native'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
-import { EmptyState, Icon, Initials, PillButton, SearchField, Sheet, Skeleton } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
+import { EmptyState, Icon, Initials, PillButton, SearchField, Sheet, Skeleton, hoverProps } from '../../lib/ui'
 import { timeAgo, phoneMatches, SEARCH_INPUT_PROPS } from '../../lib/b2b'
 import type { CustomerFolder } from '../../lib/types'
 
@@ -17,6 +17,7 @@ export function CustomerPicker({
   onNewCustomer: () => void
   onClose: () => void
 }) {
+  useTheme()
   const [query, setQuery] = useState('')
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -41,7 +42,7 @@ export function CustomerPicker({
             ListEmptyComponent={<Text style={s.noMatch}>No customer matches “{query}”.</Text>}
             renderItem={({ item }) => (
               <Pressable
-                style={(st: any) => [s.row, st.hovered && { backgroundColor: Colors.bgSubtle }]} onPress={() => onPick(item)}
+                style={(st: any) => [s.row, st.hovered && { backgroundColor: Colors.bgSubtle }]} {...hoverProps('own')} onPress={() => onPick(item)}
                 accessibilityRole="button" accessibilityLabel={`Choose ${item.customerName}`}
               >
                 {item.photoUrl
@@ -64,7 +65,7 @@ export function CustomerPicker({
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   row: {
     flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.sm, paddingHorizontal: Space.sm,
     borderRadius: Radius.md,
@@ -74,4 +75,4 @@ const s = StyleSheet.create({
   name: { ...Typography.body, ...Weight.semibold },
   meta: { ...Typography.caption },
   noMatch: { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center', paddingVertical: Space.lg },
-})
+}))

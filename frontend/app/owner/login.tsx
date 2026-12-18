@@ -3,7 +3,7 @@ import { View, StyleSheet } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { ApiError, ownerLogin } from '../../lib/api'
 import { adoptOwnerSession, safeNext, takePrefill, usePrefill, useOwnerStore } from '../../lib/owner'
-import { Space } from '../../lib/theme'
+import { Space, themed, useTheme } from '../../lib/theme'
 import { Checkbox, Loading } from '../../lib/ui'
 import { AuthShell } from '../../components/owner/AuthShell'
 import { Banner, Btn, Field, LinkText, PasswordField } from '../../components/owner/kit'
@@ -13,6 +13,7 @@ import { Banner, Btn, Field, LinkText, PasswordField } from '../../components/ow
 const looksLikeEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim())
 
 export default function OwnerLogin() {
+  useTheme()
   const { next } = useLocalSearchParams<{ next?: string }>()
   const [checking, setChecking] = useState(true)
   const [email, setEmail] = useState('')
@@ -94,6 +95,6 @@ export default function OwnerLogin() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   links: { marginTop: Space.lg, alignItems: 'center', gap: Space.xs },
-})
+}))

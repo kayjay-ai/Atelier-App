@@ -8,10 +8,9 @@ import { useAccountStore, usableCredits } from '../../lib/account'
 import { dismissStoreNotice } from '../../lib/api'
 import { SUPPORT_EMAIL, useClosedBanners, useStoreUnread } from '../../lib/b2b'
 import { beatNow, signOutStore, startHeartbeat, stopHeartbeat, useHeartbeat } from '../../lib/heartbeat'
-import { Colors, Typography, Space, Layout, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Layout, Weight, themed, useTheme, currentScheme } from '../../lib/theme'
 import {
-  AppTabBar, CreditPill, Icon, Loading, PillButton, TextLink, Title, tabScreenOptions, useDesktopLayout, type IconName, type TabItem,
-} from '../../lib/ui'
+  AppTabBar, CreditPill, Icon, Loading, PillButton, TextLink, Title, tabScreenOptions, useDesktopLayout, type IconName, type TabItem, hoverProps, HomeLink } from '../../lib/ui'
 import PlanScreen from './plan'
 
 // ─── B2B in-store app shell (/store) ──────────────────────────────────────────
@@ -29,18 +28,20 @@ const TABS: TabItem[] = [
 ]
 
 function StoreName() {
+  useTheme()
   const account = useAccountStore((s) => s.account)
   if (account?.type !== 'b2b_company') return null
   const { companyName, storeName } = account.client
   return (
     <View style={{ flexShrink: 1, minWidth: 0 }}>
       <Text style={h.sub} numberOfLines={1}>ATELIER  ·  STORE</Text>
-      <Text style={h.company} numberOfLines={1}>{storeName || companyName}</Text>
+      <Title size="h2" numberOfLines={1}>{storeName || companyName}</Title>
     </View>
   )
 }
 
 function StoreCredits() {
+  useTheme()
   const account = useAccountStore((s) => s.account)
   if (account?.type !== 'b2b_company') return null
   const credits = usableCredits(account.client)
@@ -55,10 +56,11 @@ function StoreCredits() {
 }
 
 function StoreHeader() {
+  useTheme()
   return (
     <SafeAreaView edges={['top']} style={h.safe}>
       <View style={h.row}>
-        <View style={{ flex: 1, minWidth: 0 }}><StoreName /></View>
+        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}><HomeLink home="/store" label="Store home"><StoreName /></HomeLink></View>
         <StoreCredits />
       </View>
     </SafeAreaView>
@@ -76,6 +78,7 @@ const fmtDay = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { day: '
 // they mean the same as the app's own credit warning, so that one shows (with
 // the live balance) and closing it also dismisses the notice.
 function StoreBanner({ lapsed }: { lapsed: boolean }) {
+  useTheme()
   const account = useAccountStore((s) => s.account)
   const session = useAccountStore((s) => s.session)
   const dismissNotice = useAccountStore((s) => s.dismissNotice)
@@ -107,7 +110,8 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
     return <BannerBar tone="warn" text={notice.body || notice.subject || ''} onClose={() => { dismissNotice(); dismissStoreNotice(notice.id) }} />
   }
 
-  const graceDays = session?.settings.graceDays ?? 7
+  // No grace period (b2b-autopay.sql): try-ons on plan credits stop when the cycle ends.
+  const graceDays = session?.settings.graceDays ?? 0
   const now = Date.now()
   const renewal = client.renewalAt ? Date.parse(client.renewalAt) : null
   const trialEnd = client.trialEndsAt ? Date.parse(client.trialEndsAt) : null
@@ -118,9 +122,9 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
 
   let warning: { key: string; tone: 'warn' | 'error'; text: string } | null = null
   if (client.paused) {
-    // Paused by the store or its owner (Plan & Credits → Pause store).
+    // Paused by the store or its owner (Plan & Credits → Pause): plan credits only.
     warning = { key: 'paused', tone: 'warn',
-      text: 'Your store is paused — Atelier’s features are off and your credits are on hold. Resume it in Plan & Credits.' }
+      text: 'Your plan credits are paused — try-ons can only use top-up credits. Resume them in Plan & Credits.' }
   } else if (lapsed) {
     warning = { key: `lapsed:${client.renewalAt ?? client.trialEndsAt ?? ''}`, tone: 'error',
       text: 'Your plan or free trial has ended — try-ons are paused. Renew in Plan & Credits to continue.' }
@@ -133,7 +137,7 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
     const pauseAt = renewal + graceDays * DAY_MS
     warning = { key: `renewal:${client.renewalAt}`, tone: 'error', text: pauseAt > now
       ? `Your plan renewal is overdue — try-ons pause on ${fmtDay(pauseAt)} unless you renew in Plan & Credits.`
-      : 'Your plan has expired — renew it in Plan & Credits.' }
+      : 'Your plan has ended — its credits have expired; top-up credits are kept. Renew in Plan & Credits.' }
   } else if (credits <= 0 && !client.renewalAt && !client.trialEndsAt) {
     // A store that has never had a plan or trial (just accepted its invite).
     warning = { key: 'noplan', tone: 'warn', text: 'Welcome to Atelier — choose a plan in Plan & Credits to start try-ons.' }
@@ -161,15 +165,16 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
 }
 
 function BannerBar({ tone, text, onClose }: { tone: 'warn' | 'error'; text: string; onClose: () => void }) {
+  useTheme()
   const color = tone === 'error' ? Colors.error : Colors.warning
   return (
     <View style={[b.wrap, tone === 'error' ? b.error : b.warn]}>
       <View style={b.inner}>
         <Icon name="alert" size={18} color={color} />
-        <TouchableOpacity style={{ flex: 1 }} onPress={() => router.navigate('/store/plan')} accessibilityRole="button" accessibilityHint="Opens Plan and Credits">
+        <TouchableOpacity style={{ flex: 1 }} onPress={() => router.navigate('/store/plan')} {...hoverProps('link')} accessibilityRole="button" accessibilityHint="Opens Plan and Credits">
           <Text style={[b.text, { color }]}>{text}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Dismiss message">
+        <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Dismiss message" {...hoverProps('icon')}>
           <Icon name="close" size={18} color={Colors.textMuted} />
         </TouchableOpacity>
       </View>
@@ -183,6 +188,7 @@ function FullScreenMessage({ title, body, icon = 'lock', action }: {
   icon?: IconName
   action?: { label: string; onPress: () => void }
 }) {
+  useTheme()
   return (
     <SafeAreaView style={x.safe}>
       <View style={x.card}>
@@ -203,6 +209,7 @@ function FullScreenMessage({ title, body, icon = 'lock', action }: {
 }
 
 export default function StoreLayout() {
+  useTheme()
   const insets = useSafeAreaInsets()
   // A hook: before the early returns below, so it runs on every render.
   const desktop = useDesktopLayout()
@@ -294,7 +301,7 @@ export default function StoreLayout() {
           <View style={h.row}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={h.sub}>QUASAR’S ATELIER  ·  STORE PAUSED</Text>
-              <Text style={h.company} numberOfLines={1}>{account.client.storeName || account.client.companyName}</Text>
+              <Title size="h2" numberOfLines={1}>{account.client.storeName || account.client.companyName}</Title>
             </View>
             <PillButton label="Close" variant="outline" size="sm" icon="close"
               onPress={() => { setLockedPlanOpen(false); if (onPlanRoute) router.replace('/store') }} />
@@ -353,7 +360,7 @@ export default function StoreLayout() {
           tabBar={(props) => (
             <View>
               <AppTabBar {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom}
-                brand={<StoreName />} right={<StoreCredits />} badges={{ notifications: unread }} />
+                brand={<HomeLink home="/store" label="Store home"><StoreName /></HomeLink>} right={<StoreCredits />} badges={{ notifications: unread }} />
               {desktop && <StoreBanner lapsed={lapsed} />}
             </View>
           )}
@@ -368,26 +375,25 @@ export default function StoreLayout() {
   )
 }
 
-const h = StyleSheet.create({
+const h = themed(() => StyleSheet.create({
   safe: { backgroundColor: Colors.bg, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   row:  { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md },
-  sub:  { ...Typography.label, fontSize: 9, letterSpacing: 2.5, color: Colors.accentInk },
-  company: { ...Typography.h2, fontSize: 22, lineHeight: 28 },
-})
+  sub:  { ...Typography.label, color: Colors.accentInk },
+}))
 
-const b = StyleSheet.create({
+const b = themed(() => StyleSheet.create({
   wrap:  { paddingVertical: Space.sm + 2, borderBottomWidth: 1 },
   inner: { flexDirection: 'row', alignItems: 'center', gap: Space.md, width: '100%', maxWidth: Layout.wide + 64, alignSelf: 'center', paddingHorizontal: Space.lg },
-  warn:  { backgroundColor: Colors.warningBg, borderBottomColor: '#F4E7B8' },
-  error: { backgroundColor: Colors.errorBg, borderBottomColor: '#F6D3CD' },
+  warn:  { backgroundColor: Colors.warningBg, borderBottomColor: Colors.warningLine },
+  error: { backgroundColor: Colors.errorBg, borderBottomColor: Colors.errorLine },
   text:  { ...Typography.bodySmall, ...Weight.semibold },
-})
+}))
 
-const x = StyleSheet.create({
-  safe:   { flex: 1, backgroundColor: Colors.bgDark, alignItems: 'center', justifyContent: 'center', padding: Space.lg },
+const x = themed(() => StyleSheet.create({
+  safe:   { flex: 1, backgroundColor: currentScheme() === 'dark' ? Colors.bg : Colors.bgDark, alignItems: 'center', justifyContent: 'center', padding: Space.lg },
   card:   { width: '100%', maxWidth: 460, gap: Space.base, alignItems: 'center' },
-  icon:   { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(250,248,245,0.08)', alignItems: 'center', justifyContent: 'center', marginBottom: Space.sm },
+  icon:   { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(236,228,225,0.08)', alignItems: 'center', justifyContent: 'center', marginBottom: Space.sm },
   body:   { ...Typography.body, color: Colors.textOnDarkMuted, textAlign: 'center' },
   actions: { alignSelf: 'stretch', gap: Space.sm, marginTop: Space.sm },
-  ghost:  { backgroundColor: 'rgba(250,248,245,0.08)' },
-})
+  ghost:  { backgroundColor: 'rgba(236,228,225,0.08)' },
+}))

@@ -8,7 +8,7 @@ import { CheckoutNotOpened, openCashfreeCheckout } from './cashfreeCheckout'
 import { PRICING_OPTIONS, inr } from './pricing'
 import { useMembershipStore } from './store'
 import type { Membership, PricingOption, PurchaseType } from './types'
-import { Colors, Typography, Space, Radius, Shadow, Weight } from './theme'
+import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from './theme'
 import { Field, PillButton, Tag } from './ui'
 
 /**
@@ -89,6 +89,7 @@ export function tenDigitMobile(input: string): string | null {
 }
 
 export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership | null) => void }) {
+  useTheme()
   const { options, canPay } = usePricing()
   const { width } = useWindowDimensions()
   // One row on iPad / desktop, stacked on phones — decided from the space the
@@ -193,12 +194,12 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
           )
         })}
       </View>
-      <Text style={s.note}>1 credit = 1 try-on. Credits stack and never expire. Size advice and style tips are free.</Text>
+      <Text style={s.note}>1 credit = 1 try-on. Credits stack and expire 90 days after you buy them. Size advice and style tips are free.</Text>
     </View>
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   grid: { flexDirection: 'row', gap: Space.md },
   gridStacked: { flexDirection: 'column' },
   // Row: equal thirds. Stacked: natural height (basis 0 in a column collapses the cards).
@@ -216,4 +217,4 @@ const s = StyleSheet.create({
   onDark:  { color: Colors.textOnDark },
   note:    { ...Typography.caption, textAlign: 'center' },
   spacer:  { flexGrow: 1 }, // pins the button to the bottom so the row's buttons line up
-})
+}))

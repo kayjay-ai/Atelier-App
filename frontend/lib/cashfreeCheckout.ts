@@ -51,3 +51,23 @@ export async function openCashfreeCheckout(
   // result.paymentDetails may be present on success — ignored on purpose; the
   // server is the only authority on whether the payment actually succeeded.
 }
+
+/**
+ * Open Cashfree's authorisation for a subscription (a store's automatic
+ * renewal mandate). Like openCashfreeCheckout, the result is not trusted: the
+ * server asks Cashfree for the mandate's status.
+ */
+export async function openCashfreeSubscription(
+  subsSessionId: string,
+  mode: 'sandbox' | 'production',
+): Promise<void> {
+  const Cashfree = await loadSdk()
+  const cashfree = Cashfree({ mode })
+  if (typeof cashfree.subscriptionsCheckout !== 'function') {
+    throw new CheckoutNotOpened('The payment page could not start. Please try again.')
+  }
+  const result = await cashfree.subscriptionsCheckout({ subsSessionId, redirectTarget: '_self' })
+  if (result?.error) {
+    throw new Error(result.error.message || 'Automatic renewal was not set up.')
+  }
+}

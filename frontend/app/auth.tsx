@@ -8,9 +8,9 @@ import { useAccountStore, homeFor, isCompanyLogin } from '../lib/account'
 import { fetchProfile, upsertProfile } from '../lib/supabaseStorage'
 import { ApiError, fetchOwnerMe, requestPasswordReset } from '../lib/api'
 import { takePrefill } from '../lib/owner'
-import { Colors, Typography, Space, Radius, Weight } from '../lib/theme'
-import { Field, Icon, Loading, Notice, PasswordField, PillButton, TextLink, focusInput, wholeCodeArrived } from '../lib/ui'
-import { DateOfBirthField, parseDob, type DobValue } from '../components/DateOfBirthField'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme, currentScheme } from '../lib/theme'
+import { Field, Icon, Loading, Notice, PasswordField, PillButton, TextLink, focusInput, wholeCodeArrived, hoverProps } from '../lib/ui'
+import { DateOfBirthField, parseAdultDob, type DobValue } from '../components/DateOfBirthField'
 import { AccountKindSwitch } from '../components/AccountKindSwitch'
 import { AuthFrame } from '../components/AuthFrame'
 
@@ -71,7 +71,7 @@ async function isOwnerSession(): Promise<boolean> {
 // account saves the date of birth typed on this page and goes straight to the
 // app (the name can be added later on Profile). One that still has no date of
 // birth (Google / Apple) is asked for it by a required pop-up over the app
-// (components/DobGate.tsx). Returns 'needsDob' when the email sign-in form must
+// (components/AccountGate.tsx, which also asks for consent). Returns 'needsDob' when the email sign-in form must
 // ask for the date of birth.
 async function enterApp(opts: { as?: AccountKind; dob?: string; fromForm?: boolean } = {}): Promise<'needsDob' | void> {
   if (opts.as) await checkKind(opts.as)
@@ -117,6 +117,7 @@ type Mode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset'
 const looksLikeEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)
 
 export default function AuthScreen() {
+  useTheme()
   // ?as=company opens with Company › Store staff picked (the owner login's switch links here).
   const params = useLocalSearchParams<{ as?: string }>()
   const [checking, setChecking] = useState(true)
@@ -148,10 +149,10 @@ export default function AuthScreen() {
   const showDob = !company && entry
   const dobTyped = !!(dob.day || dob.month || dob.year)
 
-  /** The typed date of birth as YYYY-MM-DD; throws a friendly error if it's invalid. */
+  /** The typed date of birth as YYYY-MM-DD; throws a friendly error if it's invalid or under 18. */
   function dobIso(required: boolean): string | undefined {
     if (!showDob || (!required && !dobTyped)) return undefined
-    const parsed = parseDob(dob)
+    const parsed = parseAdultDob(dob)
     if ('error' in parsed) throw new Error(parsed.error)
     return parsed.iso
   }
@@ -249,7 +250,7 @@ export default function AuthScreen() {
       } else {
         const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'signup' })
         if (error) throw error
-        const parsed = parseDob(dob)
+        const parsed = parseAdultDob(dob)
         await enterApp({ as: 'personal', dob: 'iso' in parsed ? parsed.iso : undefined })
       }
     } catch (e: any) {
@@ -367,20 +368,20 @@ export default function AuthScreen() {
             />
             {showApple() && (
               <TouchableOpacity
-                style={[s.appleBtn, !!oauthLoading && { opacity: 0.5 }]}
+                style={[s.appleBtn, !!oauthLoading && { opacity: 0.5 }]} {...hoverProps('raise')}
                 onPress={() => signInWith('apple')} disabled={!!oauthLoading}
                 accessibilityRole="button" accessibilityLabel="Sign in with Apple"
               >
                 {oauthLoading === 'apple'
-                  ? <ActivityIndicator color="#FFFFFF" />
-                  : <><Icon name="apple" size={20} color="#FFFFFF" /><Text style={s.appleText}>Sign in with Apple</Text></>}
+                  ? <ActivityIndicator color={s.appleText.color} />
+                  : <><Icon name="apple" size={20} color={s.appleText.color} /><Text style={s.appleText}>Sign in with Apple</Text></>}
               </TouchableOpacity>
             )}
           </View>
 
           <View style={s.divRow}>
             <View style={s.divLine} />
-            <Text style={s.divLabel}>or with email</Text>
+            <Text style={s.divLabel}>Or with email</Text>
             <View style={s.divLine} />
           </View>
 
@@ -405,11 +406,12 @@ export default function AuthScreen() {
 
           {showDob && (
             <View style={[s.dob, dobNeeded && s.dobNeeded]}>
-              <Text style={Typography.fieldLabel}>
-                Date of birth{mode === 'login' && !dobNeeded ? <Text style={s.optional}>  Skip it if you’ve added it before</Text> : null}
-              </Text>
+              <Text style={Typography.fieldLabel}>Date of birth</Text>
+              {mode === 'login' && !dobNeeded && (
+                <Text style={s.fieldHint}>Skip it if you’ve added it before</Text>
+              )}
               {(mode === 'signup' || dobNeeded) && (
-                <Text style={s.fieldHint}>Helps us tailor advice — some pieces are only meant for certain ages.</Text>
+                <Text style={s.fieldHint}>Atelier is for people aged 18 and over. It also helps us tailor advice.</Text>
               )}
               <DateOfBirthField value={dob} onChange={setDob} />
             </View>
@@ -468,7 +470,7 @@ export default function AuthScreen() {
       <PillButton
         label={mode === 'login' ? 'Sign in' : mode === 'signup' ? 'Create account'
           : mode === 'forgot' ? 'Send code' : mode === 'reset' ? 'Set new password' : 'Verify and continue'}
-        onPress={submit} loading={loading}
+        onPress={submit} loading={loading} trailingIcon="arrowRight"
         disabled={loading || ((mode === 'verify' || mode === 'reset') && code.length < 6) || (mode === 'reset' && !password)}
         style={{ marginTop: Space.lg }}
       />
@@ -500,13 +502,14 @@ export default function AuthScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   oauth: { gap: Space.sm, marginTop: Space.lg },
   appleBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space.sm,
-    minHeight: 48, borderRadius: Radius.full, backgroundColor: '#000000',
+    // Apple's sign-in button: black on a light page, white on a dark one.
+    minHeight: 48, borderRadius: Radius.full, backgroundColor: currentScheme() === 'dark' ? '#FFFFFF' : '#000000',
   },
-  appleText: { ...Typography.button, color: '#FFFFFF' },
+  appleText: { ...Typography.button, color: currentScheme() === 'dark' ? '#000000' : '#FFFFFF' },
 
   divRow:   { flexDirection: 'row', alignItems: 'center', gap: Space.md, marginTop: Space.lg, marginBottom: Space.base },
   divLine:  { flex: 1, height: 1, backgroundColor: Colors.border },
@@ -514,7 +517,6 @@ const s = StyleSheet.create({
 
   dob:       { marginTop: Space.base, gap: 6 },
   dobNeeded: { borderLeftWidth: 3, borderLeftColor: Colors.secondary, paddingLeft: Space.md },
-  optional:  { ...Typography.caption },
   fieldHint: { ...Typography.caption, marginBottom: Space.xs },
   codeInput: { fontSize: 22, letterSpacing: 8, textAlign: 'center' },
 
@@ -522,4 +524,4 @@ const s = StyleSheet.create({
   footer: { paddingVertical: Space.lg, alignItems: 'center' },
   footerText: { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center' },
   footerLink: { ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline' },
-})
+}))

@@ -13,10 +13,9 @@ import { pickImageDataUri } from '../../lib/imageInput'
 import { isFallback, isRetryable } from '../../lib/aiOutcome'
 import { runTryOnAttempt } from '../../lib/tryOnAttempt'
 import { downloadImage, shareImage } from '../../lib/shareImage'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Field, Icon, Initials, Notice, Page, PillButton, SectionHeader, Segmented, Skeleton, Tag, TextLink, displayProps,
-} from '../../lib/ui'
+  Card, Field, Icon, Initials, Notice, Page, PillButton, SectionHeader, Segmented, Skeleton, Tag, TextLink, Title, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { CustomerPicker } from '../../components/store/CustomerPicker'
 import type { CustomerFolder, SizeResult } from '../../lib/types'
@@ -32,6 +31,7 @@ type SizeState = 'idle' | 'loading' | 'done' | 'needsMeasurements' | 'error'
 const firstName = (name: string) => name.split(' ')[0]
 
 export default function StoreHomeScreen() {
+  useTheme()
   const account = useAccountStore((st) => st.account)
   const refreshAccount = useAccountStore((st) => st.refresh)
   const setCreditsBalance = useAccountStore((st) => st.setCreditsBalance)
@@ -248,17 +248,17 @@ export default function StoreHomeScreen() {
 
         {/* ── Primary actions ── */}
         <View style={s.actionRow}>
-          <TouchableOpacity style={[s.bigAction, s.bigDark]} onPress={() => router.push('/store/new-customer')} activeOpacity={0.88} accessibilityRole="button">
+          <TouchableOpacity style={[s.bigAction, s.bigDark]} {...hoverProps('card')} onPress={() => router.push('/store/new-customer')} activeOpacity={0.88} accessibilityRole="button">
             <View style={[s.bigIcon, s.bigIconDark]}><Icon name="newCustomer" size={26} color={Colors.textOnDark} /></View>
             <View style={{ gap: Space.xs }}>
-              <Text {...displayProps(28)} style={[s.bigTitle, { color: Colors.textOnDark }]}>New customer</Text>
+              <Title size="h2" tone="light">New Customer</Title>
               <Text style={[s.bigHint, { color: Colors.textOnDarkMuted }]}>Create their folder and take their photo</Text>
             </View>
           </TouchableOpacity>
-          <TouchableOpacity style={s.bigAction} onPress={() => uploadGarment()} activeOpacity={0.88} accessibilityRole="button">
+          <TouchableOpacity style={s.bigAction} onPress={() => uploadGarment()} {...hoverProps('card')} activeOpacity={0.88} accessibilityRole="button">
             <View style={s.bigIcon}><Icon name="gallery" size={26} color={Colors.secondary} /></View>
             <View style={{ gap: Space.xs }}>
-              <Text {...displayProps(28)} style={s.bigTitle}>Upload garment</Text>
+              <Title size="h2">Upload Garment</Title>
               <Text style={s.bigHint}>Pick the piece from this device’s gallery</Text>
             </View>
           </TouchableOpacity>
@@ -274,13 +274,13 @@ export default function StoreHomeScreen() {
               <View style={s.workCol}>
                 <Text style={s.colLabel}>GARMENT</Text>
                 {garment ? (
-                  <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85}
+                  <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
                     accessibilityRole="button" accessibilityLabel="Change the garment" accessibilityHint="Pick another garment from this device">
                     <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
                     {!generating && <ChangeBadge />}
                   </TouchableOpacity>
                 ) : (
-                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={uploadGarment} accessibilityRole="button" accessibilityLabel="Upload garment">
+                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={uploadGarment} {...hoverProps('card')} accessibilityRole="button" accessibilityLabel="Upload garment">
                     <Icon name="gallery" size={32} color={Colors.primaryDark} />
                     <Text style={s.chooseText}>Upload garment</Text>
                   </TouchableOpacity>
@@ -298,7 +298,7 @@ export default function StoreHomeScreen() {
               <View style={s.workCol}>
                 <Text style={s.colLabel}>{customer ? customer.customerName.toUpperCase() : 'CUSTOMER'}</Text>
                 {customer ? (
-                  <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85}
+                  <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
                     accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
                     {customer.photoUrl
                       ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
@@ -306,7 +306,7 @@ export default function StoreHomeScreen() {
                     {!generating && <ChangeBadge />}
                   </TouchableOpacity>
                 ) : (
-                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={() => setPickerOpen(true)} accessibilityRole="button" accessibilityLabel="Choose customer">
+                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={() => setPickerOpen(true)} {...hoverProps('card')} accessibilityRole="button" accessibilityLabel="Choose customer">
                     <Icon name="profile" size={32} color={Colors.primaryDark} />
                     <Text style={s.chooseText}>Choose customer</Text>
                   </TouchableOpacity>
@@ -338,7 +338,7 @@ export default function StoreHomeScreen() {
                     <Notice tone="error" title="Credits used up" text="Upgrade your plan or add top-up credits to keep trying on."
                       actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
                   ) : (
-                    <PillButton variant="primary" label="Try It On · 1 credit" icon="tryOn" onPress={generate} />
+                    <PillButton variant="primary" label="Try it on · 1 credit" icon="tryOn" onPress={generate} />
                   )
                 )}
                 {features.size && sizeState === 'idle' && (
@@ -481,7 +481,7 @@ export default function StoreHomeScreen() {
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
               {folders.slice(0, 12).map((f) => (
-                <TouchableOpacity key={f.id} style={s.chip} onPress={() => router.push(`/store/customer/${f.id}`)} accessibilityRole="button" accessibilityLabel={`Open ${f.customerName}’s folder`}>
+                <TouchableOpacity key={f.id} style={s.chip} {...hoverProps('raise')} onPress={() => router.push(`/store/customer/${f.id}`)} accessibilityRole="button" accessibilityLabel={`Open ${f.customerName}’s folder`}>
                   {f.photoUrl
                     ? <Image source={{ uri: f.photoUrl }} style={s.chipImg} />
                     : <View style={[s.chipImg, s.chipEmpty]}><Initials name={f.customerName} /></View>}
@@ -536,6 +536,7 @@ const tryOnLines = (name: string) => [
 
 /** One line at a time, fading into the next every few seconds, round and round. */
 function RotatingNarration({ lines, every = 3200 }: { lines: string[]; every?: number }) {
+  useTheme()
   const [i, setI] = useState(0)
   const fade = useRef(new Animated.Value(1)).current
   useEffect(() => {
@@ -555,6 +556,7 @@ function RotatingNarration({ lines, every = 3200 }: { lines: string[]; every?: n
 
 /** "Change" on a garment / customer picture that can be tapped to swap it. */
 function ChangeBadge() {
+  useTheme()
   return (
     <View style={s.changeBadge} pointerEvents="none">
       <Icon name="edit" size={14} color={Colors.textOnDark} />
@@ -563,7 +565,7 @@ function ChangeBadge() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
   bigAction: {
     flexGrow: 1, flexShrink: 1, minWidth: 0, flexBasis: 280, minHeight: 168, gap: Space.lg, justifyContent: 'space-between',
@@ -572,8 +574,7 @@ const s = StyleSheet.create({
   },
   bigDark: { backgroundColor: Colors.bgDark, borderColor: Colors.bgDark },
   bigIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
-  bigIconDark: { backgroundColor: 'rgba(250,248,245,0.10)' },
-  bigTitle: { ...Typography.h2, fontSize: 28, lineHeight: 34 },
+  bigIconDark: { backgroundColor: 'rgba(236,228,225,0.10)' },
   bigHint: { ...Typography.bodySmall, color: Colors.textMuted },
 
   section: { gap: Space.base },
@@ -593,7 +594,7 @@ const s = StyleSheet.create({
   chooseText: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary },
   changeBadge: {
     position: 'absolute', right: Space.sm, bottom: Space.sm, flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full, backgroundColor: 'rgba(42,39,37,0.78)',
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full, backgroundColor: 'rgba(40,32,26,0.78)',
   },
   changeText: { ...Typography.caption, ...Weight.semibold, color: Colors.textOnDark },
 
@@ -621,7 +622,7 @@ const s = StyleSheet.create({
   step: { flexBasis: 240, flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   stepNum: {
     width: 30, height: 30, borderRadius: 15, textAlign: 'center', lineHeight: 30, overflow: 'hidden',
-    backgroundColor: Colors.secondary, color: Colors.textOnDark, ...Weight.semibold, fontSize: 13,
+    backgroundColor: Colors.secondary, color: Colors.onSecondary, ...Weight.semibold, fontSize: 13,
   },
   stepTitle: { ...Typography.bodySmall, ...Weight.semibold },
-})
+}))

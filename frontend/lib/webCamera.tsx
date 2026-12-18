@@ -1,7 +1,7 @@
 import { createElement, useEffect, useRef, useState } from 'react'
 import { View, Text, Image, StyleSheet, Platform, useWindowDimensions } from 'react-native'
 import { create } from 'zustand'
-import { Colors, Typography, Space, Radius, Weight } from './theme'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from './theme'
 import { Notice, PillButton, Segmented, Sheet } from './ui'
 
 // The camera for the web app on a laptop or desktop. Phones and tablets open
@@ -36,6 +36,7 @@ export function captureFromWebcam(quality = 0.85): Promise<WebcamResult> {
 }
 
 export function WebCameraHost() {
+  useTheme()
   const req = useCam((s) => s.req)
   if (Platform.OS !== 'web' || !req) return null
   return <CameraSheet req={req} />
@@ -63,6 +64,7 @@ const TIMERS = [
 type TimerValue = (typeof TIMERS)[number]['value']
 
 function CameraSheet({ req }: { req: Request }) {
+  useTheme()
   const video = useRef<HTMLVideoElement | null>(null)
   const stream = useRef<MediaStream | null>(null)
   const [phase, setPhase] = useState<'starting' | 'live' | 'shot' | 'error'>('starting')
@@ -210,7 +212,7 @@ function CameraSheet({ req }: { req: Request }) {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   frame: {
     // Height set from the window (CameraSheet): 16:9 like laptop webcams, or less on short screens.
     width: '100%', backgroundColor: '#1F1D1C', borderRadius: Radius.lg,
@@ -223,4 +225,4 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end' },
   spacer: { flex: 1 },
   timer: { flexShrink: 0, minWidth: 200 },
-})
+}))

@@ -7,17 +7,17 @@ import { supabase } from '../../lib/supabaseClient'
 import { upsertProfile } from '../../lib/supabaseStorage'
 import { imageToDataUri } from '../../lib/dataUri'
 import { isFallback, isRetryable } from '../../lib/aiOutcome'
-import { Colors, Typography, Space, Radius, Weight, FONT_DISPLAY, Shadow } from '../../lib/theme'
-import { EmptyState, Icon, Notice, Page, PillButton, Title, displayProps, useReducedMotion } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, Shadow, themed, useTheme } from '../../lib/theme'
+import { EmptyState, Icon, Notice, Page, PillButton, Title, useReducedMotion } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { swatchHex } from '../../lib/swatch'
 import type { ColorSwatch, StyleReport } from '../../lib/types'
 
-// Style tab (spec §3.4, docs/design/4.svg + 5.svg): one "Reveal My Style"
+// Style tab (spec §3.4, docs/design/4.svg + 5.svg): one "Reveal my style"
 // button on the charcoal stage → a saved report read from the profile photo,
 // in white cards: colours that suit / to avoid (with why), fits and
 // silhouettes to wear / avoid, necklines, lengths and patterns, archetype +
-// 3 outfit ideas. "Refresh My Style" reruns it (e.g. after a new photo).
+// 3 outfit ideas. "Refresh my style" reruns it (e.g. after a new photo).
 
 // The rings behind the button breathe slowly — the one ambient motion in the
 // app, and still for anyone who asked their device for less motion.
@@ -40,6 +40,7 @@ function useBreathingShimmer() {
 
 /** Colour circles with their names underneath (docs/design/5.svg). */
 function SwatchList({ colors, faded }: { colors: ColorSwatch[]; faded?: boolean }) {
+  useTheme()
   return (
     <View style={s.swatchGrid}>
       {(colors ?? []).filter((c) => swatchHex(c?.hex)).map((c) => (
@@ -54,6 +55,7 @@ function SwatchList({ colors, faded }: { colors: ColorSwatch[]; faded?: boolean 
 }
 
 function Bullets({ items }: { items?: string[] }) {
+  useTheme()
   if (!items?.length) return null
   return (
     <View style={s.bulletList}>
@@ -69,11 +71,12 @@ function Bullets({ items }: { items?: string[] }) {
 
 /** One white report card: a small label, then an optional display heading. */
 function ReportCard({ label, heading, children }: { label: string; heading?: string; children: React.ReactNode }) {
+  useTheme()
   return (
     <View style={s.card}>
       <View style={{ gap: Space.xs }}>
         <Text style={s.cardLabel}>{label}</Text>
-        {!!heading && <Text {...displayProps(30)} style={s.heading} accessibilityRole="header">{heading.toUpperCase()}</Text>}
+        {!!heading && <Title size="h2">{heading}</Title>}
       </View>
       {children}
     </View>
@@ -83,6 +86,7 @@ function ReportCard({ label, heading, children }: { label: string; heading?: str
 const LOADING_LINES = ['Reading your colouring…', 'Studying your proportions…', 'Building your palette…', 'Styling three looks…']
 
 export default function StyleScreen() {
+  useTheme()
   const profile = useProfileStore()
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -144,7 +148,7 @@ export default function StyleScreen() {
   return (
     <Page tone="dark" width="reading" gap={Space.lg} footer={<LegalFooter tone="dark" />}>
       <View style={{ gap: Space.md }}>
-        <Title tone="light" size="display">Reveal Your Style</Title>
+        <Title tone="light">Reveal Your Style</Title>
         <Text style={s.pageSub}>Colours, cuts and looks that suit you — read from your photo.</Text>
       </View>
 
@@ -166,14 +170,14 @@ export default function StyleScreen() {
           <View style={s.btnBlock}>
             <Icon name="star" size={24} color={Colors.textOnDark} style={s.sparkTR} />
             <Icon name="star" size={18} color={Colors.textOnDark} style={s.sparkBL} />
-            <PillButton label="Reveal My Style" icon="style" variant="gold" size="lg" loading={loading} onPress={styleMe} style={s.revealBtn} />
+            <PillButton label="Reveal my style" icon="style" variant="gold" size="lg" loading={loading} onPress={styleMe} style={s.revealBtn} />
           </View>
           {loading && <Text style={s.loadingNote} accessibilityLiveRegion="polite">{LOADING_LINES[line]}</Text>}
           {error && <Notice tone="error" text={error} style={s.notice} />}
         </View>
       ) : (
         <View style={s.refreshRow}>
-          <PillButton label="Refresh My Style" icon="style" variant="gold" size="md" loading={loading} onPress={styleMe} />
+          <PillButton label="Refresh my style" icon="style" variant="gold" size="md" loading={loading} onPress={styleMe} />
           <Text style={s.reportDate}>
             From {new Date(report.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
           </Text>
@@ -245,7 +249,7 @@ export default function StyleScreen() {
           <View style={s.outfitGrid}>
             {style.outfits.slice(0, 3).map((o, i) => (
               <View key={i} style={s.outfit}>
-                <Text {...displayProps(20)} style={s.outfitName}>{o.name}</Text>
+                <Title size="h2">{o.name}</Title>
                 <Text style={s.bodySmall}>{o.pieces}</Text>
               </View>
             ))}
@@ -256,8 +260,8 @@ export default function StyleScreen() {
   )
 }
 
-const s = StyleSheet.create({
-  pageSub: { ...Typography.body, fontSize: 16, lineHeight: 25, color: Colors.textOnDarkMuted },
+const s = themed(() => StyleSheet.create({
+  pageSub: { ...Typography.body, color: Colors.textOnDarkMuted },
 
   hero:  { minHeight: 440, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   rings: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
@@ -278,7 +282,6 @@ const s = StyleSheet.create({
 
   card:      { backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg, gap: Space.base },
   cardLabel: { ...Typography.label, color: Colors.text },
-  heading:   { fontFamily: FONT_DISPLAY, fontSize: 34, lineHeight: 40, letterSpacing: 1, color: Colors.text },
   subhead:   { ...Typography.bodySmall, ...Weight.medium, color: Colors.accentInk, textTransform: 'capitalize', marginTop: -Space.sm },
   body:      { ...Typography.body, flex: 1 },
   bodySmall: { ...Typography.bodySmall, color: Colors.textMuted },
@@ -288,10 +291,10 @@ const s = StyleSheet.create({
 
   swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: Space.sm },
   swatchItem: { flexBasis: 76, flexGrow: 1, maxWidth: 140, alignItems: 'center', gap: 6 },
-  swatchDot:  { width: 60, height: 60, borderRadius: 30, borderWidth: 1, borderColor: 'rgba(66,61,58,0.15)' },
+  swatchDot:  { width: 60, height: 60, borderRadius: 30, borderWidth: 1, borderColor: Colors.border },
   swatchDotAvoid: { opacity: 0.85 },
   swatchName: { ...Typography.bodySmall, textAlign: 'center' },
-  swatchWhy:  { ...Typography.caption, fontSize: 11, lineHeight: 15, textAlign: 'center' },
+  swatchWhy:  { ...Typography.caption, textAlign: 'center' },
 
   bulletList: { gap: Space.sm },
   bulletRow:  { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },
@@ -302,5 +305,4 @@ const s = StyleSheet.create({
 
   outfitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },
   outfit:     { flexBasis: 180, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base, gap: Space.xs },
-  outfitName: { fontFamily: FONT_DISPLAY, fontSize: 20, lineHeight: 26, color: Colors.text },
-})
+}))

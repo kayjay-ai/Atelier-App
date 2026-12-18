@@ -6,8 +6,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Link, router } from 'expo-router'
 import Head from 'expo-router/head'
-import { Colors, Typography, Space, Radius, Layout, Weight } from '../lib/theme'
-import { Tag, TextLink, Title, Wordmark, displayProps } from '../lib/ui'
+import { Colors, Typography, Space, Radius, Layout, Weight, themed, useTheme } from '../lib/theme'
+import { Tag, TextLink, Title, Wordmark, hoverProps, HomeLink } from '../lib/ui'
 import { composeEmail } from '../lib/emailChooser'
 import { COMPANY, LEGAL_PATHS, PRIVACY_POLICY, type LegalBlock, type LegalDoc } from '../lib/legal'
 import { LegalFooter } from './LegalFooter'
@@ -34,6 +34,7 @@ const TABLE_MIN = 560
 const TOKEN = /(\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\)|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g
 
 function Rich({ text, style }: { text: string; style?: StyleProp<TextStyle> }) {
+  useTheme()
   const parts = text.split(TOKEN).filter(Boolean)
   return (
     <Text style={style}>
@@ -57,7 +58,9 @@ function Rich({ text, style }: { text: string; style?: StyleProp<TextStyle> }) {
 
 // ─── Blocks ──────────────────────────────────────────────────────────────────
 function Block({ block, grid }: { block: LegalBlock; grid: boolean }) {
+  useTheme()
   if (block.kind === 'p') return <Rich text={block.text} style={r.p} />
+  if (block.kind === 'h') return <Text style={r.h} accessibilityRole="header">{block.text}</Text>
   if (block.kind === 'list') {
     return (
       <View style={r.list}>
@@ -75,6 +78,7 @@ function Block({ block, grid }: { block: LegalBlock; grid: boolean }) {
 
 /** Tablets and computers: a real table. The first column names the row. */
 function GridTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
+  useTheme()
   const flex = columns.length === 2 ? [1, 1.7] : [0.9, 1.2, 1.4]
   return (
     <View style={t.table}>
@@ -94,6 +98,7 @@ function GridTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
 
 /** Phones: one card per row, each value under its column's name. */
 function CardTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
+  useTheme()
   return (
     <View style={{ gap: Space.sm }}>
       {rows.map((row, ri) => (
@@ -113,6 +118,7 @@ function CardTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
 
 // ─── The page ────────────────────────────────────────────────────────────────
 export function LegalDocument({ doc }: { doc: LegalDoc }) {
+  useTheme()
   const { width } = useWindowDimensions()
   const gutter = Layout.gutter(width)
   const twoCol = width >= TWO_COLUMNS
@@ -157,7 +163,7 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
         const on = twoCol && s.id === active
         return (
           <Pressable key={s.id} onPress={() => goTo(s.id)} accessibilityRole="link"
-            style={(st: any) => [n.item, on && n.itemOn, st.hovered && !on && n.itemHover]}>
+            style={(st: any) => [n.item, on && n.itemOn, st.hovered && !on && n.itemHover]} {...hoverProps('own')}>
             <Text style={[n.num, on && { color: Colors.text }]}>{String(i + 1).padStart(2, '0')}</Text>
             <Text style={[n.itemText, on && n.itemTextOn]}>{s.title}</Text>
           </Pressable>
@@ -177,7 +183,7 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
   const hero = (
     <View style={h.wrap}>
       <Text style={h.audience}>{doc.audience.toUpperCase()}</Text>
-      <Title size={width >= 700 ? 'display' : 'h1'}>{doc.title}</Title>
+      <Title>{doc.title}</Title>
       <View style={h.meta}>
         <Tag label={`Effective ${doc.effective}`} />
         {!!doc.version && <Tag label={`Version ${doc.version}`} />}
@@ -192,7 +198,7 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
       {doc.sections.map((sec, i) => (
         <View key={sec.id} nativeID={sec.id} style={[s.section, i > 0 || doc.intro.length > 0 ? s.sectionRule : null]}
           onLayout={(e) => { sectionTop.current[sec.id] = e.nativeEvent.layout.y }}>
-          <Text {...displayProps(26)} style={s.h2} accessibilityRole="header">{sec.title}</Text>
+          <Title size="h2">{sec.title}</Title>
           <View style={s.blocks}>{sec.blocks.map((b, j) => <Block key={j} block={b} grid={grid} />)}</View>
         </View>
       ))}
@@ -207,7 +213,7 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
       </Head>
 
       <View style={[s.bar, { paddingHorizontal: gutter }]}>
-        <Wordmark size="sm" align="left" />
+        <HomeLink home="/auth" label="Open Atelier"><Wordmark size="sm" align="left" /></HomeLink>
         <TextLink
           label={canGoBack ? 'Back' : 'Open Atelier'} icon={canGoBack ? 'back' : undefined}
           onPress={() => (canGoBack ? router.back() : router.replace('/auth'))}
@@ -261,15 +267,16 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
 }
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
-const r = StyleSheet.create({
+const r = themed(() => StyleSheet.create({
   p: { ...Typography.body, lineHeight: 25, color: Colors.text },
+  h: { ...Typography.h3, color: Colors.text, marginTop: Space.sm },
   link: { ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline' },
   list: { gap: Space.sm },
   item: { flexDirection: 'row', gap: Space.md, paddingLeft: Space.xs },
   bullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.primary, marginTop: 10 },
-})
+}))
 
-const t = StyleSheet.create({
+const t = themed(() => StyleSheet.create({
   table: { borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: Colors.bgCard },
   row: { flexDirection: 'row', gap: Space.base, paddingHorizontal: Space.base, paddingVertical: Space.md },
   head: { backgroundColor: Colors.bgSubtle },
@@ -277,19 +284,19 @@ const t = StyleSheet.create({
   headText: { ...Typography.label },
   cell: { ...Typography.bodySmall, lineHeight: 21, color: Colors.text },
   card: { backgroundColor: Colors.bgCard, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.borderSubtle, padding: Space.base, gap: Space.sm },
-  cardTitle: { ...Typography.h3, fontSize: 15, lineHeight: 22 },
+  cardTitle: { ...Typography.h3 },
   cardLabel: { ...Typography.label },
   cardValue: { ...Typography.bodySmall, lineHeight: 21, color: Colors.text },
-})
+}))
 
-const h = StyleSheet.create({
+const h = themed(() => StyleSheet.create({
   wrap: { gap: Space.md },
   audience: { ...Typography.label, color: Colors.accentInk },
   meta: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
   by: { ...Typography.bodySmall, color: Colors.textMuted },
-})
+}))
 
-const n = StyleSheet.create({
+const n = themed(() => StyleSheet.create({
   side: { width: NAV_WIDTH, gap: Space.sm, alignSelf: 'flex-start', paddingTop: Space.xs },
   label: { ...Typography.label, marginBottom: Space.xs },
   item: { flexDirection: 'row', gap: Space.md, paddingVertical: Space.sm, paddingHorizontal: Space.md, borderRadius: Radius.md, alignItems: 'baseline' },
@@ -302,9 +309,9 @@ const n = StyleSheet.create({
   related: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, paddingVertical: Space.xs },
   card: { backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base, gap: Space.xs },
   cardRule: { height: 1, backgroundColor: Colors.border, marginVertical: Space.sm },
-})
+}))
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   bar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md,
@@ -315,7 +322,6 @@ const s = StyleSheet.create({
   columns: { flexDirection: 'row', gap: Space.xxl, alignItems: 'flex-start' },
   section: { gap: Space.base },
   sectionRule: { borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.xl },
-  h2: { ...Typography.h2, fontSize: 26, lineHeight: 32 },
   blocks: { gap: Space.base },
-})
+}))
 

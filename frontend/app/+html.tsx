@@ -5,33 +5,85 @@ import { ScrollViewStyleReset } from 'expo-router/html'
 // browser tab and "Add to Home Screen" (iPad: apple-touch-icon, Android:
 // manifest) show the gold Q on a dark tile, matching the native app icon.
 //
-// It also loads the typefaces (lib/theme.ts): Montserrat 400/500/600 and
-// Italiana, subset to Latin + ₹ in public/fonts (SIL OFL, licences alongside),
-// as one family each so CSS font-weight picks the right file.
+// It also loads the typefaces (lib/theme.ts): Outfit 400/500/600, subset to
+// Latin in public/fonts (SIL OFL, licence alongside), and Alta, as one family
+// each so CSS font-weight picks the right file.
+//
+// Light / dark: the colours below are the page's own (behind the app, the text
+// selection, focus rings, placeholders), per scheme, kept in step with the
+// palettes in lib/theme.ts. SCHEME_SCRIPT runs before the first paint and puts
+// the scheme saved on this device on <html data-theme>, so a dark page never
+// flashes white. The static HTML is drawn light; until the app has switched
+// to dark (data-theme-ready), a dark page shows only its background.
 
 const FACES = [
-  ['Montserrat', 400, 'montserrat-400'],
-  ['Montserrat', 500, 'montserrat-500'],
-  ['Montserrat', 600, 'montserrat-600'],
-  ['Italiana', 400, 'italiana-400'],
+  ['Outfit', 400, 'outfit-400'],
+  ['Outfit', 500, 'outfit-500'],
+  ['Outfit', 600, 'outfit-600'],
+  ['Alta', 400, 'alta-400'],
 ] as const
+
+// The key and values setColorScheme (lib/theme.ts) saves.
+const SCHEME_SCRIPT = `try{var t=localStorage.getItem('atelier.colorScheme');if(t==='dark'||t==='light'){var h=document.documentElement;h.setAttribute('data-theme',t);h.style.colorScheme=t;if(t==='dark'){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content','#171717')}}}catch(e){}`
 
 const css = `
 ${FACES.map(([family, weight, file]) => `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:swap;src:url("/fonts/${file}.woff") format("woff");}`).join('\n')}
-/* Montserrat has no bold; ask for 700 and get the semibold file, not a smeared copy. */
-@font-face{font-family:"Montserrat";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/montserrat-600.woff") format("woff");}
-html,body{background:#FAF8F5;}
+/* Ask for 700 and get the semibold file, not a smeared copy. */
+@font-face{font-family:"Outfit";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/outfit-600.woff") format("woff");}
+:root{--page:#FFFFFF;--ink:#564439;--select:#E9DCCB;--select-ink:#28201A;--faint:#A6978E;
+--tint:#ECE4E1;--tint-strong:#E2D6D0;--fill-hover:#28201A;--sand-hover:#DCC2A5;--danger-hover:#9E3222;--light-hover:#FFFFFF;
+--lift:0px 12px 28px rgba(40,32,26,.14);--lift-sm:0px 4px 12px rgba(40,32,26,.18);--glow-hover:0px 10px 26px rgba(184,148,111,.55);--field:#FFFFFF;--hover-filter:brightness(.96);--drop:0px 8px 14px rgba(40,32,26,.2);}
+html[data-theme="dark"]{--page:#171717;--ink:#CFB091;--select:#4A3F35;--select-ink:#ECE4E1;--faint:#86735F;
+--tint:#292624;--tint-strong:#36322E;--fill-hover:#E8D5BF;--sand-hover:#E3CCB3;--danger-hover:#F29A88;--light-hover:#FFFFFF;
+--lift:0px 14px 32px rgba(0,0,0,.55);--lift-sm:0px 4px 14px rgba(0,0,0,.5);--glow-hover:0px 10px 28px rgba(207,176,145,.35);--field:#171717;--hover-filter:brightness(1.15);--drop:0px 8px 16px rgba(0,0,0,.6);}
+html,body{background:var(--page);}
+html[data-theme="dark"]:not([data-theme-ready]) body{visibility:hidden;animation:atelier-show 0s 2.5s forwards;}
+@keyframes atelier-show{to{visibility:visible;}}
 body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-feature-settings:"lnum" 1;}
-::selection{background:#E9E0CF;color:#2A2725;}
-/* Italiana's hairlines thin out at small sizes; firm them up (lib/ui displayProps). */
+::selection{background:var(--select);color:var(--select-ink);}
+/* Alta's hairlines thin out at small sizes; firm them up (lib/ui displayProps). */
 [data-display]{-webkit-text-stroke:0.25px currentColor;}
 [data-display="md"]{-webkit-text-stroke:0.4px currentColor;}
 [data-display="sm"]{-webkit-text-stroke:0.6px currentColor;}
-/* Keyboard focus: a charcoal ring on anything you can tab to. Fields draw their own. */
+/* Keyboard focus: an ink ring on anything you can tab to. Fields draw their own. */
 [tabindex]:focus{outline:none;}
-[tabindex]:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #423D3A;outline-offset:2px;}
+[tabindex]:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 input:focus-visible,textarea:focus-visible{outline:none;}
-input::placeholder,textarea::placeholder{color:#9C958F;opacity:1;}
+input::placeholder,textarea::placeholder{color:var(--faint);opacity:1;}
+/* The browser's saved-password fill keeps the field's own colours, not its blue. */
+input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus{-webkit-text-fill-color:var(--ink);-webkit-box-shadow:0 0 0 1000px var(--field) inset;box-shadow:0 0 0 1000px var(--field) inset;caret-color:var(--ink);transition:background-color 99999s ease-out 0s;}
+/* Hover (mouse and trackpad only). Components name their kind with
+   hoverProps() in lib/ui.tsx; anything clickable without one gets a gentle
+   brighten (dark) or darken (light). Colours are the palette's (kept in step
+   with lib/theme.ts). */
+[data-hover]{transition:background-color .16s ease,border-color .16s ease,box-shadow .2s ease,translate .2s ease,scale .16s ease,filter .16s ease;}
+[data-hover="logo"]{transition:opacity .16s ease;}
+@media (hover:hover) and (pointer:fine){
+[data-hover="fill"]:not([aria-disabled="true"]):hover{background-color:var(--fill-hover)!important;box-shadow:var(--lift-sm);}
+[data-hover="qglow"]:not([aria-disabled="true"]):hover{box-shadow:0px 10px 28px rgba(110,50,210,.45)!important;translate:0 -1px;filter:brightness(1.06);}
+[data-hover="glow"]:not([aria-disabled="true"]):hover{box-shadow:var(--glow-hover)!important;translate:0 -1px;filter:brightness(1.04);}
+[data-hover="sand"]:not([aria-disabled="true"]):hover{background-color:var(--sand-hover)!important;box-shadow:var(--lift-sm);}
+[data-hover="danger"]:not([aria-disabled="true"]):hover{background-color:var(--danger-hover)!important;box-shadow:var(--lift-sm);}
+[data-hover="light"]:not([aria-disabled="true"]):hover{background-color:var(--light-hover)!important;box-shadow:var(--lift-sm);}
+[data-hover="line"]:not([aria-disabled="true"]):hover,[data-hover="ghost"]:not([aria-disabled="true"]):hover,[data-hover="row"]:not([aria-disabled="true"]):hover{background-color:var(--tint)!important;}
+[data-hover="chip"]:not([aria-selected="true"]):not([aria-disabled="true"]):hover{background-color:var(--tint)!important;border-color:var(--ink)!important;}
+[data-hover="tab"]:not([aria-selected="true"]):not([aria-disabled="true"]):hover{background-color:var(--tint-strong)!important;}
+[data-hover="underline"]:not([aria-selected="true"]):not([aria-disabled="true"]):hover{box-shadow:inset 0 -2px 0 var(--tint-strong);}
+[data-hover="underline"]:not([aria-selected="true"]):not([aria-disabled="true"]):hover [dir]:first-child{color:var(--ink)!important;}
+[data-underline]{transition:opacity .16s ease;}
+[data-hover="linkline"]:not([aria-disabled="true"]):hover [data-underline]{opacity:1!important;}
+[data-hover="field"]:not([aria-disabled="true"]):hover{border-color:var(--ink)!important;}
+[data-hover="logo"]:hover{opacity:.72;}
+[data-hover="check"]:not([aria-disabled="true"]):hover>div:first-child{border-color:var(--ink)!important;}
+[data-hover="card"]:not([aria-disabled="true"]):hover{translate:0 -2px;box-shadow:var(--lift)!important;border-color:#CFB091!important;}
+[data-hover="raise"]:not([aria-disabled="true"]):hover{translate:0 -2px;filter:drop-shadow(var(--drop));}
+[data-hover="icon"]:not([aria-disabled="true"]):hover{scale:1.08;filter:var(--hover-filter);}
+[data-hover="link"]:not([aria-disabled="true"]):hover [dir],[data-hover="link"][dir]:not([aria-disabled="true"]):hover{text-decoration-line:underline;text-underline-offset:3px;}
+:is([role="button"],[role="tab"],[role="checkbox"],[role="switch"],[role="menuitem"],div[tabindex="0"]):not([data-hover]):not([aria-disabled="true"]):hover{filter:var(--hover-filter);transition:filter .16s ease;}
+[role="link"]:not([data-hover]):not([aria-disabled="true"]):hover{text-decoration-line:underline;text-underline-offset:3px;}
+}
+/* Light <-> dark: the old page dissolves into the new (lib/themeTransition). */
+::view-transition-old(root),::view-transition-new(root){animation-duration:360ms;animation-timing-function:cubic-bezier(.4,0,.2,1);}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important;}
 }
@@ -39,23 +91,24 @@ input::placeholder,textarea::placeholder{color:#9C958F;opacity:1;}
 
 export default function Root({ children }: PropsWithChildren) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
         <title>Quasar's Atelier</title>
         <meta name="description" content="See any piece on you before you buy it: virtual try-on, your size and an honest verdict." />
-        <meta name="theme-color" content="#FAF8F5" />
+        <meta name="theme-color" content="#FFFFFF" />
         {/* ?v= busts Safari's icon cache when the artwork changes */}
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
         <link rel="manifest" href="/manifest.json" />
         <meta name="apple-mobile-web-app-title" content="Atelier" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <link rel="preload" href="/fonts/montserrat-400.woff" as="font" type="font/woff" crossOrigin="" />
-        <link rel="preload" href="/fonts/montserrat-600.woff" as="font" type="font/woff" crossOrigin="" />
-        <link rel="preload" href="/fonts/italiana-400.woff" as="font" type="font/woff" crossOrigin="" />
+        <script dangerouslySetInnerHTML={{ __html: SCHEME_SCRIPT }} />
+        <link rel="preload" href="/fonts/outfit-400.woff" as="font" type="font/woff" crossOrigin="" />
+        <link rel="preload" href="/fonts/outfit-600.woff" as="font" type="font/woff" crossOrigin="" />
+        <link rel="preload" href="/fonts/alta-400.woff" as="font" type="font/woff" crossOrigin="" />
         <ScrollViewStyleReset />
         <style id="atelier-base" dangerouslySetInnerHTML={{ __html: css }} />
       </head>

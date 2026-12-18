@@ -71,6 +71,10 @@ export interface CloudProfile {
   notifyPush?: boolean
   /** False when the b2c-app.sql columns don't exist yet (skip onboarding checks). */
   hasAccountColumns: boolean
+  /** When the shopper confirmed 18+ and agreed to photo and measurement processing (shopper-consent.sql). */
+  consentAt?: string
+  /** False until shopper-consent.sql runs (skip the consent step). */
+  hasConsentColumns: boolean
 }
 
 export async function fetchProfile(userId: string): Promise<CloudProfile | null> {
@@ -91,6 +95,8 @@ export async function fetchProfile(userId: string): Promise<CloudProfile | null>
       notifyEmail: row.notify_email ?? true,
       notifyPush: row.notify_push ?? true,
       hasAccountColumns: 'date_of_birth' in row,
+      consentAt: row.consent_at ?? undefined,
+      hasConsentColumns: 'consent_at' in row,
     }
   } catch {
     return null

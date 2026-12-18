@@ -8,7 +8,7 @@ import { showAlert } from '../../lib/notify'
 import { setMembershipControl } from '../../lib/api'
 import type { MembershipAction } from '../../lib/types'
 import { FREE_CREDITS, inr } from '../../lib/pricing'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import { Card, EmptyState, Notice, Page, PageHeader, PillButton, SectionHeader, confirmDialog } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 
@@ -17,6 +17,8 @@ import { LegalFooter } from '../../components/LegalFooter'
 // one-time credit packs — nothing renews. "Cancel" turns buying off (credits
 // already bought stay); "Pause" turns AI features off, and credits left expire
 // if the account is still paused when the month ends (member-plan-controls.sql).
+// Bought credits expire 90 days after purchase (member-credit-expiry.sql); the
+// server says which expire next (membership.expiring).
 
 /** 1 Jan 2027 style, for the month-end expiry. */
 const fmtDay = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : 'the end of the month'
@@ -26,6 +28,7 @@ interface Purchase { id: string; type: string; amount_inr: number; credits_grant
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export default function PremiumScreen() {
+  useTheme()
   const router = useRouter()
   const { membership, refresh, setMembership } = useMembershipStore()
   const balance = creditsLeft(membership) ?? '—' // '—' until loaded
@@ -127,8 +130,13 @@ export default function PremiumScreen() {
                 ? `Free starter credits — ${balance} of ${FREE_CREDITS} left.`
                 : paused
                   ? `Paused: these credits expire on ${fmtDay(membership?.creditsExpireAt)} unless you resume.`
-                  : 'Each try-on uses one credit. Credits don’t expire while your account is active.'}
+                  : 'Each try-on uses one credit. Credits you buy expire 90 days after you buy them.'}
           </Text>
+          {!premium && !onFreeCredits && !!membership?.expiring && (
+            <Text style={s.balanceHint}>
+              {membership.expiring.credits} credit{membership.expiring.credits === 1 ? '' : 's'} expire{membership.expiring.credits === 1 ? 's' : ''} on {fmtDay(membership.expiring.at)}.
+            </Text>
+          )}
           {onFreeCredits && <Text style={s.balanceHint}>Every new account starts with {FREE_CREDITS} free try-ons. Size advice and style tips are always free.</Text>}
         </View>
       </View>
@@ -192,6 +200,7 @@ export default function PremiumScreen() {
 // applies to one-time packs: nothing is billed again, so cancelling stops buying.
 
 function ControlRow({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  useTheme()
   return (
     <View style={s.controlRow}>
       <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
@@ -207,6 +216,7 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
   paused: boolean; cancelled: boolean; premium: boolean; busy: boolean; expiresOn: string
   onAction: (action: MembershipAction, done: string) => void
 }) {
+  useTheme()
   async function cancel() {
     const ok = await confirmDialog({
       title: 'Stop buying credits?',
@@ -254,14 +264,14 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   balance: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: Space.lg,
     backgroundColor: Colors.bgDark, borderRadius: Radius.xl, padding: Space.xl,
   },
   balanceLabel: { ...Typography.label, color: Colors.primaryLight },
-  balanceBig:   { ...Typography.numeral, fontSize: 72, lineHeight: 76, color: Colors.textOnDark },
-  balanceLine:  { ...Typography.body, fontSize: 16, color: Colors.textOnDark },
+  balanceBig:   { ...Typography.numeral, fontSize: 64, lineHeight: 70, color: Colors.textOnDark },
+  balanceLine:  { ...Typography.body, color: Colors.textOnDark },
   balanceHint:  { ...Typography.bodySmall, color: Colors.textOnDarkMuted },
 
   subtle:     { ...Typography.bodySmall, color: Colors.textMuted },
@@ -272,4 +282,4 @@ const s = StyleSheet.create({
   historyBorder: { borderTopWidth: 1, borderTopColor: Colors.borderSubtle },
   controlRow:     { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.md, paddingVertical: Space.base, paddingHorizontal: Space.lg },
   controlButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
-})
+}))

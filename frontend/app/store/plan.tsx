@@ -6,27 +6,35 @@ import { useAccountStore, usableCredits } from '../../lib/account'
 import { SUPPORT_EMAIL } from '../../lib/b2b'
 import { inr } from '../../lib/pricing'
 import {
-  fetchB2BBilling, createB2BOrder, setB2BPlanControl,
-  type B2BBilling, type B2BPlanAction, type B2BPlanControls, type B2BPlanOption, type B2BTopupPack, type B2BPaymentStatus,
+  fetchB2BBilling, createB2BOrder, setB2BPlanControl, startB2BAutopay,
+  type B2BAutopay, type B2BBilling, type B2BPlanAction, type B2BPlanControls, type B2BPlanOption, type B2BTopupPack, type B2BPaymentStatus,
 } from '../../lib/api'
-import { openB2BCheckout, confirmB2BPayment } from '../../lib/b2bCheckout'
+import { openB2BCheckout, openB2BAutopay, confirmB2BPayment } from '../../lib/b2bCheckout'
 import { composeEmail } from '../../lib/emailChooser'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Checkbox, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Sheet, Tag, TextLink, confirmDialog, promptDialog,
+  Card, Checkbox, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Sheet, Tag, TextLink, Title, confirmDialog, promptDialog,
 } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 
 // Spec §2.9 — the store pays for its plan and credit top-ups here (Cashfree).
 // Prices, credits and what may be bought come from the server (GET
 // /api/b2b/billing); the app never decides an amount. Billing rules:
-//   • plan credits expire at the end of each cycle;
+//   • plans renew automatically: buying one is two steps, authorise the
+//     Cashfree mandate, then pay the first month (ConfirmPurchase; the server
+//     refuses a plan order without a mandate, lib/autopay.mjs). AutoRenew below
+//     turns it on again for a plan that has none. No grace period: plan
+//     credits expire at the end of each cycle;
 //   • any plan payment (incl. upgrades, full price) starts a new cycle today;
 //   • top-up credits never expire and are spent after plan credits;
+//   • top-ups: only packs the plan offers, on a running plan that isn't
+//     cancelled, once plan credits are at 20% or less and the last top-up is
+//     used up, at most 2 a cycle (b2b-topup-rules.sql; the server decides);
 //   • every payment needs the Terms ticked;
 //   • prices are shown excl. GST; the store is charged price + 18% GST.
-// The store can also cancel its plan, pause the store and reserve credits for
-// the end of the cycle (ManagePlan below; rules in store-plan-controls.sql).
+// The store can also cancel its plan, pause its plan credits (top-ups stay
+// usable) and reserve plan credits for the end of the cycle (ManagePlan below;
+// rules in store-plan-controls.sql and store-pause-plan-credits.sql).
 
 const fmtDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
@@ -62,7 +70,7 @@ const STATUS_LABEL: Record<Invoice['payment_status'], string> = { paid: 'Paid', 
 
 // Bigger than the current plan → "Upgrade"; smaller (or no current plan) →
 // "Choose". The current plan has no button while it's live; once it has lapsed
-// it shows "Renew", since a store pays for each cycle (nothing auto-renews yet).
+// it shows "Renew" (automatic renewal, when on, renews it before that).
 // What each button may do still comes from the server (action / allowed).
 function planButtonLabel(p: { priceInr: number; current: boolean }, currentPrice: number | null): string {
   if (p.current) return 'Renew'
@@ -80,18 +88,30 @@ function noticeFor(st: B2BPaymentStatus): Notice {
       : { tone: 'ok', text: `Payment received — your plan is active until ${fmtDate((r.renewal_at as string) ?? null)}.` }
   }
   if (st.status === 'failed') return { tone: 'error', text: 'The payment was not completed. No money was taken for this order.' }
-  if (st.status === 'review') return { tone: 'error', text: 'We received a payment we need to verify — Atelier support will contact you. Your credits will be added after the check.' }
+  if (st.status === 'review') return { tone: 'error', text: 'We received your payment but need to check it before applying it. Atelier support will contact you, and will either add your credits or refund the payment.' }
   return { tone: 'info', text: 'We’re still confirming your payment with the bank. This can take a minute — refresh this page shortly.' }
 }
+
+function autopayNotice(a: B2BAutopay | null): Notice {
+  if (a?.state === 'on') return { tone: 'ok', text: 'Automatic renewal is on. Your plan now renews by itself at the end of each billing month.' }
+  if (a?.state === 'pending') {
+    return { tone: 'info', text: 'Your bank is still approving the mandate. This takes a few minutes, or a few days for a bank mandate (eNACH). It shows here once it’s on.' }
+  }
+  return { tone: 'error', text: 'Automatic renewal wasn’t set up. You can try again, or renew by hand before your plan ends.' }
+}
+
+const METHOD_LABEL: Record<string, string> = { upi: 'UPI AutoPay', card: 'your card', enach: 'a bank mandate (eNACH)', pnach: 'a bank mandate' }
+const methodLabel = (m: string | null) => (m ? METHOD_LABEL[m.toLowerCase()] ?? null : null)
 
 // The three/four plans sit in one row on tablets / desktop; only narrow phones stack them.
 const STACK_BELOW = 560
 
 export default function PlanScreen() {
+  useTheme()
   const { width } = useWindowDimensions()
   const router = useRouter()
   // Global: this screen is also shown by the store layout while it is paused.
-  const params = useGlobalSearchParams<{ order_id?: string }>()
+  const params = useGlobalSearchParams<{ order_id?: string; autopay?: string; buy?: string }>()
   const [plansWidth, setPlansWidth] = useState(0)
   const stackPlans = (plansWidth || width) < STACK_BELOW
   const account = useAccountStore((st) => st.account)
@@ -101,6 +121,8 @@ export default function PlanScreen() {
   const [billing, setBilling] = useState<B2BBilling | null>(null)
   const [billingError, setBillingError] = useState<string | null>(null)
   const [purchase, setPurchase] = useState<Purchase | null>(null)
+  // Back from authorising the mandate for a plan: its payment step, Terms already accepted.
+  const [resumed, setResumed] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [controlBusy, setControlBusy] = useState(false)
   const clientId = account?.type === 'b2b_company' ? account.client.id : null
@@ -149,6 +171,35 @@ export default function PlanScreen() {
       .finally(() => { reloadAll(); router.setParams({ order_id: undefined }) })
   }, [params.order_id, clientId, reloadAll, router])
 
+  // Back from authorising automatic renewal: the server asks Cashfree for the
+  // mandate when billing loads.
+  const afterAutopay = useCallback(async (buyPlanId?: string | null) => {
+    try {
+      const b = await fetchB2BBilling()
+      setBilling(b)
+      const plan = buyPlanId ? b.plans.find((p) => p.id === buyPlanId && p.allowed) : null
+      if (plan && b.autopay?.authorised && (b.autopay.maxAmountInr ?? 0) >= plan.totalInr) {
+        // Step 2 of buying the plan: pay for the first month.
+        setNotice({ tone: 'ok', text: 'Automatic renewal is set up. Now pay for your first month.' })
+        setResumed(true)
+        setPurchase({ kind: 'plan', plan })
+      } else {
+        setNotice(autopayNotice(b.autopay ?? null))
+      }
+    } catch { /* reloadAll shows the error */ }
+    reloadAll()
+  }, [reloadAll])
+
+  // Web: Cashfree returns here with ?autopay= (and ?buy= when it was step 1 of buying a plan).
+  const autopayReturn = useRef<string | null>(null)
+  useEffect(() => {
+    const id = typeof params.autopay === 'string' ? params.autopay : null
+    if (!id || autopayReturn.current === id || !clientId) return
+    autopayReturn.current = id
+    const buy = typeof params.buy === 'string' ? params.buy : null
+    afterAutopay(buy).finally(() => router.setParams({ autopay: undefined, buy: undefined }))
+  }, [params.autopay, params.buy, clientId, afterAutopay, router])
+
   if (account?.type !== 'b2b_company') return null
   const { client, plan } = account
   const payEnabled = !!billing?.enabled
@@ -188,6 +239,9 @@ export default function PlanScreen() {
       current: p.id === plan?.id, action: null, allowed: false, reason: null,
     }))
   const packs = billing?.packs ?? []
+  const topups = billing?.topups ?? null
+  // Why the store can't buy top-ups now (the same for every pack its plan offers).
+  const topupReason = topups ? topups.reason : (packs.find((k) => k.onPlan !== false && !k.allowed)?.reason ?? null)
   const currentPrice = plans.find((p) => p.current)?.priceInr ?? null
   const nowMs = Date.now()
   const trialEnded = !!client.trialEndsAt && !renewalAt && Date.parse(client.trialEndsAt) < nowMs
@@ -220,7 +274,7 @@ export default function PlanScreen() {
           <View style={{ gap: Space.xs, flexShrink: 1 }}>
             <Text style={s.heroLabel}>YOUR PLAN</Text>
             <View style={s.planRow}>
-              <Text style={s.heroPlan}>{planName ?? 'No plan yet'}</Text>
+              <Title size="h2" tone="light">{planName ?? 'No plan yet'}</Title>
               {onTrial && <Tag label="Free trial" tone="warning" />}
               {cancelled && !endPassed && <Tag label="Cancelled" tone="warning" />}
               {paused && <Tag label="Paused" tone="warning" />}
@@ -239,10 +293,10 @@ export default function PlanScreen() {
             <Text style={s.big}>{total.toLocaleString('en-IN')}</Text>
             <Text style={s.heroLine}>credits available to use</Text>
             {paused
-              ? <Text style={s.heroMuted}>On hold while the store is paused</Text>
+              ? <Text style={s.heroMuted}>Plan credits paused · top-up credits can still be used</Text>
               : reserved > 0 && (
                 <Text style={s.heroMuted}>
-                  {reserved.toLocaleString('en-IN')} reserved until {fmtDate(controls?.reserveReleasesAt ?? null)}
+                  {reserved.toLocaleString('en-IN')} plan credits reserved until {fmtDate(controls?.reserveReleasesAt ?? null)}
                 </Text>
               )}
           </View>
@@ -277,7 +331,7 @@ export default function PlanScreen() {
       {total <= 0 && !renewalAt && !trialEndsAt
         ? <Notice tone="info" title="Choose a plan to start" text="Pick a plan below. Its credits are added as soon as the payment goes through." />
         : total <= 0
-        ? <Notice tone="error" title="Credits used up" text="New try-ons are paused until you renew, upgrade or add top-up credits." />
+        ? <Notice tone="error" title="Credits used up" text="New try-ons are stopped until you renew, upgrade or add top-up credits." />
         : low && <Notice tone="warning" text={`Running low — ${lowPct}% or less of your plan credits are left.`} />}
       {!!billingError && <Notice tone="error" text={billingError} actionLabel="Try again" onAction={reloadAll} />}
 
@@ -314,21 +368,28 @@ export default function PlanScreen() {
       </View>
 
       <View style={s.block}>
-        <SectionHeader title="Top-up credits" detail="Added on top of your plan. They never expire." />
+        <SectionHeader title="Top-up credits" detail="Used after your plan credits. Unused top-up credits carry over and never expire." />
+        {!!topups && (
+          <Text style={s.muted}>
+            {`Available while your monthly plan is active, once your plan credits are at ${topups.thresholdPct}% or less (${topups.thresholdCredits.toLocaleString('en-IN')} credits) and your last top-up is used up. Up to ${topups.maxPerCycle} a billing month: you’ve bought ${topups.boughtThisCycle}.`}
+          </Text>
+        )}
         {packs.length > 0 ? (
           <>
             <View style={[s.plans, stackPlans && s.plansStacked]}>
               {packs.map((k) => (
-                <View key={k.id} style={[s.planCard, s.packCard, stackPlans ? s.planCardStack : s.planCardRow]}>
+                <View key={k.id} style={[s.planCard, s.packCard, stackPlans ? s.planCardStack : s.planCardRow, k.onPlan === false && s.packOff]}>
                   <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
                     <Text style={s.planName}>{k.credits.toLocaleString('en-IN')} credits</Text>
                     <Text style={s.muted}>{inr(k.priceInr)} + 18% GST</Text>
+                    {/* A pack the plan doesn't offer says which plans do. */}
+                    {k.onPlan === false && !!k.reason && <Text style={s.reason}>{k.reason}</Text>}
                   </View>
                   <PillButton label="Buy" size="sm" variant="outline" disabled={!k.allowed} onPress={() => setPurchase({ kind: 'topup', pack: k })} style={{ minWidth: 96 }} />
                 </View>
               ))}
             </View>
-            {!packs[0].allowed && !!packs[0].reason && <Text style={s.reason}>{packs[0].reason}</Text>}
+            {!!topupReason && <Text style={s.reason}>{topupReason}</Text>}
           </>
         ) : (
           <Card variant="sunken">
@@ -339,6 +400,10 @@ export default function PlanScreen() {
           </Card>
         )}
       </View>
+
+      {!!billing?.autopay && (
+        <AutoRenew autopay={billing.autopay} terms={billing.terms} planName={planName} onReturned={() => afterAutopay()} />
+      )}
 
       {!!controls && (
         <ManagePlan controls={controls} renewalAt={renewalAt} busy={controlBusy} onAction={control} />
@@ -397,11 +462,131 @@ export default function PlanScreen() {
           billing={billing}
           setupProblem={setupProblem}
           credits={{ planCredits, topupCredits }}
-          onClose={() => setPurchase(null)}
-          onDone={(n) => { setPurchase(null); setNotice(n); reloadAll() }}
+          resumed={resumed}
+          onBilling={setBilling}
+          onClose={() => { setPurchase(null); setResumed(false) }}
+          onDone={(n) => { setPurchase(null); setResumed(false); setNotice(n); reloadAll() }}
         />
       )}
     </Page>
+  )
+}
+
+// ─── Automatic renewal ───────────────────────────────────────────────────────
+// The policy: plans renew automatically each month until cancelled. The store
+// authorises a Cashfree mandate once (capped at the plan's price + GST); the
+// daily job charges it on the day each cycle ends (backend/lib/autopay.mjs).
+// What may be done comes from the server (canTurnOn / reason).
+
+function AutoRenew({ autopay: a, terms, planName, onReturned }: {
+  autopay: B2BAutopay
+  terms: B2BBilling['terms']
+  planName: string | null
+  onReturned: () => void
+}) {
+  useTheme()
+  const [open, setOpen] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const amount = a.nextAmountInr ?? a.maxAmountInr ?? 0
+  const via = methodLabel(a.method)
+  const bankOnly = amount > 15_000
+
+  const title = a.state === 'on' ? 'Automatic renewal is on'
+    : a.state === 'pending' ? 'Waiting for your bank'
+    : a.state === 'on_hold' ? 'Automatic renewal is on hold'
+    : 'Automatic renewal is off'
+  const text = a.state === 'on'
+    ? (a.nextRenewalAt
+        ? `Your ${planName ?? ''} plan renews by itself on ${fmtDate(a.nextRenewalAt)}: ${inr(amount)} incl. GST${via ? `, through ${via}` : ''}. To stop it, cancel your plan below.`
+        : `Your plan renews by itself at the end of each billing month${via ? `, through ${via}` : ''}. To stop it, cancel your plan below.`)
+    : a.state === 'pending'
+      ? 'You’ve authorised automatic renewal; your bank is approving the mandate. This takes a few minutes, or a few days for a bank mandate (eNACH).'
+      : a.state === 'on_hold'
+        ? 'Your bank or payment app has paused the mandate, so your plan won’t renew by itself. Turn it on again, or renew by hand before your plan ends.'
+        : `Plans renew automatically each month. Turn it on to authorise a mandate${amount > 0 ? ` of up to ${inr(amount)} (incl. GST)` : ''} once; you’re charged on the day each billing month ends, and never more than your plan costs. Until then, renew by hand before your plan ends — there is no grace period.`
+
+  async function turnOn() {
+    if (!terms) return
+    setError(null)
+    setBusy(true)
+    try {
+      const start = await startB2BAutopay({ acceptTerms: agreed, termsVersion: terms.version, platform: Platform.OS === 'web' ? 'web' : 'native' })
+      try {
+        await openB2BAutopay(start) // web: the page leaves for Cashfree and comes back with ?autopay=
+      } catch (e: any) {
+        if (Platform.OS === 'web') throw e
+      }
+      if (Platform.OS !== 'web') { setOpen(false); setBusy(false); onReturned() }
+    } catch (e: any) {
+      setError(e?.message ?? 'Automatic renewal could not start. Please try again.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <View style={s.block}>
+      <SectionHeader title="Automatic renewal" detail="Charged on the day each billing month ends." />
+      <Card padded={false}>
+        <ControlRow title={title} text={text}>
+          {a.canTurnOn && (
+            <PillButton
+              label={a.state === 'off' ? 'Turn on' : 'Turn on again'} size="sm"
+              variant={a.state === 'off' ? 'secondary' : 'outline'}
+              onPress={() => { setAgreed(false); setError(null); setOpen(true) }}
+            />
+          )}
+        </ControlRow>
+        {(!!a.lastError || (!a.canTurnOn && !!a.reason && a.state !== 'on')) && (
+          <View style={[s.listBorder, { paddingHorizontal: Space.lg, paddingVertical: Space.base }]}>
+            <Text style={a.lastError ? s.reasonStrong : s.muted}>{a.lastError ?? a.reason}</Text>
+          </View>
+        )}
+      </Card>
+
+      {open && (
+        <Sheet visible title="Turn on automatic renewal" onClose={() => setOpen(false)} closeDisabled={busy}>
+          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: Space.base }}>
+            <View style={s.effects}>
+              {[
+                `Your ${planName ?? ''} plan renews by itself at the end of each billing month until you cancel it.`,
+                `You authorise a mandate of up to ${inr(amount)} a month (your plan’s price incl. GST). Nothing is charged now except a refundable ₹1 check some banks make.`,
+                bankOnly
+                  ? 'Plans above ₹15,000 renew through a bank mandate (eNACH): you approve it once with your net banking or debit card.'
+                  : 'Pay with UPI AutoPay, a card or a bank mandate (eNACH).',
+                'We tell you a few days before each charge. Cancelling your plan turns automatic renewal off.',
+                'If you upgrade later, turn it on again for the new amount.',
+              ].map((e) => (
+                <View key={e} style={s.effectRow}>
+                  <View style={s.effectDot} />
+                  <Text style={[s.bodySmall, { flex: 1 }]}>{e}</Text>
+                </View>
+              ))}
+            </View>
+            <Checkbox checked={agreed} onChange={setAgreed} disabled={busy}>
+              <Text style={s.bodySmall}>
+                I have read and agree to the{' '}
+                {terms
+                  ? <Text style={s.link} onPress={() => Linking.openURL(terms.url)}>Terms & Conditions</Text>
+                  : 'Terms & Conditions'}
+                {' '}on behalf of my company, including automatic renewal.
+              </Text>
+            </Checkbox>
+            {!terms && <Notice tone="error" text="The Terms & Conditions aren’t published yet. Contact Atelier support." />}
+            {!!error && <Notice tone="error" text={error} />}
+            <PillButton
+              icon={busy ? undefined : 'lock'}
+              label={busy ? 'Opening Cashfree…' : 'Set up automatic renewal'}
+              loading={busy}
+              disabled={!agreed || !terms || busy}
+              onPress={turnOn}
+            />
+            <Text style={s.secure}>Authorised securely through Cashfree.</Text>
+          </ScrollView>
+        </Sheet>
+      )}
+    </View>
   )
 }
 
@@ -410,6 +595,7 @@ export default function PlanScreen() {
 // protection terms). Which buttons show comes from the server (can* flags).
 
 function ControlRow({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  useTheme()
   return (
     <View style={s.controlRow}>
       <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
@@ -427,13 +613,14 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
   busy: boolean
   onAction: (action: B2BPlanAction, done: string, credits?: number) => void
 }) {
+  useTheme()
   const cycleEnd = fmtDate(c.endsAt ?? renewalAt)
   const releaseOn = renewalAt ? fmtDate(new Date(Date.parse(renewalAt) - c.releaseDays * 86_400_000).toISOString()) : '—'
 
   async function cancel() {
     const ok = await confirmDialog({
       title: 'Cancel your plan?',
-      body: `Your plan won’t renew and you won’t be charged for the next billing period. You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again. Top-up credits stay on the account. You can undo this until ${cycleEnd}.`,
+      body: `Your plan won’t renew and you won’t be charged for the next billing period (automatic renewal is turned off). You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again. Top-up credits stay on the account. You can undo this until ${cycleEnd}.`,
       confirmLabel: 'Cancel plan', cancelLabel: 'Keep plan', danger: true,
     })
     if (ok) onAction('cancel', `Your plan is cancelled. It ends on ${cycleEnd}.`)
@@ -441,31 +628,31 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
 
   async function pause() {
     const ok = await confirmDialog({
-      title: 'Pause this store?',
-      body: `No one at the store can use Atelier’s features until you resume, and your credits are put on hold. Pausing doesn’t stop your billing cycle: plan credits still expire on ${cycleEnd}. Top-up credits are kept.`,
-      confirmLabel: 'Pause store',
+      title: 'Pause plan credits?',
+      body: `Try-ons can’t use your plan credits until you resume. Top-up credits can still be used. Pausing doesn’t stop your billing cycle: plan credits still expire on ${cycleEnd}.`,
+      confirmLabel: 'Pause plan credits',
     })
-    if (ok) onAction('pause', 'The store is paused. Resume it here whenever you’re ready.')
+    if (ok) onAction('pause', 'Your plan credits are paused. Resume them here whenever you’re ready.')
   }
 
   async function reserve() {
     const value = await promptDialog({
-      title: 'Reserve credits',
-      body: `Set credits aside for the end of your cycle. Try-ons can’t use them until ${releaseOn} (${c.releaseDays} days before the cycle ends), when they unlock by themselves. You can release them sooner.`,
+      title: 'Reserve plan credits',
+      body: `Set plan credits aside for the end of your cycle. Try-ons can’t use them until ${releaseOn} (${c.releaseDays} days before the cycle ends), when they unlock by themselves. You can release them sooner.`,
       confirmLabel: 'Reserve',
       input: {
-        label: `Credits to reserve (up to ${c.reserveMax.toLocaleString('en-IN')})`,
+        label: `Plan credits to reserve (up to ${c.reserveMax.toLocaleString('en-IN')})`,
         initial: c.reservedCredits > 0 ? String(c.reservedCredits) : '',
         keyboardType: 'number-pad',
         validate: (v) => {
           const n = Number(v)
           if (!/^\d+$/.test(v) || n < 1) return 'Enter a whole number of credits.'
-          if (n > c.reserveMax) return `You have ${c.reserveMax.toLocaleString('en-IN')} credits to reserve from.`
+          if (n > c.reserveMax) return `You have ${c.reserveMax.toLocaleString('en-IN')} plan credits to reserve from.`
           return null
         },
       },
     })
-    if (value) onAction('reserve', `${Number(value).toLocaleString('en-IN')} credits reserved until ${releaseOn}.`, Number(value))
+    if (value) onAction('reserve', `${Number(value).toLocaleString('en-IN')} plan credits reserved until ${releaseOn}.`, Number(value))
   }
 
   return (
@@ -475,7 +662,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
         {c.cancelledAt ? (
           <ControlRow title="Plan cancelled"
             text={`Your plan won’t renew. You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again.`}>
-            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', 'Your plan is no longer cancelled.')} />}
+            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', 'Your plan is no longer cancelled. Turn automatic renewal on again below so it renews.')} />}
           </ControlRow>
         ) : (
           <ControlRow title="Cancel plan"
@@ -488,30 +675,30 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
 
         <View style={s.listBorder} />
         {c.paused ? (
-          <ControlRow title={`Store paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}`}
-            text={`Atelier’s features are off on every device and your credits are on hold. Plan credits still expire on ${cycleEnd}; top-up credits are kept.`}>
-            {c.canResume && <PillButton label="Resume store" size="sm" variant="secondary" disabled={busy} onPress={() => onAction('resume', 'The store is active again.')} />}
+          <ControlRow title={`Plan credits paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}`}
+            text={`Try-ons can only use top-up credits until you resume. Plan credits still expire on ${cycleEnd}.`}>
+            {c.canResume && <PillButton label="Resume" size="sm" variant="secondary" disabled={busy} onPress={() => onAction('resume', 'Your plan credits can be used again.')} />}
           </ControlRow>
         ) : (
-          <ControlRow title="Pause store"
-            text="Turn Atelier off on every device and put your credits on hold. Pausing doesn’t stop your billing cycle: unused plan credits still expire at its end.">
-            {c.canPause && <PillButton label="Pause store" size="sm" variant="outline" disabled={busy} onPress={pause} />}
+          <ControlRow title="Pause plan credits"
+            text="Stop try-ons from using your plan credits on every device; top-up credits can still be used. Pausing doesn’t stop your billing cycle: unused plan credits still expire at its end.">
+            {c.canPause && <PillButton label="Pause" size="sm" variant="outline" disabled={busy} onPress={pause} />}
           </ControlRow>
         )}
 
         <View style={s.listBorder} />
         {c.reservedCredits > 0 ? (
-          <ControlRow title={`${c.reservedCredits.toLocaleString('en-IN')} credits reserved`}
+          <ControlRow title={`${c.reservedCredits.toLocaleString('en-IN')} plan credits reserved`}
             text={`Set aside for the end of your cycle. They unlock on ${fmtDate(c.reserveReleasesAt)}; until then try-ons use your other credits.`}>
             {c.canReserve && <PillButton label="Change" size="sm" variant="outline" disabled={busy} onPress={reserve} />}
             <PillButton label="Release" size="sm" variant="ghost" disabled={busy} onPress={() => onAction('reserve', 'Your reserved credits are released.', 0)} />
           </ControlRow>
         ) : (
-          <ControlRow title="Reserve credits"
+          <ControlRow title="Reserve plan credits"
             text={c.canReserve
-              ? `Keep credits for the last ${c.releaseDays} days of your cycle instead of pausing. They unlock by themselves on ${releaseOn}.`
-              : `You can reserve credits while a paid plan is running, until ${c.releaseDays} days before it ends.`}>
-            {c.canReserve && c.reserveMax > 0 && <PillButton label="Reserve credits" size="sm" variant="outline" disabled={busy} onPress={reserve} />}
+              ? `Keep plan credits for the last ${c.releaseDays} days of your cycle instead of pausing. They unlock by themselves on ${releaseOn}.`
+              : `You can reserve plan credits while a paid plan is running, until ${c.releaseDays} days before it ends.`}>
+            {c.canReserve && c.reserveMax > 0 && <PillButton label="Reserve" size="sm" variant="outline" disabled={busy} onPress={reserve} />}
           </ControlRow>
         )}
       </Card>
@@ -521,17 +708,22 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
 
 // ─── Confirm + Terms + pay ───────────────────────────────────────────────────
 
-function ConfirmPurchase({ purchase, billing, setupProblem, credits, onClose, onDone }: {
+function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, onBilling, onClose, onDone }: {
   purchase: Purchase
   billing: B2BBilling | null
   /** Why payment can't start yet (Cashfree / Terms not set up), or null. */
   setupProblem: string | null
   credits: { planCredits: number; topupCredits: number }
+  /** Back from step 1 (the mandate): the Terms were accepted there. */
+  resumed?: boolean
+  onBilling: (b: B2BBilling) => void
   onClose: () => void
   onDone: (notice: Notice) => void
 }) {
-  const [agreed, setAgreed] = useState(false)
-  const [busy, setBusy] = useState<null | 'paying' | 'confirming'>(null)
+  useTheme()
+  const [agreed, setAgreed] = useState(!!resumed)
+  const [busy, setBusy] = useState<null | 'mandate' | 'paying' | 'confirming'>(null)
+  const [mandateReady, setMandateReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const terms = billing?.terms ?? null
   const { planCredits, topupCredits } = credits
@@ -543,18 +735,68 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, onClose, on
   const gstPct = billing ? Math.round(billing.gstRate * 100) : null
   const nextRenewal = new Date(Date.now() + 30 * 86_400_000).toISOString() // display only; the server sets it
 
+  // Plans renew automatically: without a mandate covering this plan, step 1
+  // sets one up (the server refuses the plan payment otherwise).
+  const ap = billing?.autopay
+  const covered = !!ap?.authorised && (ap.maxAmountInr ?? 0) >= (isPlan ? purchase.plan.totalInr : 0)
+  const needsMandate = isPlan && !!ap?.required && !covered && !mandateReady
+  const twoSteps = isPlan && !!ap?.required && (!covered || mandateReady || !!resumed)
+
   const effects: string[] = isPlan
     ? [
-        `Starts a new monthly cycle today with ${purchase.plan.credits.toLocaleString('en-IN')} plan credits (renews around ${fmtDate(nextRenewal)}).`,
+        `Starts a new monthly cycle today with ${purchase.plan.credits.toLocaleString('en-IN')} plan credits, ending around ${fmtDate(nextRenewal)}.`,
         ...(purchase.plan.action === 'upgrade' ? ['Charged at the full price of the new plan — no proration.'] : []),
         ...(planCredits > 0 ? [`Your ${planCredits.toLocaleString('en-IN')} unused plan credits from the current cycle will expire.`] : []),
         ...(topupCredits > 0 ? [`Your ${topupCredits.toLocaleString('en-IN')} top-up credits are kept.`] : []),
-        'Plan credits expire at the end of each cycle and do not carry forward.',
+        'Plan credits expire at the end of each cycle and do not carry forward. There is no grace period.',
+        ap?.required
+          ? `Renews automatically each month until you cancel it: ${inr(purchase.plan.totalInr)} (incl. GST) is charged on the day each billing month ends.${
+              covered ? '' : ' First you authorise a mandate for up to that amount (UPI AutoPay, card or bank mandate), then you pay for this month.'}`
+          : ap?.state === 'on' && purchase.plan.totalInr <= (ap.maxAmountInr ?? 0)
+            ? 'Automatic renewal stays on and renews this plan from your next billing month.'
+            : 'To renew by itself each month, turn on automatic renewal after paying.',
+        ...(ap?.required && !covered && purchase.plan.totalInr > 15_000
+          ? ['Plans above ₹15,000 renew through a bank mandate (eNACH): you approve it once with net banking or a debit card. It can take a few days for the bank to confirm; you can pay for this month meanwhile.']
+          : []),
+        ...(ap?.required && !covered && ap.authorised ? ['This replaces your current automatic renewal mandate.'] : []),
       ]
     : [
         `Adds ${purchase.pack.credits.toLocaleString('en-IN')} credits that never expire.`,
         'Top-up credits are used after your monthly plan credits and are kept through renewals and upgrades.',
       ]
+
+  /** Step 1: authorise the mandate for this plan. Web leaves for Cashfree and comes back with ?autopay=&buy=. */
+  async function setUpMandate() {
+    if (!isPlan) return
+    setError(null)
+    setBusy('mandate')
+    try {
+      const start = await startB2BAutopay({
+        acceptTerms: agreed, termsVersion: terms!.version, planId: purchase.plan.id,
+        platform: Platform.OS === 'web' ? 'web' : 'native',
+      })
+      if (!start.covered) {
+        await openB2BAutopay(start)
+        if (Platform.OS === 'web') return // the page is leaving for Cashfree
+      }
+      // App (or already covered): ask the server whether the mandate is authorised now.
+      for (let i = 0; i < 4; i++) {
+        const b = await fetchB2BBilling()
+        onBilling(b)
+        if (start.covered || (b.autopay?.authorised && (b.autopay.maxAmountInr ?? 0) >= purchase.plan.totalInr)) {
+          setMandateReady(true)
+          setBusy(null)
+          return
+        }
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      setError('Automatic renewal wasn’t set up, so the plan can’t be paid for yet. Please try again.')
+      setBusy(null)
+    } catch (e: any) {
+      setError(e?.message ?? 'Automatic renewal could not start. Please try again.')
+      setBusy(null)
+    }
+  }
 
   async function pay() {
     setError(null)
@@ -604,32 +846,50 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, onClose, on
             {terms
               ? <Text style={s.link} onPress={() => Linking.openURL(terms.url)}>Terms & Conditions</Text>
               : 'Terms & Conditions'}
-            {' '}on behalf of my company.
+            {' '}on behalf of my company{isPlan ? ', including automatic renewal' : ''}.
           </Text>
         </Checkbox>
+
+        {twoSteps && (
+          <View style={s.steps}>
+            <Text style={[s.bodySmall, !needsMandate && s.stepDone]}>
+              {needsMandate ? '1. Set up automatic renewal' : '✓ 1. Automatic renewal set up'}
+            </Text>
+            <Text style={[s.bodySmall, needsMandate && s.muted]}>2. Pay {inr(item.totalInr)} for this month</Text>
+          </View>
+        )}
 
         {!!setupProblem && <Notice tone="error" text={setupProblem} />}
         {!!error && <Notice tone="error" text={error} />}
 
-        <PillButton
-          icon={busy ? undefined : 'lock'}
-          label={busy === 'paying' ? 'Opening payment…' : busy === 'confirming' ? 'Confirming payment…' : `Pay ${inr(item.totalInr)}`}
-          loading={!!busy}
-          disabled={!agreed || !canPay || !!busy}
-          onPress={pay}
-        />
+        {needsMandate ? (
+          <PillButton
+            icon={busy ? undefined : 'lock'}
+            label={busy === 'mandate' ? 'Opening Cashfree…' : 'Set up automatic renewal'}
+            loading={!!busy}
+            disabled={!agreed || !canPay || !!busy}
+            onPress={setUpMandate}
+          />
+        ) : (
+          <PillButton
+            icon={busy ? undefined : 'lock'}
+            label={busy === 'paying' ? 'Opening payment…' : busy === 'confirming' ? 'Confirming payment…' : `Pay ${inr(item.totalInr)}`}
+            loading={!!busy}
+            disabled={!agreed || !canPay || !!busy}
+            onPress={pay}
+          />
+        )}
         <Text style={s.secure}>Paid securely through Cashfree.</Text>
       </ScrollView>
     </Sheet>
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   block: { gap: Space.base },
   hero: { gap: Space.lg, backgroundColor: Colors.bgDark, borderRadius: Radius.xl, padding: Space.xl },
   heroTop: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: Space.md },
   heroLabel: { ...Typography.label, color: Colors.textOnDarkMuted },
-  heroPlan: { ...Typography.h2, color: Colors.textOnDark },
   planRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.sm },
   period: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
   big: { ...Typography.numeral, fontSize: 64, lineHeight: 70, color: Colors.textOnDark },
@@ -637,13 +897,13 @@ const s = StyleSheet.create({
   heroMuted: { ...Typography.bodySmall, color: Colors.textOnDarkMuted },
   balance: { gap: Space.base },
   allowance: { gap: Space.sm, maxWidth: 520 },
-  bar: { height: 8, borderRadius: 4, backgroundColor: 'rgba(250,248,245,0.14)', overflow: 'hidden' },
+  bar: { height: 8, borderRadius: 4, backgroundColor: 'rgba(236,228,225,0.14)', overflow: 'hidden' },
   barFill: { height: '100%', backgroundColor: Colors.primary, borderRadius: 4 },
   barLow: { backgroundColor: '#E58C7B' },
   // The two sources side by side, wrapping under each other on narrow screens.
   split: {
     flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(250,248,245,0.2)', paddingTop: Space.lg,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(236,228,225,0.2)', paddingTop: Space.lg,
   },
   splitCell: { flexBasis: 220, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: Space.xs },
   splitNum: { ...Typography.numeral, fontSize: 32, lineHeight: 38, color: Colors.textOnDark },
@@ -661,9 +921,11 @@ const s = StyleSheet.create({
   packCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.base, borderRadius: Radius.lg },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.sm, minHeight: 26 },
   planName: { ...Typography.h3 },
-  planPrice: { ...Typography.numeral, fontSize: 34, lineHeight: 42, marginTop: Space.sm },
+  planPrice: { ...Typography.numeral, fontSize: 36, lineHeight: 44, marginTop: Space.sm },
   planCredits: { ...Typography.body, ...Weight.medium, marginTop: Space.xs },
   reason: { ...Typography.caption, marginTop: Space.xs },
+  reasonStrong: { ...Typography.bodySmall, color: Colors.error },
+  packOff: { opacity: 0.7 },
 
   body: { ...Typography.body },
   bodySmall: { ...Typography.bodySmall },
@@ -682,7 +944,9 @@ const s = StyleSheet.create({
   priceTotal: { borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: Space.sm, marginTop: Space.xs },
   sheetAmount: { ...Typography.numeral, fontSize: 26, lineHeight: 32 },
   effects: { gap: Space.sm },
+  steps: { gap: Space.xs, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base },
+  stepDone: { color: Colors.textMuted },
   effectRow: { flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   effectDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.primary, marginTop: 8 },
   secure: { ...Typography.caption, textAlign: 'center' },
-})
+}))

@@ -7,8 +7,8 @@ import {
 } from '../../lib/api'
 import { useStoreUnread } from '../../lib/b2b'
 import { fmtDateTime, relativeTime } from '../../lib/owner'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
-import { Chip, EmptyState, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
+import { Chip, EmptyState, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { RowMenu } from '../../components/owner/kit'
 
@@ -45,6 +45,7 @@ function groupOf(iso: string): string {
 }
 
 export default function StoreNotifications() {
+  useTheme()
   const setUnread = useStoreUnread((s) => s.set)
   const [filter, setFilter] = useState<Filter>('all')
   const [items, setItems] = useState<StoreNotification[] | null>(null)
@@ -167,12 +168,12 @@ export default function StoreNotifications() {
               // which offers everything a tap does (Open, Mark as read).
               return (
                 <TouchableOpacity
-                  key={n.id} style={[x.item, !n.read && x.unread]} onPress={() => open(n)} activeOpacity={0.85} focusable={false}
+                  key={n.id} style={[x.item, !n.read && x.unread]} {...hoverProps('row')} onPress={() => open(n)} activeOpacity={0.85} focusable={false}
                   accessibilityLabel={`${n.read ? '' : 'Unread. '}${meta.label}. ${n.title}. ${n.body}`}
                 >
                   <View style={[x.dot, { opacity: n.read ? 0 : 1 }]} />
                   <View style={[x.icon, n.from === 'atelier' && x.iconAtelier]}>
-                    <Icon name={meta.icon} size={18} color={n.from === 'atelier' ? Colors.textOnDark : Colors.secondary} />
+                    <Icon name={meta.icon} size={18} color={n.from === 'atelier' ? Colors.onSecondary : Colors.secondary} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <Text style={[x.title, !n.read && x.titleUnread]}>{n.title}</Text>
@@ -192,7 +193,7 @@ export default function StoreNotifications() {
   )
 }
 
-const x = StyleSheet.create({
+const x = themed(() => StyleSheet.create({
   group: { ...Typography.label, marginTop: Space.sm },
   item: {
     flexDirection: 'row', alignItems: 'flex-start', gap: Space.md, padding: Space.md,
@@ -206,4 +207,4 @@ const x = StyleSheet.create({
   titleUnread: { ...Weight.semibold },
   body: { ...Typography.bodySmall, color: Colors.textMuted, lineHeight: 20 },
   meta: { ...Typography.caption, color: Colors.textMuted, marginTop: 2 },
-})
+}))

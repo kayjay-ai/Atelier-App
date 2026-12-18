@@ -1,12 +1,14 @@
 import { View, StyleSheet } from 'react-native'
-import { Colors, Space } from '../lib/theme'
-import { Segmented } from '../lib/ui'
+import { Space, themed, useTheme } from '../lib/theme'
+import { Segmented, UnderlineTabs } from '../lib/ui'
 
 /**
  * Who is signing in, picked at the top of the sign-in pages:
  *   personal → the shopper (B2C) app
  *   store    → Company › Store staff: the in-store (B2B) app
  *   owner    → Company › Owner: the owner portal (/owner)
+ * Personal / Company is a sliding pill; Company's two roles are underline
+ * tabs beneath it, so the second choice reads as part of the first.
  */
 export type SignInRole = 'personal' | 'store' | 'owner'
 
@@ -23,6 +25,7 @@ const ROLES = [
 export function AccountKindSwitch({ value, onChange, disabled }: {
   value: SignInRole; onChange: (v: SignInRole) => void; disabled?: boolean
 }) {
+  useTheme()
   const company = value !== 'personal'
   return (
     <View style={s.wrap}>
@@ -32,8 +35,8 @@ export function AccountKindSwitch({ value, onChange, disabled }: {
         onChange={(v) => onChange(v === 'company' ? (company ? value : 'store') : 'personal')}
       />
       {company && (
-        <Segmented
-          options={ROLES} size="md" disabled={disabled} accessibilityLabel="Company role"
+        <UnderlineTabs
+          options={ROLES} disabled={disabled} accessibilityLabel="Company role"
           value={value === 'owner' ? 'owner' : 'store'}
           onChange={onChange}
           style={s.sub}
@@ -43,7 +46,7 @@ export function AccountKindSwitch({ value, onChange, disabled }: {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   wrap: { gap: Space.sm, marginBottom: Space.sm },
-  sub:  { marginHorizontal: Space.lg, backgroundColor: 'transparent', borderWidth: 1, borderColor: Colors.border },
-})
+  sub:  { marginHorizontal: Space.sm },
+}))

@@ -85,6 +85,12 @@ export interface Membership {
   creditsExpireAt?: string | null
   /** Cancelled: buying credits is off until undone. Credits already bought stay. */
   cancelledAt?: string | null
+  /**
+   * The next bought credits to expire: each pack expires 90 days after it's
+   * bought (member-credit-expiry.sql). Only from GET /api/membership; null when
+   * nothing is due to expire. Missing on older servers.
+   */
+  expiring?: { credits: number; at: string } | null
 }
 
 export type MembershipAction = 'cancel' | 'undo_cancel' | 'pause' | 'resume'
@@ -194,7 +200,7 @@ export interface Client {
   status: ClientStatus
   trialEndsAt: string | null
   renewalAt: string | null
-  /** Paused by the store or its owner: Atelier's features are off (store-plan-controls.sql). */
+  /** Paused by the store or its owner: plan credits can't be spent; top-up credits can (store-pause-plan-credits.sql). */
   paused?: boolean
   /** Set when the plan is cancelled: it ends at renewalAt, with no grace days. */
   planCancelledAt?: string | null

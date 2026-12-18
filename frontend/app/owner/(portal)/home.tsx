@@ -6,8 +6,8 @@ import {
   type OwnerSortKey, type OwnerStorePage, type OwnerStoreRow, type OwnerSummary,
 } from '../../../lib/api'
 import { fmtDate, num, ownerErrorText, preActive, STATUS_META, STATUS_ORDER, useOwnerStore } from '../../../lib/owner'
-import { Colors, Typography, Space, Radius, Weight, Layout, Shadow } from '../../../lib/theme'
-import { Card, EmptyState, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName } from '../../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, Layout, Shadow, themed, useTheme } from '../../../lib/theme'
+import { Card, EmptyState, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName, hoverProps } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { DataTermsCard } from '../../../components/owner/DataTermsCard'
 import type { MenuItem } from '../../../components/owner/kit'
@@ -57,9 +57,10 @@ function breakdown(s: OwnerSummary): string {
 function SummaryCard({ icon, label, value, sub, active, onPress, tone }: {
   icon: IconName; label: string; value: string; sub: string; active?: boolean; onPress: () => void; tone?: 'warning'
 }) {
+  useTheme()
   return (
     <TouchableOpacity
-      style={[h.card, active && h.cardOn]} onPress={onPress} accessibilityRole="button"
+      style={[h.card, active && h.cardOn]} onPress={onPress} {...hoverProps('card')} accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}. ${sub}`} accessibilityState={{ selected: !!active }}
     >
       <View style={h.cardHead}>
@@ -73,6 +74,7 @@ function SummaryCard({ icon, label, value, sub, active, onPress, tone }: {
 }
 
 function CreditsBar({ used, total }: { used: number; total: number }) {
+  useTheme()
   const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0
   return (
     <View style={{ gap: 4 }}>
@@ -84,15 +86,19 @@ function CreditsBar({ used, total }: { used: number; total: number }) {
   )
 }
 
-const Dash = () => <Text style={h.cellMuted}>—</Text>
+const Dash = () => {
+  useTheme()
+  return <Text style={h.cellMuted}>—</Text>
+}
 
 function StatusCell({ row, onResend }: { row: OwnerStoreRow; onResend: () => void }) {
+  useTheme()
   return (
     <View style={{ gap: 4 }}>
       <StatusPill status={row.status} />
       {row.paused && <Pill label="Paused" tone="warning" />}
       {row.emailNotDelivered && (
-        <TouchableOpacity onPress={onResend} accessibilityRole="button">
+        <TouchableOpacity onPress={onResend} accessibilityRole="button" {...hoverProps('link')}>
           <Text style={h.flag}>Email not delivered — Resend</Text>
         </TouchableOpacity>
       )}
@@ -101,6 +107,7 @@ function StatusCell({ row, onResend }: { row: OwnerStoreRow; onResend: () => voi
 }
 
 export default function OwnerHome() {
+  useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
   const params = useLocalSearchParams<{ store?: string; section?: string }>()
@@ -156,7 +163,7 @@ export default function OwnerHome() {
   const pauseAll = async (pause: boolean) => {
     if (pause && !await confirmDialog({
       title: `Pause all ${num(pausable - pausedCount)} running stores?`,
-      body: 'No one at your stores can use Atelier’s features until you resume them, and their credits are put on hold. Pausing doesn’t stop billing cycles: plan credits still expire at the end of each store’s cycle. Top-up credits are kept.',
+      body: 'Your stores can’t spend their plan credits until you resume them. Top-up credits can still be used. Pausing doesn’t stop billing cycles: plan credits still expire at the end of each store’s cycle.',
       confirmLabel: 'Pause all stores',
     })) return
     setPausingAll(true)
@@ -260,7 +267,7 @@ export default function OwnerHome() {
                   autoCapitalize="none" autoCorrect={false}
                 />
                 {!!searchText && (
-                  <TouchableOpacity onPress={() => setSearchText('')} accessibilityLabel="Clear search" hitSlop={8}>
+                  <TouchableOpacity onPress={() => setSearchText('')} accessibilityLabel="Clear search" hitSlop={8} {...hoverProps('icon')}>
                     <Icon name="close" size={16} color={Colors.textMuted} />
                   </TouchableOpacity>
                 )}
@@ -294,7 +301,7 @@ export default function OwnerHome() {
                       const on = c.key !== null && query.sort === c.key
                       return (
                         <TouchableOpacity
-                          key={c.label} style={[h.th, { flex: c.flex }]} disabled={!c.key} onPress={() => c.key && sortBy(c.key)}
+                          key={c.label} style={[h.th, { flex: c.flex }]} {...hoverProps('link')} disabled={!c.key} onPress={() => c.key && sortBy(c.key)}
                           accessibilityRole="button" accessibilityLabel={`Sort by ${c.label}`}
                         >
                           <Text style={[h.thText, on && { color: Colors.secondary }, c.align === 'right' && { textAlign: 'right', flex: 1 }]}>{c.label.toUpperCase()}</Text>
@@ -308,9 +315,9 @@ export default function OwnerHome() {
                     const early = preActive(r.status)
                     const open = () => setDrawer({ id: r.id, section: null })
                     return (
-                      <Pressable key={r.id} style={(st: any) => [h.tr, st.hovered && h.trHover, loading && { opacity: 0.6 }]} onPress={open} focusable={false}>
+                      <Pressable key={r.id} style={(st: any) => [h.tr, st.hovered && h.trHover, loading && { opacity: 0.6 }]} {...hoverProps('own')} onPress={open} focusable={false}>
                         <View style={[h.td, { flex: 1.5 }]}>
-                          <TouchableOpacity onPress={open} accessibilityRole="button" accessibilityLabel={`${r.name}, ${STATUS_META[r.status].label}. Open details`}>
+                          <TouchableOpacity onPress={open} accessibilityRole="button" {...hoverProps('link')} accessibilityLabel={`${r.name}, ${STATUS_META[r.status].label}. Open details`}>
                             <Text style={h.cellStrong} numberOfLines={1}>{r.name}</Text>
                           </TouchableOpacity>
                           <Text style={h.cellMuted}>{r.id}</Text>
@@ -381,7 +388,7 @@ export default function OwnerHome() {
   )
 }
 
-const h = StyleSheet.create({
+const h = themed(() => StyleSheet.create({
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end' },
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
@@ -394,15 +401,15 @@ const h = StyleSheet.create({
   },
   cardOn: { borderColor: Colors.secondary, ...Shadow.card },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Space.sm },
-  cardLabel: { ...Typography.label, fontSize: 10, flex: 1 },
+  cardLabel: { ...Typography.label, flex: 1 },
   cardValue: { ...Typography.numeral, fontSize: 36, lineHeight: 44, marginTop: Space.sm },
   cardSub: { ...Typography.caption },
 
   tableCard: { backgroundColor: Colors.bgCard, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.borderSubtle, overflow: 'hidden' },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, padding: Space.base, paddingBottom: Space.sm, flexWrap: 'wrap' },
   search: {
-    flex: 1, minWidth: 220, flexDirection: 'row', alignItems: 'center', gap: Space.sm, backgroundColor: Colors.bgSubtle,
-    borderRadius: Radius.full, paddingHorizontal: Space.base, borderWidth: 1, borderColor: Colors.border,
+    flex: 1, minWidth: 220, flexDirection: 'row', alignItems: 'center', gap: Space.sm, backgroundColor: Colors.bg,
+    borderRadius: Radius.full, paddingHorizontal: Space.base, borderWidth: 1.5, borderColor: Colors.border,
   },
   searchInput: { flex: 1, paddingVertical: 10, ...Typography.bodySmall, color: Colors.text },
   chips: { gap: Space.sm, paddingHorizontal: Space.base, paddingBottom: Space.sm },
@@ -412,11 +419,11 @@ const h = StyleSheet.create({
   trHover: { backgroundColor: Colors.bg },
   thead: { paddingVertical: Space.sm, backgroundColor: Colors.bgSubtle },
   th: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  thText: { ...Typography.label, fontSize: 9 },
+  thText: { ...Typography.label },
   td: { justifyContent: 'center' },
   cell: { ...Typography.bodySmall },
   cellStrong: { ...Typography.bodySmall, ...Weight.semibold },
-  mName: { ...Typography.h3, fontSize: 16 },
+  mName: { ...Typography.h3 },
   cellMuted: { ...Typography.caption, color: Colors.textMuted },
   flag: { ...Typography.caption, ...Weight.semibold, color: Colors.error, textDecorationLine: 'underline' },
   track: { height: 4, borderRadius: 2, backgroundColor: Colors.secondarySubtle, overflow: 'hidden', maxWidth: 140 },
@@ -426,7 +433,7 @@ const h = StyleSheet.create({
   mHead: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.sm },
   mStats: { flexDirection: 'row', gap: Space.md },
   mStat: { flex: 1, gap: 2 },
-  mLabel: { ...Typography.label, fontSize: 8 },
+  mLabel: { ...Typography.label },
 
   pager: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: Space.sm,
@@ -435,4 +442,4 @@ const h = StyleSheet.create({
   empty: { alignItems: 'center', padding: Space.xl, gap: Space.xs, backgroundColor: Colors.bgCard, borderRadius: Radius.lg },
   emptyTitle: { ...Typography.h3, textAlign: 'center', marginTop: Space.sm },
   emptyText: { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center', maxWidth: 420 },
-})
+}))

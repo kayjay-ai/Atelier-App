@@ -5,7 +5,7 @@ import { ApiError, acceptStoreInvite, fetchStoreInvite, type StoreInvite } from 
 import { dropOwnerSession, passwordOk, usePrefill } from '../lib/owner'
 import { supabase } from '../lib/supabaseClient'
 import { useAccountStore } from '../lib/account'
-import { Colors, Typography, Space, Weight } from '../lib/theme'
+import { Colors, Typography, Space, Weight, themed, useTheme } from '../lib/theme'
 import { Loading } from '../lib/ui'
 import { AuthShell } from '../components/owner/AuthShell'
 import { Banner, Btn, Field, PasswordChecklist, PasswordField } from '../components/owner/kit'
@@ -20,6 +20,7 @@ import { Banner, Btn, Field, PasswordChecklist, PasswordField } from '../compone
 //     can copy it), so it never changes an existing account's password.
 
 export default function AcceptInvite() {
+  useTheme()
   const { token } = useLocalSearchParams<{ token?: string }>()
   const [invite, setInvite] = useState<StoreInvite | null>(null)
   const [problem, setProblem] = useState<{ text: string; code: string | null } | null>(null)
@@ -146,7 +147,7 @@ export default function AcceptInvite() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   small: { ...Typography.caption, color: Colors.textMuted, textAlign: 'center', marginTop: Space.md },
   switch: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', marginTop: Space.md, alignSelf: 'flex-start' },
-})
+}))

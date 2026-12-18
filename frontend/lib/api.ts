@@ -54,7 +54,20 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   }
   if (!res.ok && res.status !== 402) {
     let detail = ''
-    try { detail = errorText(await res.json()) } catch {}
+    let reason: unknown
+    try {
+      const body = await res.json()
+      detail = errorText(body)
+      reason = body?.reason
+    } catch {}
+    // The server refused a shopper who hasn't given consent (or withdrew it on
+    // another device) or is under 18: reload the profile so AccountGate asks.
+    if (reason === 'consent_required' || reason === 'under_age') {
+      import('./store').then(({ useProfileStore }) => {
+        const p = useProfileStore.getState()
+        if (p.ownerId) p.hydrate(p.ownerId, true)
+      }).catch(() => {})
+    }
     console.error(`[Atelier] ${path} returned ${res.status}`, detail)
     throw new Error(detail || `Server error ${res.status} on ${path}`)
   }
@@ -344,6 +357,23 @@ export async function deleteMyPhotos(): Promise<void> {
   }
 }
 
+/**
+ * The consent step (privacy policy, "Consent"): the shopper confirms they are
+ * 18 or older and agrees to Atelier processing their photos and measurements.
+ * The server records the time. Deleting photos withdraws it.
+ */
+export async function giveConsent(): Promise<{ consentAt: string; version: string }> {
+  const res = await fetch(`${BASE}/api/account/consent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ adult: true, accept: true }),
+  })
+  let body: any = null
+  try { body = await res.json() } catch {}
+  if (!res.ok) throw new Error(errorText(body) || `That didn’t go through (${res.status}). Please try again.`)
+  return body
+}
+
 /** Permanently delete the signed-in consumer account (server removes photos + data). */
 export async function deleteAccount(): Promise<void> {
   const res = await fetch(`${BASE}/api/account/delete`, {
@@ -407,6 +437,29 @@ export interface B2BTopupPack {
   totalInr: number      // what the store is charged
   allowed: boolean
   reason: string | null
+  /** Offered with the store's plan (b2b-topup-rules.sql). Missing on older servers. */
+  onPlan?: boolean
+  /** The plans that offer this pack, e.g. ['Pro', 'Business', 'Scale']. */
+  availableOn?: string[]
+}
+
+/**
+ * The store's top-up rules (supabase/migrations/b2b-topup-rules.sql): on a
+ * running monthly plan that isn't cancelled, once plan credits are at
+ * thresholdPct% or less, after the last top-up is used up, at most
+ * maxPerCycle a billing month. The server decides; this only explains it.
+ */
+export interface B2BTopupRules {
+  open: boolean
+  /** Why top-ups are closed right now (null when open). */
+  reason: string | null
+  thresholdPct: number
+  thresholdCredits: number
+  planCreditsLeft: number
+  planCreditsIncluded: number
+  topupCreditsLeft: number
+  boughtThisCycle: number
+  maxPerCycle: number
 }
 
 export interface B2BPayment {
@@ -440,9 +493,55 @@ export interface B2BBilling {
   }
   plans: B2BPlanOption[]
   packs: B2BTopupPack[]
+  /** Missing on older servers, null before the database update. */
+  topups?: B2BTopupRules | null
   payments: B2BPayment[]
   /** Cancel / pause / reserve. Missing on older servers, null before the database update. */
   controls?: B2BPlanControls | null
+  /** Automatic renewal (b2b-autopay.sql). Missing on older servers. */
+  autopay?: B2BAutopay | null
+}
+
+/**
+ * The store's automatic renewal (backend/lib/autopay.mjs): a Cashfree mandate,
+ * capped at the plan's price + GST, charged on the day each cycle ends.
+ */
+export interface B2BAutopay {
+  /** False until Cashfree and the database are set up. */
+  available: boolean
+  /** pending = waiting for the bank to approve the mandate; on_hold = paused at the bank. */
+  state: 'off' | 'pending' | 'on' | 'on_hold'
+  /** upi, card or enach (bank mandate), once known. */
+  method: string | null
+  maxAmountInr: number | null
+  /** The mandate allows at least the current plan's price + GST. */
+  coversPlan: boolean
+  /** The day the next renewal is charged, while it's on. */
+  nextRenewalAt: string | null
+  nextAmountInr: number | null
+  lastError: string | null
+  canTurnOn: boolean
+  /** Why it can't be turned on (null when it can, or when it's on). */
+  reason: string | null
+  /**
+   * A plan payment needs an authorised mandate first: buying a plan is
+   * "set up automatic renewal" then "pay". Missing on older servers.
+   */
+  required?: boolean
+  /** The mandate is authorised (on, or waiting for the bank): plans up to maxAmountInr can be paid. */
+  authorised?: boolean
+}
+
+export interface B2BAutopayStart {
+  /** The mandate already covers the plan: nothing to authorise, go straight to paying. */
+  covered?: boolean
+  subscriptionId: string
+  sessionId: string | null
+  mode: 'sandbox' | 'production'
+  maxAmountInr: number
+  methods: string[]
+  /** iPad / phone: the page to open for authorisation. Null on web. */
+  checkoutUrl: string | null
 }
 
 /**
@@ -516,6 +615,11 @@ export function createB2BOrder(payload: {
   platform: 'web' | 'native'
 }): Promise<B2BOrder> {
   return post<B2BOrder>('/api/b2b/payments', payload)
+}
+
+/** Turn on automatic renewal for the current plan; the store then authorises the mandate at Cashfree. */
+export function startB2BAutopay(payload: { acceptTerms: boolean; termsVersion: string; platform: 'web' | 'native'; planId?: string }): Promise<B2BAutopayStart> {
+  return post<B2BAutopayStart>('/api/b2b/autopay', payload)
 }
 
 export function fetchB2BPaymentStatus(orderId: string): Promise<B2BPaymentStatus> {
@@ -616,6 +720,16 @@ export const sendOwnerPasswordCode = () =>
 /** Step 2: the emailed code and the new password. */
 export const changeOwnerPassword = (code: string, next: string) =>
   ownerCall<{ ok: true }>('POST', '/api/owner/profile/password', { code, next })
+
+/** Delete company account, step 1: email a 6-digit code to the signed-in owner. */
+export const sendOwnerDeleteAccountCode = () =>
+  ownerCall<{ maskedEmail: string; resendInSec: number; expiresInSec: number }>('POST', '/api/owner/account/delete/code', {})
+/**
+ * Step 2: the company's name, typed to confirm, and the emailed code. Deletes
+ * the company for good (backend/lib/ownerAccount.mjs); the owner is signed out.
+ */
+export const deleteOwnerCompanyAccount = (confirmName: string, code: string) =>
+  ownerCall<{ ok: true; stores: number; creditsRemoved: number }>('POST', '/api/owner/account/delete', { confirmName, code })
 
 export interface OwnerSession { id: string; device: string; createdAt: string; lastActiveAt: string; expiresAt: string; remember: boolean; current: boolean }
 export const fetchOwnerSessions = () => ownerCall<{ sessions: OwnerSession[] }>('GET', '/api/owner/sessions')

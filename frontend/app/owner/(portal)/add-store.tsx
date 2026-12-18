@@ -3,7 +3,7 @@ import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, use
 import { router } from 'expo-router'
 import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '../../../lib/api'
 import { INDIAN_STATES, ownerErrorText } from '../../../lib/owner'
-import { Colors, Typography, Space } from '../../../lib/theme'
+import { Colors, Typography, Space, themed, useTheme } from '../../../lib/theme'
 import { PageHeader } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
@@ -40,6 +40,7 @@ function check(f: AddStoreInput): Errors {
 }
 
 export default function AddStore() {
+  useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
   const [form, setForm] = useState<AddStoreInput>(EMPTY)
@@ -169,15 +170,14 @@ export default function AddStore() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
-  title: { ...Typography.h1 },
   sub: { ...Typography.bodySmall, color: Colors.textMuted },
   section: { ...Typography.h3 },
   two: { flexDirection: 'row', gap: Space.md },
   col: { flex: 1 },
   phone: { flexDirection: 'row', gap: Space.sm, alignItems: 'flex-start' },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Space.sm, marginTop: Space.lg },
-})
+}))

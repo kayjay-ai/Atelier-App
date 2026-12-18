@@ -4,16 +4,18 @@ import { router, useFocusEffect } from 'expo-router'
 import { supabase } from '../../lib/supabaseClient'
 import { useAccountStore } from '../../lib/account'
 import { signOutStore, useHeartbeat } from '../../lib/heartbeat'
-import { Colors, Typography, Space, Radius } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, themed, useTheme } from '../../lib/theme'
 import { Card, Icon, Initials, Page, PillButton, Tag, Title } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { SupportCard } from '../../components/SupportCard'
+import { AppearanceCard } from '../../components/AppearanceCard'
 import { ChangePassword } from '../../components/ChangePassword'
 
 // Spec §2.10. Company details are maintained by the Atelier admin for now (shown
 // read-only); stores are view-only and never limited.
 
 function Detail({ label, value }: { label: string; value: string | null }) {
+  useTheme()
   return (
     <View style={s.field}>
       <Text style={s.label}>{label}</Text>
@@ -23,6 +25,7 @@ function Detail({ label, value }: { label: string; value: string | null }) {
 }
 
 export default function CompanyScreen() {
+  useTheme()
   const account = useAccountStore((st) => st.account)
   const refresh = useAccountStore((st) => st.refresh)
   const deviceCode = useHeartbeat((st) => st.deviceCode)
@@ -92,9 +95,11 @@ export default function CompanyScreen() {
             <ChangePassword email={email} />
           </Card>
 
+          <AppearanceCard />
+
           <SupportCard business variant="sunken"
             supportDraft={{ subject: `Atelier help — ${client.companyName}`, body: `Company: ${client.companyName}\n\n` }}
-            intro="New customer, take their photo, upload a garment, then Try It On and choose the customer. Every result is kept in their folder for 15 days. For anything else, email Atelier support." />
+            intro="New customer, take their photo, upload a garment, then tap “Try it on” and choose the customer. Their folder, with every result, is deleted 15 days after it was created. For anything else, email Atelier support." />
 
           <View style={s.device}>
             {deviceCode && <Text style={s.deviceCode}>This device’s code: {deviceCode}</Text>}
@@ -106,7 +111,7 @@ export default function CompanyScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: Space.base },
   logo: { width: 72, height: 72, borderRadius: Radius.lg, backgroundColor: Colors.bgCard },
   logoEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgDark },
@@ -127,4 +132,4 @@ const s = StyleSheet.create({
   storeIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
   device: { gap: Space.sm, alignItems: 'stretch' },
   deviceCode: { ...Typography.caption, textAlign: 'center', fontVariant: ['tabular-nums'] },
-})
+}))

@@ -4,7 +4,7 @@ import { Link } from 'expo-router'
 import { ApiError, acceptOwnerDataTerms } from '../../lib/api'
 import { fmtDate, ownerErrorText, useOwnerStore } from '../../lib/owner'
 import { DATA_PROTECTION_TERMS } from '../../lib/legal'
-import { Colors, Typography, Space, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Weight, themed, useTheme } from '../../lib/theme'
 import { Card, Checkbox, Icon, Tag, toast } from '../../lib/ui'
 import { Banner, Btn } from './kit'
 
@@ -18,6 +18,7 @@ import { Banner, Btn } from './kit'
 // always shows the status.
 
 export function DataTermsCard({ compact = false }: { compact?: boolean }) {
+  useTheme()
   const me = useOwnerStore((s) => s.me)
   const setProfile = useOwnerStore((s) => s.setProfile)
   const [agreed, setAgreed] = useState(false)
@@ -82,7 +83,7 @@ export function DataTermsCard({ compact = false }: { compact?: boolean }) {
   return (
     <Card style={x.pending}>
       <View style={x.head}>
-        <View style={x.icon}><Icon name="shield" size={20} color={Colors.textOnDark} /></View>
+        <View style={x.icon}><Icon name="shield" size={20} color={Colors.onSecondary} /></View>
         <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
           <Text style={x.title}>Review and accept the data protection terms</Text>
           <Text style={x.meta}>{meta}</Text>
@@ -105,7 +106,7 @@ export function DataTermsCard({ compact = false }: { compact?: boolean }) {
   )
 }
 
-const x = StyleSheet.create({
+const x = themed(() => StyleSheet.create({
   pending: { borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
   head: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: Space.md, justifyContent: 'space-between' },
   icon: { width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center' },
@@ -115,4 +116,4 @@ const x = StyleSheet.create({
   link: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', alignSelf: 'flex-start', paddingVertical: Space.xs },
   // The button sits at the right of the card on every size.
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap' },
-})
+}))

@@ -154,12 +154,13 @@ export function relativeTime(iso: string): string {
 export const badgeText = (n: number) => (n > 9 ? '9+' : String(n))
 
 // ─── Store status pills: one tone each for good, waiting, warning, inactive ───
+// Getters, so a pill always takes the colours of the light / dark scheme in use.
 export type Tone = 'good' | 'waiting' | 'warning' | 'inactive'
 export const TONES: Record<Tone, { fg: string; bg: string }> = {
-  good:     { fg: Colors.success, bg: Colors.successBg },
-  waiting:  { fg: Colors.primaryDark, bg: Colors.primarySubtle },
-  warning:  { fg: Colors.warning, bg: Colors.warningBg },
-  inactive: { fg: Colors.textMuted, bg: Colors.bgSubtle },
+  get good()     { return { fg: Colors.success, bg: Colors.successBg } },
+  get waiting()  { return { fg: Colors.primaryDark, bg: Colors.primarySubtle } },
+  get warning()  { return { fg: Colors.warning, bg: Colors.warningBg } },
+  get inactive() { return { fg: Colors.textMuted, bg: Colors.bgSubtle } },
 }
 
 export const STATUS_META: Record<OwnerStoreStatus, { label: string; tone: Tone; hint: string }> = {

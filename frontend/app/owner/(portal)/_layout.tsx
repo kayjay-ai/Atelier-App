@@ -5,8 +5,8 @@ import { Tabs } from 'expo-router/js-tabs'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../../../lib/supabaseClient'
 import { signOutOwner, useOwnerStore } from '../../../lib/owner'
-import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
-import { AppTabBar, Badge, Icon, Initials, Loading, Wordmark, useDesktopLayout, type IconName } from '../../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
+import { AppTabBar, Badge, Icon, Initials, Loading, Wordmark, useDesktopLayout, type IconName, hoverProps, HomeLink } from '../../../lib/ui'
 import { Banner, WIDE } from '../../../components/owner/kit'
 
 // ─── Owner portal shell (/owner/home, /add-store, /notifications, /profile) ───
@@ -28,12 +28,13 @@ const initials = (name: string, email: string) =>
   (name.trim() ? name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('') : email[0] ?? '?').toUpperCase()
 
 function Sidebar({ state, navigation }: BottomTabBarProps) {
+  useTheme()
   const me = useOwnerStore((s) => s.me)
   const unread = useOwnerStore((s) => s.unread)
   if (!me) return null
   return (
     <SafeAreaView edges={['top', 'bottom', 'left']} style={n.side}>
-      <View style={n.brand}><Wordmark size="sm" align="left" suffix="Owner" /></View>
+      <View style={n.brand}><HomeLink home="/owner/home" label="Owner portal home"><Wordmark size="sm" align="left" suffix="Owner" /></HomeLink></View>
       <View style={n.org}>
         {me.organization.logoUrl
           ? <Image source={{ uri: me.organization.logoUrl }} style={n.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
@@ -51,11 +52,11 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
           return (
             <Pressable
               key={route.key} onPress={() => navigation.navigate(route.name)}
-              style={(st: any) => [n.item, on ? n.itemOn : st.hovered && n.itemHover]}
+              style={(st: any) => [n.item, on ? n.itemOn : st.hovered && n.itemHover]} {...hoverProps('own')}
               accessibilityRole="tab" accessibilityState={{ selected: on }}
             >
-              <Icon name={tab.icon} size={20} color={on ? Colors.textOnDark : Colors.primaryDark} />
-              <Text style={[n.itemText, on && { color: Colors.textOnDark }]}>{tab.title}</Text>
+              <Icon name={tab.icon} size={20} color={on ? Colors.onSecondary : Colors.primaryDark} />
+              <Text style={[n.itemText, on && { color: Colors.onSecondary }]}>{tab.title}</Text>
               {tab.name === 'notifications' && <Badge n={unread} inline />}
             </Pressable>
           )
@@ -68,7 +69,7 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
           <Text style={n.meEmail} numberOfLines={1}>{me.owner.email}</Text>
         </View>
         <TouchableOpacity
-          style={n.logout} accessibilityRole="button" accessibilityLabel="Log out" hitSlop={8}
+          style={n.logout} accessibilityRole="button" {...hoverProps('ghost')} accessibilityLabel="Log out" hitSlop={8}
           onPress={async () => { await signOutOwner(); router.replace('/owner/login') }}
         >
           <Icon name="logout" size={18} color={Colors.textMuted} />
@@ -79,6 +80,7 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
 }
 
 function BottomBar(props: BottomTabBarProps) {
+  useTheme()
   const unread = useOwnerStore((s) => s.unread)
   const insets = useSafeAreaInsets()
   return (
@@ -90,6 +92,7 @@ function BottomBar(props: BottomTabBarProps) {
 }
 
 export default function OwnerPortalLayout() {
+  useTheme()
   // Sidebar on a computer's browser; the bottom bar on phones and tablets.
   const wide = useDesktopLayout(WIDE)
   const pathname = usePathname()
@@ -135,7 +138,7 @@ export default function OwnerPortalLayout() {
   )
 }
 
-const n = StyleSheet.create({
+const n = themed(() => StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bg },
   side: {
     width: 272, backgroundColor: Colors.bgCard, borderRightWidth: 1, borderRightColor: Colors.borderSubtle,
@@ -149,7 +152,7 @@ const n = StyleSheet.create({
   logo: { width: 40, height: 40, borderRadius: Radius.md },
   logoEmpty: { backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center' },
   orgName: { ...Typography.bodySmall, ...Weight.semibold, fontSize: 14 },
-  orgSub: { ...Typography.caption, fontSize: 11 },
+  orgSub: { ...Typography.caption },
   item: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.md, minHeight: 44, borderRadius: Radius.full },
   itemOn: { backgroundColor: Colors.secondary },
   itemHover: { backgroundColor: Colors.bgSubtle },
@@ -158,6 +161,6 @@ const n = StyleSheet.create({
   avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.primarySubtle, alignItems: 'center', justifyContent: 'center' },
   avatarText: { ...Typography.caption, ...Weight.semibold, color: Colors.secondary },
   meName: { ...Typography.bodySmall, ...Weight.semibold },
-  meEmail: { ...Typography.caption, fontSize: 11 },
+  meEmail: { ...Typography.caption },
   logout: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-})
+}))

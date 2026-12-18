@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet } from 'react-native'
-import { Typography, Space } from '../../lib/theme'
+import { Typography, Space, themed, useTheme } from '../../lib/theme'
 import { Field, Segmented } from '../../lib/ui'
 import type { CustomerMeasurements } from '../../lib/types'
 
@@ -46,6 +46,7 @@ export function MeasurementsFields({ value, onChange }: {
   value: MeasurementValues
   onChange: (v: MeasurementValues) => void
 }) {
+  useTheme()
   return (
     <View style={{ gap: Space.base }}>
       <View style={s.grid}>
@@ -75,8 +76,8 @@ export function MeasurementsFields({ value, onChange }: {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Space.md },
   cell: { flexGrow: 1, flexBasis: 130 },
   unit: { ...Typography.caption, paddingRight: Space.base },
-})
+}))

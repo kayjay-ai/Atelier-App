@@ -3,16 +3,15 @@ import { View, Text, TouchableOpacity, Image, StyleSheet, Platform } from 'react
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useAccountStore } from '../../../lib/account'
 import {
-  getFolder, listFolderResults, saveFolderMeasurements, saveFolderPhoto, deleteFolder, deleteFolderResult, availabilityLabel, expiringSoon,
+  getFolder, listFolderResults, saveFolderMeasurements, saveFolderPhoto, deleteFolder, deleteFolderPhotos, deleteFolderResult, availabilityLabel, expiringSoon,
   useStoreSession, useHiddenResults, reportShared, maskPhone,
 } from '../../../lib/b2b'
 import { pickImageDataUri } from '../../../lib/imageInput'
 import { downloadImage, shareImage } from '../../../lib/shareImage'
-import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
 import {
   Card, EmptyState, Icon, Initials, Loading, Notice, Page, PillButton, SectionHeader, Tag, TextLink, Title,
-  confirmDialog, toast, type IconName,
-} from '../../../lib/ui'
+  confirmDialog, toast, type IconName, hoverProps } from '../../../lib/ui'
 import {
   MeasurementsFields, emptyMeasurementValues, parseMeasurements, type MeasurementValues,
 } from '../../../components/store/MeasurementsFields'
@@ -21,6 +20,7 @@ import type { CustomerFolder, CustomerTryOn } from '../../../lib/types'
 // Spec §2.8 folder detail: photo, editable measurements, every result with its
 // garment and size recommendation, Share / Download (all).
 export default function CustomerFolderScreen() {
+  useTheme()
   const { id } = useLocalSearchParams<{ id: string }>()
   const account = useAccountStore((st) => st.account)
 
@@ -33,7 +33,7 @@ export default function CustomerFolderScreen() {
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [meas, setMeas] = useState<MeasurementValues>(emptyMeasurementValues())
-  const [busy, setBusy] = useState<null | 'photo' | 'meas' | 'delete'>(null)
+  const [busy, setBusy] = useState<null | 'photo' | 'photos' | 'meas' | 'delete'>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [confirmResultId, setConfirmResultId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -123,6 +123,29 @@ export default function CustomerFolderScreen() {
       router.navigate('/store/customers')
     } catch (e: any) {
       setNotice(`Couldn't delete this customer — ${e?.message ?? 'please try again'}.`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Privacy → "Delete my photos": photo and every try-on go, measurements stay.
+  async function askDeletePhotos() {
+    if (!folder || account?.type !== 'b2b_company') return
+    const ok = await confirmDialog({
+      title: `Delete ${folder.customerName}’s photos?`,
+      body: `Their photo and all ${results.length} result${results.length === 1 ? '' : 's'} are removed permanently, on every device. Their measurements are kept. This can’t be undone.`,
+      confirmLabel: 'Delete photos', danger: true,
+    })
+    if (!ok) return
+    setBusy('photos')
+    setNotice(null)
+    try {
+      await deleteFolderPhotos(account.client.id, folder.id)
+      setSavedResults([])
+      await load()
+      toast('Their photos were deleted.')
+    } catch (e: any) {
+      setNotice(`Couldn't delete the photos — ${e?.message ?? 'please try again'}.`)
     } finally {
       setBusy(null)
     }
@@ -242,7 +265,7 @@ export default function CustomerFolderScreen() {
           action={Platform.OS === 'web' && images.length > 1 ? { label: 'Download all', onPress: downloadAll } : undefined}
         />
         {results.length === 0 ? (
-          <Card variant="sunken"><Text style={s.muted}>No try-ons yet. Upload a garment on Home and tap Try It On.</Text></Card>
+          <Card variant="sunken"><Text style={s.muted}>No try-ons yet. Upload a garment on Home and tap “Try it on”.</Text></Card>
         ) : (
           <View style={s.grid}>
             {results.map((r) => (
@@ -274,6 +297,18 @@ export default function CustomerFolderScreen() {
         )}
       </View>
 
+      <View style={{ gap: Space.base }}>
+        <SectionHeader title="Privacy" />
+        <View style={s.danger}>
+          <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
+            <Text style={s.cardTitle}>Delete my photos</Text>
+            <Text style={s.muted}>At the customer’s request: removes their photo and every try-on now, and keeps their measurements.</Text>
+          </View>
+          <PillButton label="Delete photos" icon="trash" variant="outline" size="md" onPress={askDeletePhotos}
+            disabled={!folder.photoUrl && results.length === 0} loading={busy === 'photos'} />
+        </View>
+      </View>
+
       <View style={s.danger}>
         <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
           <Text style={s.cardTitle}>Delete this customer</Text>
@@ -287,14 +322,15 @@ export default function CustomerFolderScreen() {
 
 /** A small round action on a result card. */
 function IconButton({ icon, label, onPress, danger }: { icon: IconName; label: string; onPress: () => void; danger?: boolean }) {
+  useTheme()
   return (
-    <TouchableOpacity onPress={onPress} style={[s.iconBtn, danger && s.iconBtnDanger]} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>
+    <TouchableOpacity onPress={onPress} style={[s.iconBtn, danger && s.iconBtnDanger]} {...hoverProps('icon')} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>
       <Icon name={icon} size={17} color={danger ? Colors.error : Colors.secondary} />
     </TouchableOpacity>
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   top: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xl },
   photoCol: { flexBasis: 280, flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: 380, gap: Space.md },
   photo: { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.xl, backgroundColor: Colors.bgSubtle },
@@ -311,7 +347,7 @@ const s = StyleSheet.create({
 
   measGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
   measItem: { flexBasis: 96, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, padding: Space.md, gap: 2 },
-  measValue: { ...Typography.h3, fontSize: 16 },
+  measValue: { ...Typography.h3 },
   measLabel: { ...Typography.caption },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
@@ -330,4 +366,4 @@ const s = StyleSheet.create({
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.base,
     borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: Space.lg, marginTop: Space.sm,
   },
-})
+}))

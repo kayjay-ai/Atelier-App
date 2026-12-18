@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from 'react'
 import { View, Text, FlatList, Image, Pressable, StyleSheet, useWindowDimensions } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { listFolders, useHiddenResults, availabilityLabel, expiringSoon, maskPhone, phoneMatches, SEARCH_INPUT_PROPS } from '../../lib/b2b'
-import { Colors, Typography, Space, Radius, Layout, Shadow } from '../../lib/theme'
-import { EmptyState, Icon, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Layout, Shadow, themed, useTheme } from '../../lib/theme'
+import { EmptyState, Icon, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import type { CustomerFolder } from '../../lib/types'
 
@@ -12,6 +12,7 @@ import type { CustomerFolder } from '../../lib/types'
 const PHONE_MAX = 520
 
 export default function CustomersScreen() {
+  const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const phone = width < PHONE_MAX
   const [folders, setFolders] = useState<CustomerFolder[]>([])
@@ -67,6 +68,8 @@ export default function CustomersScreen() {
         </View>
       ) : (
         <FlatList
+          // Rows draw again when light / dark changes.
+          extraData={scheme}
           key={columns}
           data={shown}
           numColumns={columns}
@@ -89,7 +92,7 @@ export default function CustomersScreen() {
             return (
               <View style={{ flex: 1 / columns }}>
                 <Pressable
-                  style={(st: any) => [s.card, st.hovered && s.cardHover]}
+                  style={(st: any) => [s.card, st.hovered && s.cardHover]} {...hoverProps('card')}
                   onPress={() => router.push(`/store/customer/${item.id}`)}
                   accessibilityRole="button" accessibilityLabel={`Open ${item.customerName}’s folder`}
                 >
@@ -118,7 +121,7 @@ export default function CustomersScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.bg },
   inner: { width: '100%', maxWidth: Layout.app + 64, alignSelf: 'center', paddingTop: Space.lg, gap: Space.md },
   head: { gap: Space.lg, marginBottom: Space.sm },
@@ -135,4 +138,4 @@ const s = StyleSheet.create({
   name: { ...Typography.h3 },
   meta: { ...Typography.caption },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xs, marginTop: 2 },
-})
+}))

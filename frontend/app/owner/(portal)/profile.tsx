@@ -2,22 +2,24 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet, useWindowDimensions, type TextInput } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import {
-  ApiError, changeOwnerPassword, sendOwnerPasswordCode, sendOwnerProfileCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
+  ApiError, changeOwnerPassword, deleteOwnerCompanyAccount, sendOwnerDeleteAccountCode, sendOwnerPasswordCode, sendOwnerProfileCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
   type NotifyPrefs, type OwnerNotificationCategory, type OwnerSession,
 } from '../../../lib/api'
 import {
   CATEGORY_META, copyText, fmtDate, ownerErrorText, passwordOk, relativeTime, signOutOwner, useOwnerStore,
 } from '../../../lib/owner'
-import { Colors, Typography, Space, Radius, Weight } from '../../../lib/theme'
-import { Icon, SWITCH_COLORS, Title, focusInput } from '../../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
+import { HoverLine, Icon, SWITCH_COLORS, Title, focusInput, hoverProps } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { SupportCard } from '../../../components/SupportCard'
+import { AppearanceCard } from '../../../components/AppearanceCard'
 import { DataTermsCard } from '../../../components/owner/DataTermsCard'
 import { Banner, Btn, Card, Field, PasswordChecklist, PasswordField, Pill, Skeleton, confirmDialog, toast, WIDE } from '../../../components/owner/kit'
 
 // ─── Profile: who the owner is, their organization, security, notifications ──
 
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: string }) {
+  useTheme()
   return (
     <View style={p.row}>
       <View style={{ flex: 1 }}>
@@ -30,13 +32,15 @@ function Row({ label, children, note }: { label: string; children: ReactNode; no
 }
 
 function Copyable({ value, what }: { value: string; what: string }) {
+  useTheme()
   return (
     <TouchableOpacity
-      style={p.copy} accessibilityRole="button" accessibilityLabel={`Copy ${what}`}
+      style={p.copy} accessibilityRole="button" {...hoverProps('linkline')} accessibilityLabel={`Copy ${what}`}
       onPress={async () => { const r = await copyText(value); if (r === 'copied') toast(`${what} copied.`) }}
     >
       <Text style={p.mono} selectable numberOfLines={1}>{value}</Text>
       <Icon name="copy" size={14} color={Colors.textMuted} />
+      <HoverLine color={Colors.textMuted} bottom={-2} />
     </TouchableOpacity>
   )
 }
@@ -57,6 +61,7 @@ const CODE_ERRORS = ['wrong_code', 'expired', 'too_many_tries', 'code_required']
 const OPTIONAL: OwnerNotificationCategory[] = ['purchases', 'payments', 'store_activity', 'deals', 'gift_cards']
 
 export default function OwnerProfile() {
+  useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
   const { section } = useLocalSearchParams<{ section?: string }>()
@@ -90,6 +95,14 @@ export default function OwnerProfile() {
   const [resendIn, setResendIn] = useCountdown()
   const [pwBusy, setPwBusy] = useState(false)
   const [pwErr, setPwErr] = useState<{ field?: string; text: string } | null>(null)
+  // Delete company account: type the company's name, then an emailed code.
+  const [delStep, setDelStep] = useState<'start' | 'confirm'>('start')
+  const [delName, setDelName] = useState('')
+  const [delCode, setDelCode] = useState('')
+  const [delSentTo, setDelSentTo] = useState('')
+  const [delResendIn, setDelResendIn] = useCountdown()
+  const [delBusy, setDelBusy] = useState(false)
+  const [delErr, setDelErr] = useState<{ field?: 'name' | 'code'; text: string } | null>(null)
   const [sessions, setSessions] = useState<OwnerSession[] | null>(null)
   const [sessErr, setSessErr] = useState<string | null>(null)
 
@@ -206,6 +219,57 @@ export default function OwnerProfile() {
     }
   }
 
+  // The name to type: the company's registered name (what the server checks).
+  const companyName = me.organization.legalName || me.organization.name
+
+  async function sendDeleteCode(again = false) {
+    if (again && delResendIn > 0) return
+    setDelErr(null)
+    if (!again) {
+      const ok = await confirmDialog({
+        title: 'Delete your company account?',
+        body: `Every store of ${companyName} is closed, all remaining credits (top-up credits too) are lost, and your customers’ photos and try-ons are deleted. This can’t be undone. We’ll email you a code to confirm.`,
+        confirmLabel: 'Continue', danger: true,
+      })
+      if (!ok) return
+      setDelBusy(true)
+    }
+    try {
+      const r = await sendOwnerDeleteAccountCode()
+      setDelSentTo(r.maskedEmail); setDelResendIn(r.resendInSec); setDelCode('')
+      setDelStep('confirm')
+      if (again) toast('A new code is on its way. Older codes no longer work.')
+    } catch (e) {
+      setDelErr({ text: ownerErrorText(e) })
+    } finally {
+      setDelBusy(false)
+    }
+  }
+
+  function cancelDelete() {
+    setDelStep('start'); setDelName(''); setDelCode(''); setDelErr(null)
+  }
+
+  async function deleteAccount() {
+    setDelErr(null)
+    if (delName.trim().replace(/\s+/g, ' ').toLowerCase() !== companyName.trim().replace(/\s+/g, ' ').toLowerCase()) {
+      setDelErr({ field: 'name', text: `Type ${companyName} exactly as shown.` }); return
+    }
+    if (delCode.length !== 6) { setDelErr({ field: 'code', text: 'Enter the 6-digit code from the email.' }); return }
+    setDelBusy(true)
+    try {
+      await deleteOwnerCompanyAccount(delName.trim(), delCode)
+      toast('Your company account was deleted.')
+      await signOutOwner()
+      router.replace('/owner/login')
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null
+      const field = code && CODE_ERRORS.includes(code) ? 'code' : code === 'wrong_name' ? 'name' : undefined
+      setDelErr({ field, text: ownerErrorText(e) })
+      setDelBusy(false)
+    }
+  }
+
   /** The email to Atelier support, with what support needs to find the account. */
   function supportDraft() {
     const org = me!.organization
@@ -293,9 +357,10 @@ export default function OwnerProfile() {
           <Row label="Owner ID" note="Quote it in support requests"><Copyable value={me.owner.id} what="Owner ID" /></Row>
           <Row label="Account activated on"><Text style={p.value}>{fmtDate(me.owner.activatedAt)}</Text></Row>
           <Row label="Total stores">
-            <TouchableOpacity onPress={() => router.navigate('/owner/home')} accessibilityRole="link" style={p.copy}>
-              <Text style={[p.value, { textDecorationLine: 'underline' }]}>{me.totalStores}</Text>
+            <TouchableOpacity onPress={() => router.navigate('/owner/home')} accessibilityRole="link" style={p.copy} {...hoverProps('linkline')}>
+              <Text style={p.value}>{me.totalStores}</Text>
               <Icon name="chevron" size={16} color={Colors.textMuted} />
+              <HoverLine color={Colors.text} bottom={-2} />
             </TouchableOpacity>
           </Row>
         </View>
@@ -363,10 +428,11 @@ export default function OwnerProfile() {
           </View>
 
           <View style={p.divider} />
-          <TouchableOpacity style={p.logout} accessibilityRole="button" activeOpacity={0.7}
+          <TouchableOpacity style={p.logout} accessibilityRole="button" activeOpacity={0.7} {...hoverProps('linkline')}
             onPress={async () => { await signOutOwner(); router.replace('/owner/login') }}>
             <Icon name="logout" size={20} color={Colors.error} />
             <Text style={p.logoutText}>Log out</Text>
+            <HoverLine color={Colors.error} bottom={Space.sm - 2} />
           </TouchableOpacity>
         </Card>
       </View>
@@ -416,8 +482,50 @@ export default function OwnerProfile() {
         </View>
       </Card>
 
+      {/* Light / dark */}
+      <AppearanceCard />
+
       {/* The organization's Customer Data Protection Terms: accept, or who accepted and when */}
       <DataTermsCard />
+
+      {/* Delete company account (Customer Data Protection Terms; Terms 7.4) */}
+      <Card>
+        <Text style={p.section}>Delete company account</Text>
+        <Text style={p.hint}>
+          Closes every store of {companyName} for good. All remaining credits, including top-up credits, are lost and can’t be
+          restored or moved. Automatic renewals stop, your customers’ photos and try-ons are deleted, and every store and owner login is
+          signed out. We keep payment and invoice records for eight years, as the law requires.
+        </Text>
+        {delStep === 'start' ? (
+          <>
+            {delErr && <View style={{ marginTop: Space.sm }}><Banner text={delErr.text} /></View>}
+            <View style={p.saveRow}>
+              <Btn small kind="danger" label="Delete company account" loading={delBusy} onPress={() => sendDeleteCode()} />
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={{ marginTop: Space.sm }}>
+              <Banner tone="info" text={`We sent a 6-digit code to ${delSentTo || me.owner.email}. Check your inbox (and spam). It expires in 10 minutes.`} />
+            </View>
+            <Field label={`Type ${companyName} to confirm`} value={delName} onChangeText={(v) => { setDelName(v); setDelErr(null) }}
+              autoCapitalize="none" autoCorrect={false} error={delErr?.field === 'name' ? delErr.text : null} />
+            <Field label="Code from the email" value={delCode}
+              onChangeText={(v) => { setDelCode(v.replace(/\D/g, '').slice(0, 6)); setDelErr(null) }}
+              placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code"
+              error={delErr?.field === 'code' ? delErr.text : null} />
+            <Text style={[p.hint, delResendIn > 0 ? null : p.link]} onPress={() => sendDeleteCode(true)} accessibilityRole="button">
+              {delResendIn > 0 ? `Send a new code in ${delResendIn}s` : 'Send a new code'}
+            </Text>
+            {delErr && !delErr.field && <View style={{ marginTop: Space.sm }}><Banner text={delErr.text} /></View>}
+            <View style={p.saveRow}>
+              <Btn small kind="ghost" label="Cancel" onPress={cancelDelete} disabled={delBusy} />
+              <Btn small kind="danger" label="Delete for good" loading={delBusy} onPress={deleteAccount}
+                disabled={delCode.length !== 6 || !delName.trim()} />
+            </View>
+          </>
+        )}
+      </Card>
 
       {/* Help & support: support, the privacy contact and the policies */}
       <SupportCard business supportDraft={supportDraft()}
@@ -427,12 +535,11 @@ export default function OwnerProfile() {
   )
 }
 
-const p = StyleSheet.create({
+const p = themed(() => StyleSheet.create({
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
   device: { ...Typography.bodySmall, ...Weight.semibold },
-  title: { ...Typography.h1 },
   section: { ...Typography.h3 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md },
   sub: { ...Typography.label, marginTop: Space.md },
@@ -456,4 +563,4 @@ const p = StyleSheet.create({
   logoutText: { ...Typography.button, fontSize: 15, color: Colors.error },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   toggleLabel: { ...Typography.bodySmall, ...Weight.semibold, flex: 1 },
-})
+}))

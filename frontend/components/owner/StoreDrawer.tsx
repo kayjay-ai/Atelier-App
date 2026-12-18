@@ -4,8 +4,8 @@ import {
 } from 'react-native'
 import { changeOwnerStorePlan, fetchOwnerStore, type B2BPlanAction, type B2BPlanControls, type OwnerStoreDetail } from '../../lib/api'
 import { copyText, fmtDate, inr, num, ownerErrorText, preActive, relativeTime } from '../../lib/owner'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
-import { Icon } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
+import { HoverLine, Icon, Title, hoverProps } from '../../lib/ui'
 import { composeEmail } from '../../lib/emailChooser'
 import { Banner, Btn, Pill, Skeleton, StatusPill, confirmDialog, promptDialog, toast } from './kit'
 import { storeActions } from './storeActions'
@@ -27,6 +27,7 @@ const deviceType = (t: string) => {
 
 /** Daily credits used over the last 30 days: a line on the web, bars on iPad / phone. */
 function UsageChart({ data }: { data: { day: string; used: number }[] }) {
+  useTheme()
   const max = Math.max(1, ...data.map((d) => d.used))
   const total = data.reduce((n, d) => n + d.used, 0)
   const label = `Credits used per day, last 30 days: ${num(total)} in total, at most ${num(max)} in a day.`
@@ -67,6 +68,7 @@ function UsageChart({ data }: { data: { day: string; used: number }[] }) {
 }
 
 function Row({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+  useTheme()
   return (
     <View style={d.kv}>
       <Text style={d.kvLabel}>{label}</Text>
@@ -85,6 +87,7 @@ function Row({ label, value, mono }: { label: string; value: React.ReactNode; mo
 function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
   storeId: string; storeName: string; c: B2BPlanControls; endsAt: string | null; onDone: (d: OwnerStoreDetail) => void
 }) {
+  useTheme()
   const [busy, setBusy] = useState(false)
   const cycleEnd = fmtDate(c.endsAt ?? endsAt)
   const releaseOn = endsAt ? fmtDate(new Date(Date.parse(endsAt) - c.releaseDays * 86_400_000).toISOString()) : '—'
@@ -103,21 +106,21 @@ function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
   const cancel = async () => {
     if (await confirmDialog({
       title: `Cancel ${storeName}’s plan?`,
-      body: `The plan won’t renew and won’t be charged for the next billing period. The store keeps using its credits until ${cycleEnd}; after that, try-ons stop until a plan is chosen again. This can be undone until ${cycleEnd}.`,
+      body: `The plan won’t renew and won’t be charged for the next billing period (automatic renewal stops). The store keeps using its credits until ${cycleEnd}; after that, try-ons stop until a plan is chosen again. This can be undone until ${cycleEnd}.`,
       confirmLabel: 'Cancel plan', cancelLabel: 'Keep plan', danger: true,
     })) act('cancel', `${storeName}’s plan is cancelled. It ends on ${cycleEnd}.`)
   }
   const pause = async () => {
     if (await confirmDialog({
-      title: `Pause ${storeName}?`,
-      body: `No one at the store can use Atelier’s features until it’s resumed, and its credits are put on hold. Pausing doesn’t stop the billing cycle: plan credits still expire on ${cycleEnd}. Top-up credits are kept.`,
+      title: `Pause ${storeName}’s plan credits?`,
+      body: `The store can’t spend its plan credits until they’re resumed. Top-up credits can still be used. Pausing doesn’t stop the billing cycle: plan credits still expire on ${cycleEnd}.`,
       confirmLabel: 'Pause store',
-    })) act('pause', `${storeName} is paused.`)
+    })) act('pause', `${storeName}’s plan credits are paused.`)
   }
   const reserve = async () => {
     const value = await promptDialog({
-      title: 'Reserve credits',
-      body: `Set credits aside for the end of ${storeName}’s cycle. Try-ons can’t use them until ${releaseOn}, when they unlock by themselves.`,
+      title: 'Reserve plan credits',
+      body: `Set plan credits aside for the end of ${storeName}’s cycle. Try-ons can’t use them until ${releaseOn}, when they unlock by themselves.`,
       confirmLabel: 'Reserve',
       input: {
         label: `Credits to reserve (up to ${num(c.reserveMax)})`,
@@ -125,7 +128,7 @@ function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
         keyboardType: 'number-pad',
         validate: (v) => {
           if (!/^\d+$/.test(v) || Number(v) < 1) return 'Enter a whole number of credits.'
-          if (Number(v) > c.reserveMax) return `The store has ${num(c.reserveMax)} credits to reserve from.`
+          if (Number(v) > c.reserveMax) return `The store has ${num(c.reserveMax)} plan credits to reserve from.`
           return null
         },
       },
@@ -136,7 +139,7 @@ function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
   return (
     <View style={d.card}>
       <Row label="Plan" value={c.cancelledAt ? `Cancelled · ends ${cycleEnd}` : c.canCancel ? `Renews ${cycleEnd}` : '—'} />
-      <Row label="Store" value={c.paused ? `Paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}` : 'Running'} />
+      <Row label="Plan credits" value={c.paused ? `Paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}` : 'In use'} />
       <Row label="Reserved credits" value={c.reservedCredits > 0 ? `${num(c.reservedCredits)} until ${fmtDate(c.reserveReleasesAt)}` : 'None'} />
       <View style={[d.actions, { marginTop: Space.xs }]}>
         {c.canCancel && <Btn small kind="ghost" label="Cancel plan" disabled={busy} onPress={cancel} />}
@@ -151,14 +154,15 @@ function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
           onPress={() => act('reserve', 'The reserved credits are released.', 0)} />}
       </View>
       <Text style={d.caption}>
-        Cancelling stops the plan at the end of its billing period. Pausing turns Atelier off at the store without stopping the cycle.
-        Reserved credits unlock {c.releaseDays} days before the cycle ends.
+        Cancelling stops the plan (and its automatic renewal) at the end of its billing period. Pausing holds the plan credits
+        without stopping the cycle; top-up credits stay usable. Reserved plan credits unlock {c.releaseDays} days before the cycle ends.
       </Text>
     </View>
   )
 }
 
 function Section({ title, children, onLayout }: { title: string; children: React.ReactNode; onLayout?: (y: number) => void }) {
+  useTheme()
   return (
     <View style={d.section} onLayout={(e) => onLayout?.(e.nativeEvent.layout.y)}>
       <Text style={d.sectionTitle} accessibilityRole="header">{title}</Text>
@@ -170,6 +174,7 @@ function Section({ title, children, onLayout }: { title: string; children: React
 export function StoreDrawer({ storeId, section, onClose, onChanged }: {
   storeId: string | null; section?: DrawerSection | null; onClose: () => void; onChanged: () => void
 }) {
+  useTheme()
   const { width } = useWindowDimensions()
   const panelW = Math.min(560, width)
   const slide = useRef(new Animated.Value(panelW)).current
@@ -221,7 +226,7 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
         <Animated.View style={[d.panel, { width: panelW, transform: [{ translateX: slide }] }]} accessibilityViewIsModal>
           <View style={d.top}>
             <Text style={d.topLabel}>STORE DETAILS</Text>
-            <TouchableOpacity onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8}>
+            <TouchableOpacity onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} {...hoverProps('icon')}>
               <Icon name="close" size={22} color={Colors.text} />
             </TouchableOpacity>
           </View>
@@ -238,7 +243,7 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
             {st && detail && (
               <>
                 <View style={{ gap: Space.xs }}>
-                  <Text style={d.name}>{st.name}</Text>
+                  <Title size="h2">{st.name}</Title>
                   <Text style={d.muted}>{[st.address, st.location, st.pincode].filter(Boolean).join(', ') || '—'}</Text>
                   <View style={{ flexDirection: 'row', gap: Space.sm, alignItems: 'center', marginTop: Space.xs }}>
                     <StatusPill status={st.status} />
@@ -249,11 +254,12 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
                 <View style={d.card}>
                   <Row label="Store ID" value={(
                     <TouchableOpacity
-                      style={d.copy} accessibilityRole="button" accessibilityLabel={`Copy store ID ${st.id}`}
+                      style={d.copy} accessibilityRole="button" {...hoverProps('linkline')} accessibilityLabel={`Copy store ID ${st.id}`}
                       onPress={async () => { if (await copyText(st.id) === 'copied') toast('Store ID copied.') }}
                     >
                       <Text style={[d.kvValue, d.mono]} selectable>{st.id}</Text>
                       <Icon name="copy" size={14} color={Colors.textMuted} />
+                      <HoverLine color={Colors.textMuted} bottom={-2} />
                     </TouchableOpacity>
                   )} />
                   <Row label="Manager" value={[st.managerName, st.managerEmail].filter(Boolean).join(' · ') || '—'} />
@@ -342,7 +348,7 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
                             </View>
                             <View style={[d.payCellBox, { width: PAY_W[5] }]}>
                               {p.invoiceUrl
-                                ? <TouchableOpacity onPress={() => Linking.openURL(p.invoiceUrl!)} accessibilityRole="link"><Text style={d.link}>Download</Text></TouchableOpacity>
+                                ? <TouchableOpacity onPress={() => Linking.openURL(p.invoiceUrl!)} accessibilityRole="link" {...hoverProps('link')}><Text style={d.link}>Download</Text></TouchableOpacity>
                                 : <Text style={d.payCell}>—</Text>}
                             </View>
                           </View>
@@ -362,9 +368,9 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
 
 const PAY_W = [88, 128, 80, 72, 80, 64] // fits the 560-wide drawer; scrolls sideways on phones
 
-const d = StyleSheet.create({
+const d = themed(() => StyleSheet.create({
   root: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end' },
-  scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(42,39,37,0.28)' },
+  scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(40,32,26,0.28)' },
   panel: { height: '100%', backgroundColor: Colors.bg, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 24, elevation: 24 },
   top: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Space.lg,
@@ -372,7 +378,6 @@ const d = StyleSheet.create({
   },
   topLabel: { ...Typography.label, color: Colors.primary, letterSpacing: 2 },
   body: { padding: Space.lg, gap: Space.lg, paddingBottom: Space.xxl },
-  name: { ...Typography.h2 },
   muted: { ...Typography.bodySmall, color: Colors.textMuted },
   caption: { ...Typography.caption, color: Colors.textMuted },
   label: { ...Typography.label },
@@ -399,4 +404,4 @@ const d = StyleSheet.create({
   payCell: { ...Typography.caption, color: Colors.text, paddingRight: Space.sm },
   payCellBox: { paddingRight: Space.sm },
   link: { ...Typography.caption, color: Colors.secondary, ...Weight.semibold, textDecorationLine: 'underline' },
-})
+}))

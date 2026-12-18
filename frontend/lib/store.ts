@@ -19,6 +19,10 @@ interface ProfileState {
   dateOfBirth: string | null       // YYYY-MM-DD
   /** True when the profile row was read and has the date_of_birth column (b2c-app.sql). */
   dobTracked: boolean
+  /** When the shopper confirmed 18+ and agreed to photo and measurement processing; null = not yet / withdrawn. */
+  consentAt: string | null
+  /** True when the profile row has the consent columns (shopper-consent.sql). */
+  consentTracked: boolean
   notifyEmail: boolean
   notifyPush: boolean
   measurements: Measurements | null
@@ -29,7 +33,7 @@ interface ProfileState {
   setPhotoUri: (uri: string | null) => void
   setColorAnalysis: (c: ColorAnalysisResult) => void
   setStyleReport: (r: StyleReport) => void
-  setAccount: (a: Partial<Pick<ProfileState, 'name' | 'dateOfBirth' | 'notifyEmail' | 'notifyPush'>>) => void
+  setAccount: (a: Partial<Pick<ProfileState, 'name' | 'dateOfBirth' | 'consentAt' | 'notifyEmail' | 'notifyPush'>>) => void
   setOwner: (id: string | null) => void
   /** Load the profile from Supabase for this user (no-op if already loaded). */
   hydrate: (userId: string, force?: boolean) => Promise<void>
@@ -37,7 +41,7 @@ interface ProfileState {
 }
 
 const EMPTY_PROFILE = {
-  loaded: false, name: null, dateOfBirth: null, dobTracked: false, notifyEmail: true, notifyPush: true,
+  loaded: false, name: null, dateOfBirth: null, dobTracked: false, consentAt: null, consentTracked: false, notifyEmail: true, notifyPush: true,
   measurements: null, photoUri: null, colorAnalysis: null, styleReport: null,
 }
 
@@ -60,6 +64,8 @@ export const useProfileStore = create<ProfileState>()((set, get) => ({
       name: remote?.name ?? null,
       dateOfBirth: remote?.dateOfBirth ?? null,
       dobTracked: !!remote?.hasAccountColumns,
+      consentAt: remote?.consentAt ?? null,
+      consentTracked: !!remote?.hasConsentColumns,
       notifyEmail: remote?.notifyEmail ?? true,
       notifyPush: remote?.notifyPush ?? true,
       measurements: remote?.measurements ?? get().measurements,
@@ -100,10 +106,19 @@ interface MembershipState {
   setMembership: (m: Membership | null) => void
 }
 
-export const useMembershipStore = create<MembershipState>((set) => ({
+export const useMembershipStore = create<MembershipState>((set, get) => ({
   membership: null,
   loading: false,
-  setMembership: (m) => set({ membership: m }),
+  // Only GET /api/membership says which credits expire next: keep it (capped
+  // at the new balance) when another answer updates the membership.
+  setMembership: (m) => {
+    const prev = get().membership?.expiring
+    if (m && !('expiring' in m) && prev) {
+      const credits = Math.min(prev.credits, Math.max(0, m.creditsBalance ?? 0))
+      m = { ...m, expiring: credits > 0 ? { ...prev, credits } : null }
+    }
+    set({ membership: m })
+  },
   refresh: async () => {
     set({ loading: true })
     const m = await fetchMembership()

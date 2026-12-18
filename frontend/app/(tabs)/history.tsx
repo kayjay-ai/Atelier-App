@@ -7,10 +7,9 @@ import {
 import { useGarmentStore, useMembershipStore, useProfileStore, isPremium } from '../../lib/store'
 import { getCurrentUserId, listTryOnsFromCloud, deleteTryOnFromCloud } from '../../lib/supabaseStorage'
 import { downloadImage as nativeSave, shareImage } from '../../lib/shareImage'
-import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, FONT_DISPLAY } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast,
-} from '../../lib/ui'
+  Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import type { GarmentCheck } from '../../lib/types'
 
@@ -48,7 +47,7 @@ function renderForExport(imageUri: string, watermark: boolean): Promise<Blob> {
       if (watermark) {
         const fontSize = Math.max(14, Math.floor(img.naturalWidth * 0.038))
         ctx.save()
-        ctx.font = `${fontSize}px "Palatino Linotype", Palatino, Georgia, serif`
+        ctx.font = `${fontSize}px "Alta", "Palatino Linotype", Palatino, Georgia, serif`
         ctx.fillStyle = 'rgba(255,255,255,0.22)'
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
@@ -89,12 +88,13 @@ async function exportImage(kind: 'download' | 'share', imageUri: string, clean: 
 
 // ─── List card ────────────────────────────────────────────────────────────────
 function HistoryCard({ item, onOpen }: { item: GarmentCheck; onOpen: () => void }) {
+  useTheme()
   const tryOn = tryOnOf(item)
   const garment = item.garment.imageBase64 || null
   const v = item.verdictResult
   return (
     <Pressable
-      style={(st: any) => [s.card, st.hovered && s.cardHover]} onPress={onOpen}
+      style={(st: any) => [s.card, st.hovered && s.cardHover]} onPress={onOpen} {...hoverProps('card')}
       accessibilityRole="button" accessibilityLabel={`${item.garment.name || 'Garment'}. Open details`}
     >
       <View style={s.thumbs}>
@@ -110,7 +110,7 @@ function HistoryCard({ item, onOpen }: { item: GarmentCheck; onOpen: () => void 
         )}
       </View>
       <View style={s.cardBody}>
-        <Text {...displayProps(15)} style={s.source} numberOfLines={1}>{sourceLine(item).toUpperCase()}</Text>
+        <Text style={s.source} numberOfLines={1}>{sourceLine(item).toUpperCase()}</Text>
         <Text style={s.name} numberOfLines={2}>{item.garment.name || 'Garment'}</Text>
         <Text style={s.date}>{new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
         <View style={s.pills}>
@@ -128,6 +128,7 @@ function HistoryCard({ item, onOpen }: { item: GarmentCheck; onOpen: () => void 
 function HistoryDetail({
   item, clean, onClose, onDelete,
 }: { item: GarmentCheck; clean: boolean; onClose: () => void; onDelete: () => Promise<void> }) {
+  useTheme()
   const userPhoto = useProfileStore((st) => st.photoUri)
   const tryOn = tryOnOf(item)
   const [view, setView] = useState<'tryon' | 'original'>('tryon')
@@ -165,7 +166,7 @@ function HistoryDetail({
         <SafeAreaView style={d.sheet}>
           <View style={d.header}>
             <Text style={d.title} numberOfLines={1}>{item.garment.name || 'Garment'}</Text>
-            <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={d.close}>
+            <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={d.close} {...hoverProps('icon')}>
               <Icon name="close" size={20} color={Colors.text} />
             </TouchableOpacity>
           </View>
@@ -240,6 +241,7 @@ function HistoryDetail({
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 export default function HistoryScreen() {
+  const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const store = useGarmentStore()
   const { membership } = useMembershipStore()
@@ -283,7 +285,11 @@ export default function HistoryScreen() {
   }, [loadCloud]))
 
   const localIds = new Set(store.checks.map((c) => c.id))
+  // Only try-ons belong here. Home keeps every piece you add this session (for
+  // the try-on cache), so a piece that was added and removed without being
+  // tried on is left out.
   const merged = [...store.checks, ...cloudChecks.filter((c) => !localIds.has(c.id))]
+    .filter((c) => !!c.tryOnResult?.image)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const shown = merged.filter((c) =>
     filter === 'all' ? true : filter === 'links' ? c.garment.source === 'url' : c.garment.source !== 'url')
@@ -311,6 +317,8 @@ export default function HistoryScreen() {
   return (
     <View style={s.safe}>
       <FlatList
+        // Rows draw again when light / dark changes.
+        extraData={scheme}
         key={columns}
         data={shown}
         numColumns={columns}
@@ -321,7 +329,7 @@ export default function HistoryScreen() {
         ListFooterComponentStyle={s.footer}
         ListHeaderComponent={
           <View style={s.headerWrap}>
-            <PageHeader title="History" subtitle="Every fitting, newest first." />
+            <PageHeader title="History" subtitle="Every try-on, newest first." />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
               {([['all', 'All'], ['links', 'From links'], ['screenshots', 'From screenshots']] as const).map(([k, label]) => (
                 <Chip key={k} label={label} count={counts[k]} selected={filter === k} onPress={() => setFilter(k)} />
@@ -331,11 +339,11 @@ export default function HistoryScreen() {
         }
         ListEmptyComponent={
           merged.length ? (
-            <EmptyState icon="filter" title="Nothing here yet" body="No fittings match this filter."
+            <EmptyState icon="filter" title="Nothing here yet" body="No try-ons match this filter."
               secondary={{ label: 'Show all fittings', onPress: () => setFilter('all') }} />
           ) : (
-            <EmptyState icon="tryOn" title="No fittings yet"
-              body={userId ? 'Add a piece on Home and try it on. Every fitting is kept here.' : 'Sign in to keep your fittings on every device.'}
+            <EmptyState icon="tryOn" title="No try-ons yet"
+              body={userId ? 'Add a piece on Home and try it on. Every try-on is kept here.' : 'Sign in to keep your try-ons on every device.'}
               action={userId ? { label: 'Add a piece', icon: 'upload', onPress: () => router.navigate('/(tabs)') } : { label: 'Sign in', onPress: () => router.push('/auth') }} />
           )
         }
@@ -346,7 +354,7 @@ export default function HistoryScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   list: { flexGrow: 1, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg, width: '100%', alignSelf: 'center' },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
@@ -367,13 +375,13 @@ const s = StyleSheet.create({
   thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
 
   cardBody: { flex: 1, paddingVertical: Space.md, paddingHorizontal: Space.base, gap: 3, minWidth: 0, justifyContent: 'center' },
-  source:   { fontFamily: FONT_DISPLAY, fontSize: 15, lineHeight: 19, letterSpacing: 1.5, color: Colors.text },
-  name:     { ...Typography.bodySmall, ...Weight.medium, fontSize: 14 },
+  source:   { ...Typography.label },
+  name:     { ...Typography.body, ...Weight.medium },
   date:     { ...Typography.caption },
   pills:    { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xs, marginTop: Space.xs },
-})
+}))
 
-const d = StyleSheet.create({
+const d = themed(() => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: Colors.scrim, alignItems: 'center', justifyContent: 'center', padding: Space.base },
   sheet:    { width: '100%', maxWidth: 960, maxHeight: '100%', flex: 1, backgroundColor: Colors.bg, borderRadius: Radius.xl, overflow: 'hidden', ...Shadow.pop },
   header:   { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle, backgroundColor: Colors.bgCard },
@@ -395,6 +403,6 @@ const d = StyleSheet.create({
   bodyStrong: { ...Typography.body, ...Weight.semibold },
   muted:   { ...Typography.bodySmall, color: Colors.textMuted, lineHeight: 21 },
   garmentThumb: { width: 64, height: 86, borderRadius: Radius.sm, backgroundColor: Colors.bgSubtle },
-  size:    { ...Typography.numeral, fontSize: 48, lineHeight: 52 },
-  verdictLine: { ...Typography.h3, fontSize: 16, lineHeight: 24 },
-})
+  size:    { ...Typography.numeral, fontSize: 64, lineHeight: 68 },
+  verdictLine: { ...Typography.h3 },
+}))

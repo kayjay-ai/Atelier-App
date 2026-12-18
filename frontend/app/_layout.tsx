@@ -1,16 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Platform, View } from 'react-native'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
-import { Montserrat_400Regular } from '@expo-google-fonts/montserrat/400Regular'
-import { Montserrat_500Medium } from '@expo-google-fonts/montserrat/500Medium'
-import { Montserrat_600SemiBold } from '@expo-google-fonts/montserrat/600SemiBold'
-import { Italiana_400Regular } from '@expo-google-fonts/italiana/400Regular'
-import { Colors, NATIVE_FONTS } from '../lib/theme'
+import { Colors, NATIVE_FONTS, loadSavedColorScheme, setColorScheme, useTheme } from '../lib/theme'
 import { DialogHost, ToastHost } from '../lib/ui'
 import { EmailChooserHost } from '../lib/emailChooser'
 import { WebCameraHost } from '../lib/webCamera'
+import { ThemeVeil } from '../lib/themeTransition'
 import { supabase } from '../lib/supabaseClient'
 import { useAccountStore } from '../lib/account'
 import { useStoreSession } from '../lib/b2b'
@@ -20,14 +17,31 @@ import { useProfileStore, useGarmentStore, useMembershipStore, useTryOnCacheStor
 
 // The typefaces on iPad / phone (the web loads them through CSS in +html.tsx).
 const NATIVE_FONT_FILES: Record<string, number> = Platform.OS === 'web' ? {} : {
-  [NATIVE_FONTS.regular]: Montserrat_400Regular,
-  [NATIVE_FONTS.medium]: Montserrat_500Medium,
-  [NATIVE_FONTS.semibold]: Montserrat_600SemiBold,
-  [NATIVE_FONTS.display]: Italiana_400Regular,
+  [NATIVE_FONTS.regular]: require('../assets/fonts/Outfit-Regular.ttf'),
+  [NATIVE_FONTS.medium]: require('../assets/fonts/Outfit-Medium.ttf'),
+  [NATIVE_FONTS.semibold]: require('../assets/fonts/Outfit-SemiBold.ttf'),
+  [NATIVE_FONTS.display]: require('../assets/fonts/Alta-Regular.otf'),
 }
 
 export default function RootLayout() {
+  const { dark } = useTheme()
   const [fontsLoaded, fontError] = useFonts(NATIVE_FONT_FILES)
+  // The light / dark choice saved on this device. Native waits for it (a
+  // moment, with the fonts) so nothing is drawn in the wrong scheme. The web
+  // draws light first, as the static HTML was, then switches.
+  const [schemeReady, setSchemeReady] = useState(Platform.OS === 'web')
+  useEffect(() => {
+    let live = true
+    loadSavedColorScheme().then((saved) => {
+      if (!live) return
+      setColorScheme(saved ?? 'light', { remember: false })
+      setSchemeReady(true)
+      if (Platform.OS === 'web') {
+        requestAnimationFrame(() => document.documentElement.setAttribute('data-theme-ready', ''))
+      }
+    })
+    return () => { live = false }
+  }, [])
 
   // A different login on the same device must never inherit the previous
   // account's interface (B2B ↔ B2C) or in-store working state.
@@ -50,13 +64,13 @@ export default function RootLayout() {
 
   // Native: wait for the typefaces (a moment, from the app bundle) so text
   // never reflows; a font that fails to load falls back to the system face.
-  if (Platform.OS !== 'web' && !fontsLoaded && !fontError) {
+  if (Platform.OS !== 'web' && ((!fontsLoaded && !fontError) || !schemeReady)) {
     return <View style={{ flex: 1, backgroundColor: Colors.bg }} />
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
-      <StatusBar style="dark" />
+      <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, animation: Platform.OS === 'web' ? 'none' : 'fade', contentStyle: { backgroundColor: Colors.bg } }}>
         <Stack.Screen name="index"  options={{ headerShown: false }} />
         <Stack.Screen name="auth"   options={{ headerShown: false }} />
@@ -73,6 +87,8 @@ export default function RootLayout() {
       <DialogHost />
       <EmailChooserHost />
       <WebCameraHost />
+      {/* Eases the change between light and dark (lib/themeTransition). */}
+      <ThemeVeil />
     </View>
   )
 }

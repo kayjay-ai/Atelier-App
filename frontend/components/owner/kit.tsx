@@ -7,10 +7,9 @@ import {
   View, Text, TextInput, TouchableOpacity, Pressable, Modal, StyleSheet, ScrollView, useWindowDimensions,
   type StyleProp, type ViewStyle,
 } from 'react-native'
-import { Colors, Typography, Space, Radius, Shadow, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Icon, PillButton, Notice, TextLink, useSelectAllOnDoubleTap, type IconName, type NoticeTone,
-} from '../../lib/ui'
+  Icon, PillButton, Notice, TextLink, useSelectAllOnDoubleTap, type IconName, type NoticeTone, hoverProps } from '../../lib/ui'
 import { PASSWORD_RULES, STATUS_META, TONES, type Tone } from '../../lib/owner'
 import type { OwnerStoreStatus } from '../../lib/api'
 
@@ -31,6 +30,7 @@ export function Btn({
   label: string; onPress: () => void; kind?: BtnKind; icon?: IconName
   loading?: boolean; disabled?: boolean; small?: boolean; style?: StyleProp<ViewStyle>
 }) {
+  useTheme()
   return (
     <PillButton label={label} onPress={onPress} variant={VARIANT[kind]} size={small ? 'sm' : 'md'}
       icon={icon} loading={loading} disabled={disabled} style={style} />
@@ -38,17 +38,20 @@ export function Btn({
 }
 
 export function LinkText({ label, onPress, style }: { label: string; onPress: () => void; style?: StyleProp<ViewStyle> }) {
+  useTheme()
   return <TextLink label={label} onPress={onPress} style={style} />
 }
 
 export function Banner({ tone = 'error', text, actionLabel, onAction }: {
   tone?: NoticeTone; text: string; actionLabel?: string; onAction?: () => void
 }) {
+  useTheme()
   return <Notice tone={tone} text={text} actionLabel={actionLabel} onAction={onAction} />
 }
 
 /** The live password checklist (same rules as the API). */
 export function PasswordChecklist({ password }: { password: string }) {
+  useTheme()
   return (
     <View style={k.checklist} accessibilityLabel="Password rules">
       {PASSWORD_RULES.map((r) => {
@@ -56,7 +59,7 @@ export function PasswordChecklist({ password }: { password: string }) {
         return (
           <View key={r.label} style={k.checkRow}>
             <View style={[k.checkDot, ok && k.checkDotOk]}>
-              {ok && <Icon name="check" size={10} color={Colors.textOnDark} />}
+              {ok && <Icon name="check" size={10} color={Colors.bg} />}
             </View>
             <Text style={[k.checkText, ok && { color: Colors.success }]}>{r.label}</Text>
           </View>
@@ -74,6 +77,7 @@ export function PasswordChecklist({ password }: { password: string }) {
 export function OtpInput({ value, onChange, onComplete, disabled, error }: {
   value: string; onChange: (v: string) => void; onComplete: (v: string) => void; disabled?: boolean; error?: boolean
 }) {
+  useTheme()
   const ref = useRef<TextInput>(null)
   const [focused, setFocused] = useState(false)
   const { width } = useWindowDimensions()
@@ -118,6 +122,7 @@ export function OtpInput({ value, onChange, onComplete, disabled, error }: {
 // ── Status ───────────────────────────────────────────────────────────────────
 /** Owner store tones keep their own colours (lib/owner TONES) in the shared tag shape. */
 export function Pill({ label, tone }: { label: string; tone: Tone }) {
+  useTheme()
   return (
     <View style={[k.pill, { backgroundColor: TONES[tone].bg }]}>
       <View style={[k.pillDot, { backgroundColor: TONES[tone].fg }]} />
@@ -126,12 +131,16 @@ export function Pill({ label, tone }: { label: string; tone: Tone }) {
   )
 }
 export const StatusPill = ({ status }: { status: OwnerStoreStatus }) =>
-  <Pill label={STATUS_META[status].label} tone={STATUS_META[status].tone} />
+  {
+  useTheme()
+  return <Pill label={STATUS_META[status].label} tone={STATUS_META[status].tone} />
+}
 
 // ── Row menu ─────────────────────────────────────────────────────────────────
 export type MenuItem = { label: string; onPress: () => void; danger?: boolean; icon?: IconName }
 
 export function RowMenu({ items, label = 'More actions', triggerLabel }: { items: MenuItem[]; label?: string; triggerLabel?: string }) {
+  useTheme()
   const anchor = useRef<View>(null)
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const { width, height } = useWindowDimensions()
@@ -141,13 +150,13 @@ export function RowMenu({ items, label = 'More actions', triggerLabel }: { items
   return (
     <>
       {triggerLabel ? (
-        <TouchableOpacity ref={anchor as any} onPress={open} style={k.trigger} accessibilityRole="button" accessibilityLabel={label}>
+        <TouchableOpacity ref={anchor as any} onPress={open} style={k.trigger} {...hoverProps('chip')} accessibilityRole="button" accessibilityLabel={label}>
           <Text style={k.triggerText}>{triggerLabel}</Text>
           <Icon name="chevronDown" size={16} color={Colors.secondary} />
         </TouchableOpacity>
       ) : (
         <TouchableOpacity
-          ref={anchor as any} onPress={open} style={k.dots} hitSlop={6}
+          ref={anchor as any} onPress={open} style={k.dots} {...hoverProps('ghost')} hitSlop={6}
           accessibilityRole="button" accessibilityLabel={label}
         >
           <Icon name="dots" size={20} color={Colors.textMuted} />
@@ -164,10 +173,10 @@ export function RowMenu({ items, label = 'More actions', triggerLabel }: { items
             {items.map((it) => (
               <Pressable
                 key={it.label} accessibilityRole="menuitem"
-                style={(st: any) => [k.menuItem, st.hovered && { backgroundColor: Colors.bgSubtle }]}
+                style={(st: any) => [k.menuItem, st.hovered && { backgroundColor: Colors.bgSubtle }]} {...hoverProps('own')}
                 onPress={() => { setPos(null); setTimeout(it.onPress, 50) }}
               >
-                {it.icon && <Icon name={it.icon} size={17} color={it.danger ? Colors.error : Colors.secondaryLight} />}
+                {it.icon && <Icon name={it.icon} size={17} color={it.danger ? Colors.error : Colors.textMuted} />}
                 <Text style={[k.menuText, it.danger && { color: Colors.error }]}>{it.label}</Text>
               </Pressable>
             ))}
@@ -182,6 +191,7 @@ export function RowMenu({ items, label = 'More actions', triggerLabel }: { items
 export function SelectField({ label, value, options, onChange, error, placeholder }: {
   label: string; value: string; options: string[]; onChange: (v: string) => void; error?: string | null; placeholder?: string
 }) {
+  useTheme()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const searchTap = useSelectAllOnDoubleTap(q)
@@ -190,7 +200,7 @@ export function SelectField({ label, value, options, onChange, error, placeholde
     <View style={k.field}>
       <Text style={k.label}>{label}</Text>
       <TouchableOpacity
-        style={[k.select, !!error && { borderColor: Colors.error }]} onPress={() => setOpen(true)}
+        style={[k.select, !!error && { borderColor: Colors.error }]} onPress={() => setOpen(true)} {...hoverProps('field')}
         accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'not chosen'}`}
       >
         <Text style={[k.selectText, !value && { color: Colors.textFaint }]} numberOfLines={1}>{value || placeholder || 'Choose'}</Text>
@@ -207,7 +217,7 @@ export function SelectField({ label, value, options, onChange, error, placeholde
           <View style={k.dialog}>
             <View style={k.dialogHead}>
               <Text style={[Typography.h3, { flex: 1 }]}>{label}</Text>
-              <TouchableOpacity onPress={() => setOpen(false)} hitSlop={10} accessibilityLabel="Close" style={k.close}>
+              <TouchableOpacity onPress={() => setOpen(false)} hitSlop={10} accessibilityLabel="Close" style={k.close} {...hoverProps('icon')}>
                 <Icon name="close" size={18} color={Colors.text} />
               </TouchableOpacity>
             </View>
@@ -219,7 +229,7 @@ export function SelectField({ label, value, options, onChange, error, placeholde
             <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
               {shown.map((o) => (
                 <Pressable key={o}
-                  style={(st: any) => [k.menuItem, o === value && { backgroundColor: Colors.primarySubtle }, st.hovered && { backgroundColor: Colors.bgSubtle }]}
+                  style={(st: any) => [k.menuItem, o === value && { backgroundColor: Colors.primarySubtle }, st.hovered && { backgroundColor: Colors.bgSubtle }]} {...hoverProps('own')}
                   onPress={() => { onChange(o); setOpen(false); setQ('') }}
                   accessibilityRole="button" accessibilityState={{ selected: o === value }}>
                   <Text style={[k.menuText, o === value && Weight.semibold]}>{o}</Text>
@@ -235,12 +245,12 @@ export function SelectField({ label, value, options, onChange, error, placeholde
   )
 }
 
-const k = StyleSheet.create({
+const k = themed(() => StyleSheet.create({
   field: { marginTop: Space.base, gap: 6 },
   label: { ...Typography.fieldLabel },
   select: {
     flexDirection: 'row', alignItems: 'center', gap: Space.sm, minHeight: 50, paddingHorizontal: Space.base,
-    backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, borderWidth: 1.5, borderColor: 'transparent',
+    backgroundColor: Colors.bg, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Colors.border,
   },
   selectText: { ...Typography.body, flex: 1 },
   errRow: { flexDirection: 'row', gap: 6, alignItems: 'flex-start' },
@@ -255,10 +265,10 @@ const k = StyleSheet.create({
   otpRow: { flexDirection: 'row', gap: Space.sm, justifyContent: 'center', marginVertical: Space.lg },
   otpBox: {
     borderRadius: Radius.md, borderWidth: 1.5, borderColor: Colors.border,
-    backgroundColor: Colors.bgCard, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.bg, alignItems: 'center', justifyContent: 'center',
   },
   otpBoxFilled: { borderColor: Colors.primary },
-  otpBoxActive: { borderColor: Colors.secondary, backgroundColor: Colors.bgCard, ...Shadow.lift },
+  otpBoxActive: { borderColor: Colors.secondary, ...Shadow.lift },
   otpBoxError: { borderColor: Colors.error },
   otpDigit: { ...Typography.h3, fontSize: 22, lineHeight: 28 },
   otpHidden: {
@@ -290,6 +300,6 @@ const k = StyleSheet.create({
   dialog: { width: '100%', maxWidth: 440, maxHeight: '85%', backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg, gap: Space.md, ...Shadow.pop },
   dialogHead: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
   close: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
-  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingHorizontal: Space.base, minHeight: 46, backgroundColor: Colors.bgSubtle, borderRadius: Radius.full },
+  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingHorizontal: Space.base, minHeight: 46, backgroundColor: Colors.bg, borderRadius: Radius.full, borderWidth: 1.5, borderColor: Colors.border },
   searchInput: { flex: 1, minWidth: 0, ...Typography.body, color: Colors.text, paddingVertical: 10 },
-})
+}))

@@ -214,6 +214,31 @@ export async function deleteFolder(clientId: string, folderId: string): Promise<
 }
 
 /**
+ * "Delete my photos" (Customer Data Protection Terms: a customer may ask the
+ * store to delete their photos at any time): their photo and every try-on
+ * (garment and result images, and the rows), keeping the folder and its
+ * measurements. Files go first so nothing is left orphaned.
+ */
+export async function deleteFolderPhotos(clientId: string, folderId: string): Promise<void> {
+  const prefix = `${clientId}/${folderId}`
+  const { data: rows, error } = await supabase.from('customer_tryons')
+    .select('garment_path, result_path').eq('folder_id', folderId)
+  if (error) throw error
+  const { data: files, error: listErr } = await supabase.storage.from(BUCKET).list(prefix, { limit: 1000 })
+  if (listErr) throw listErr
+  const paths = new Set<string>((files ?? []).map((f) => `${prefix}/${f.name}`))
+  for (const r of rows ?? []) for (const p of [r.garment_path, r.result_path]) if (p) paths.add(p)
+  if (paths.size > 0) {
+    const { error: rmErr } = await supabase.storage.from(BUCKET).remove([...paths])
+    if (rmErr) throw rmErr
+  }
+  const { error: delErr } = await supabase.from('customer_tryons').delete().eq('folder_id', folderId)
+  if (delErr) throw delErr
+  const { error: upErr } = await supabase.from('customer_folders').update({ photo_path: null }).eq('id', folderId)
+  if (upErr) throw upErr
+}
+
+/**
  * Delete one result from a customer's folder: its garment and try-on images,
  * then the row. Files go first so nothing is left orphaned.
  */

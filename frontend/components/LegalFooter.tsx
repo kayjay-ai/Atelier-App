@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { Link } from 'expo-router'
-import { Colors, Typography, Space, Weight } from '../lib/theme'
+import { Colors, Typography, Space, Weight, themed, useTheme } from '../lib/theme'
 import { COMPANY, LEGAL_PATHS, PRIVACY_CONTACT } from '../lib/legal'
 import { SUPPORT_EMAIL } from '../lib/emailLinks'
 import { composeEmail } from '../lib/emailChooser'
@@ -18,10 +18,11 @@ import { composeEmail } from '../lib/emailChooser'
 export function LegalFooter({ business = false, compact = false, tone = 'light', style }: {
   business?: boolean; compact?: boolean; tone?: 'light' | 'dark'; style?: StyleProp<ViewStyle>
 }) {
+  useTheme()
   const dark = tone === 'dark'
   const ink = dark ? Colors.textOnDark : Colors.secondary
   const muted = dark ? Colors.textOnDarkMuted : Colors.textMuted
-  const rule = dark ? 'rgba(250,248,245,0.16)' : Colors.border
+  const rule = dark ? 'rgba(236,228,225,0.16)' : Colors.border
   const link = [f.link, { color: ink }]
   const email = (to: string, subject: string) => (
     <Text style={[f.email, { color: ink }]} accessibilityRole="link" accessibilityLabel={`Email ${to}`}
@@ -42,7 +43,7 @@ export function LegalFooter({ business = false, compact = false, tone = 'light',
         <View style={f.contacts}>
           <Text style={[f.line, { color: muted }]}>Customer support: {email(SUPPORT_EMAIL, 'Atelier support')}</Text>
           <Text style={[f.line, { color: muted }]}>
-            Privacy requests and grievances: {PRIVACY_CONTACT.name}, {email(PRIVACY_CONTACT.email, 'Privacy request')}
+            Privacy requests and grievances: {email(PRIVACY_CONTACT.email, 'Privacy request')}
           </Text>
         </View>
       )}
@@ -54,7 +55,7 @@ export function LegalFooter({ business = false, compact = false, tone = 'light',
   )
 }
 
-const f = StyleSheet.create({
+const f = themed(() => StyleSheet.create({
   wrap: { borderTopWidth: 1, paddingTop: Space.lg, paddingBottom: Space.sm, gap: Space.md, alignItems: 'center' },
   // Gaps instead of separators, so a wrapped line never starts or ends with a dot.
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: Space.lg, rowGap: Space.xs },
@@ -64,4 +65,4 @@ const f = StyleSheet.create({
   line: { ...Typography.caption, textAlign: 'center' },
   email: { ...Weight.medium, textDecorationLine: 'underline' },
   company: { marginTop: Space.xs },
-})
+}))

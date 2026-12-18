@@ -3,12 +3,12 @@ import { Redirect, router } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import { View, StyleSheet } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Colors, Space } from '../../lib/theme'
-import { AppTabBar, CreditPill, Wordmark, tabScreenOptions, useDesktopLayout, type TabItem } from '../../lib/ui'
+import { Colors, Space, themed, useTheme } from '../../lib/theme'
+import { AppTabBar, CreditPill, Wordmark, tabScreenOptions, useDesktopLayout, type TabItem, HomeLink } from '../../lib/ui'
 import { useAccountStore } from '../../lib/account'
 import { useMembershipStore, useProfileStore, isPremium, creditsLeft } from '../../lib/store'
 import { supabase } from '../../lib/supabaseClient'
-import { DobGate } from '../../components/DobGate'
+import { AccountGate } from '../../components/AccountGate'
 
 // ─── B2C consumer app shell (spec §3) ─────────────────────────────────────────
 // Tabs: Home · Style · Premium · History · Profile. Phones and tablets: the
@@ -25,6 +25,7 @@ const TABS: TabItem[] = [
 ]
 
 function CreditCounter({ signedIn }: { signedIn: boolean }) {
+  useTheme()
   const membership = useMembershipStore((s) => s.membership)
   const premium = isPremium(membership)
   const balance = creditsLeft(membership) // null until loaded
@@ -42,10 +43,11 @@ function CreditCounter({ signedIn }: { signedIn: boolean }) {
 }
 
 function B2CHeader({ signedIn }: { signedIn: boolean }) {
+  useTheme()
   return (
     <SafeAreaView edges={['top']} style={h.safe}>
       <View style={h.row}>
-        <View style={{ flex: 1 }}><Wordmark size="sm" align="left" /></View>
+        <View style={{ flex: 1, alignItems: 'flex-start' }}><HomeLink home="/" to="/(tabs)" label="Atelier home"><Wordmark size="sm" align="left" /></HomeLink></View>
         <CreditCounter signedIn={signedIn} />
       </View>
     </SafeAreaView>
@@ -53,6 +55,7 @@ function B2CHeader({ signedIn }: { signedIn: boolean }) {
 }
 
 export default function TabLayout() {
+  useTheme()
   const insets = useSafeAreaInsets()
   // A hook: before the early returns below, so it runs on every render.
   const desktop = useDesktopLayout()
@@ -97,7 +100,7 @@ export default function TabLayout() {
           tabBar={(props) => (
             <AppTabBar
               {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom}
-              brand={<Wordmark size="sm" align="left" />}
+              brand={<HomeLink home="/" to="/(tabs)" label="Atelier home"><Wordmark size="sm" align="left" /></HomeLink>}
               right={<CreditCounter signedIn={!!userId} />}
             />
           )}
@@ -105,12 +108,12 @@ export default function TabLayout() {
           {TABS.map((t) => <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title }} />)}
         </Tabs>
       </View>
-      <DobGate />
+      <AccountGate />
     </View>
   )
 }
 
-const h = StyleSheet.create({
+const h = themed(() => StyleSheet.create({
   safe: { backgroundColor: Colors.bg, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   row:  { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md },
-})
+}))

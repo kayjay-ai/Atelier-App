@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { View, Text, StyleSheet, type TextInput } from 'react-native'
 import { supabase } from '../lib/supabaseClient'
 import { ApiError, requestPasswordReset } from '../lib/api'
-import { Colors, Typography, Space } from '../lib/theme'
+import { Colors, Typography, Space, themed, useTheme } from '../lib/theme'
 import { Field, Notice, PasswordField, PillButton, TextLink, focusInput, toast, wholeCodeArrived } from '../lib/ui'
 
 // "Change password" for a signed-in shopper (Profile) or store login (Company).
@@ -13,6 +13,7 @@ import { Field, Notice, PasswordField, PillButton, TextLink, focusInput, toast, 
 // Renders no card of its own: the screen puts it in one.
 
 export function ChangePassword({ email }: { email: string }) {
+  useTheme()
   const [step, setStep] = useState<'start' | 'code'>('start')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
@@ -120,8 +121,8 @@ export function ChangePassword({ email }: { email: string }) {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   wrap: { gap: Space.md },
   muted: { ...Typography.bodySmall, color: Colors.textMuted },
   codeInput: { fontSize: 22, letterSpacing: 8, textAlign: 'center' },
-})
+}))

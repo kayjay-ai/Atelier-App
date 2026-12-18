@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Platform, Linking } from 'react-native'
 import { create } from 'zustand'
-import { Colors, Typography, Space, Radius, Weight } from './theme'
-import { Icon, Sheet, type IconName } from './ui'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from './theme'
+import { Icon, Sheet, type IconName, hoverProps } from './ui'
 import { gmailComposeUrl, mailtoUrl, type EmailDraft } from './emailLinks'
 
 // "Email someone" for the whole app. A mailto: link only works when the
@@ -23,6 +23,7 @@ export function composeEmail(draft: EmailDraft) {
 }
 
 export function EmailChooserHost() {
+  useTheme()
   const draft = useChooser((s) => s.draft)
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
   // 'checking' while we wait to see whether an email app took the link.
@@ -85,7 +86,7 @@ export function EmailChooserHost() {
         {options.map((o, i) => (
           <TouchableOpacity
             key={o.label}
-            style={[s.row, i > 0 && s.rowBorder]}
+            style={[s.row, i > 0 && s.rowBorder]} {...hoverProps('row')}
             onPress={o.onPress}
             accessibilityRole="button"
             accessibilityLabel={o.label}
@@ -104,7 +105,7 @@ export function EmailChooserHost() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   to: { ...Typography.body, color: Colors.textMuted, ...({ wordBreak: 'break-all' } as object) },
   list: { borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.lg, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, paddingHorizontal: Space.base },
@@ -112,4 +113,4 @@ const s = StyleSheet.create({
   icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
   label: { ...Typography.body, ...Weight.semibold },
   hint: { ...Typography.caption },
-})
+}))

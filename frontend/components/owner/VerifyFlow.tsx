@@ -5,7 +5,7 @@ import {
   ApiError, ownerVerify, ownerResendCode, ownerConfirmCode, ownerTokenStatus, ownerSetPassword, type OwnerPurpose,
 } from '../../lib/api'
 import { adoptOwnerSession, passwordOk, takePrefill, usePrefill, useOwnerStore } from '../../lib/owner'
-import { Colors, Typography, Space, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Weight, themed, useTheme } from '../../lib/theme'
 import { AuthShell } from './AuthShell'
 import { Banner, Btn, Field, LinkText, OtpInput, PasswordChecklist, PasswordField } from './kit'
 
@@ -23,6 +23,7 @@ const looksLikeEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim()
 const problemOf = (e: any): Problem => ({ text: e?.message ?? 'Something went wrong — please try again.', code: e instanceof ApiError ? e.code : null })
 
 export function VerifyFlow({ purpose }: { purpose: OwnerPurpose }) {
+  useTheme()
   const reset = purpose === 'reset'
   const [step, setStep] = useState<Step>('details')
   const [orgCode, setOrgCode] = useState('')
@@ -62,7 +63,7 @@ export function VerifyFlow({ purpose }: { purpose: OwnerPurpose }) {
       try {
         const st = await ownerTokenStatus(token)
         if (cancelled || st.valid) return
-        if (st.reason === 'already_active') setProblem({ text: 'Your account is already active. Log in instead.', code: 'already_active' })
+        if (st.reason === 'already_active') setProblem({ text: 'Your account is already active. Sign in instead.', code: 'already_active' })
         else backToDetails({ text: 'Your session expired. Verify again.', code: 'token_expired' })
       } catch {}
     }
@@ -167,7 +168,7 @@ export function VerifyFlow({ purpose }: { purpose: OwnerPurpose }) {
         {problem && (
           <View style={s.problem}>
             <Banner tone="error" text={problem.text} />
-            {problem.code === 'already_active' && <Btn label="Log in" kind="secondary" small onPress={toLogin} />}
+            {problem.code === 'already_active' && <Btn label="Sign in" kind="secondary" small onPress={toLogin} />}
             {problem.code === 'not_activated' && <Btn label="Activate now" kind="secondary" small onPress={toActivate} />}
           </View>
         )}
@@ -214,7 +215,7 @@ export function VerifyFlow({ purpose }: { purpose: OwnerPurpose }) {
       {problem && (
         <View style={s.problem}>
           <Banner tone="error" text={problem.text} />
-          {problem.code === 'already_active' && <Btn label="Log in" kind="secondary" small onPress={toLogin} />}
+          {problem.code === 'already_active' && <Btn label="Sign in" kind="secondary" small onPress={toLogin} />}
         </View>
       )}
       <Btn
@@ -225,10 +226,10 @@ export function VerifyFlow({ purpose }: { purpose: OwnerPurpose }) {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   problem: { marginTop: Space.md, gap: Space.sm },
   links: { marginTop: Space.lg, alignItems: 'center' },
   copy: { ...Typography.body, color: Colors.textMuted },
   bold: { ...Weight.semibold, color: Colors.text },
   muted: { ...Typography.bodySmall, color: Colors.textMuted },
-})
+}))

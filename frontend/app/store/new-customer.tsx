@@ -4,7 +4,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useAccountStore } from '../../lib/account'
 import { createFolder, saveFolderPhoto, useStoreSession, FOLDER_LIFETIME_DAYS } from '../../lib/b2b'
 import { pickImageDataUri } from '../../lib/imageInput'
-import { Colors, Typography, Space, Radius, Weight } from '../../lib/theme'
+import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import { Card, Checkbox, Field, Icon, Notice, Page, PageHeader, PillButton } from '../../lib/ui'
 import {
   MeasurementsFields, emptyMeasurementValues, parseMeasurements, type MeasurementValues,
@@ -32,6 +32,7 @@ function folderErrorMessage(e: any): string {
 }
 
 export default function NewCustomerScreen() {
+  useTheme()
   const account = useAccountStore((st) => st.account)
   const setCustomerId = useStoreSession((st) => st.setCustomerId)
 
@@ -157,7 +158,7 @@ export default function NewCustomerScreen() {
     <Page width="reading">
       {stepper(1)}
       <PageHeader title="New Customer" back={{ label: 'Home', onPress: () => router.navigate('/store') }}
-        subtitle="Their folder keeps their photo and every try-on for 15 days." />
+        subtitle="Their folder, with their photo and every try-on, is deleted 15 days after you create it." />
 
       <Card>
         <Field
@@ -193,7 +194,7 @@ export default function NewCustomerScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   stepper: { flexDirection: 'row', gap: Space.sm },
   stepItem: { flex: 1, gap: Space.sm },
   stepBar: { height: 4, borderRadius: 2, backgroundColor: Colors.border },
@@ -218,4 +219,4 @@ const s = StyleSheet.create({
   preview: { width: '100%', aspectRatio: 3 / 4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },
   flex: { flexGrow: 1, flexBasis: 180 },
-})
+}))

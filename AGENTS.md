@@ -19,7 +19,7 @@ One npm workspace (root `package.json`, one `package-lock.json`). See `README.md
   A module must not change the environment when imported (no `dotenv` outside `index.mjs`).
 - `supabase/`: SQL migrations and schema snapshots. There is no runner: paste a migration into the Supabase SQL editor to apply it.
   Migrations must be idempotent, and backend code must tolerate a migration that isn't applied yet.
-- `docs/design/`: the design mockups (`1.svg`–`5.svg`) that `frontend/lib/theme.ts` and `frontend/lib/ui.tsx` follow.
+- `docs/design/`: the brand sheet (`brand-palette.png`: the four colours, light and dark; `brand-type.png`: Alta and Outfit) and the layout mockups (`1.svg`–`5.svg`) that `frontend/lib/theme.ts` and `frontend/lib/ui.tsx` follow. Colours and faces come from the brand sheet.
 
 Env: `frontend/.env` holds only `EXPO_PUBLIC_*` values, because they are bundled into the public app.
 Secrets go in `backend/.env`. Each has a `.env.example`; keep it in step when adding a variable.

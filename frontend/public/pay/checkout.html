@@ -9,7 +9,9 @@
 <!--
   Cashfree checkout for the iPad / phone app. The app opens this page in a secure
   in-app browser with the payment session the API created
-  (backend/lib/b2bBilling.mjs → checkoutUrl). Served from the web app's own domain,
+  (backend/lib/b2bBilling.mjs → checkoutUrl), or with ?subs= the subscription
+  session to authorise a store's automatic renewal (backend/lib/autopay.mjs).
+  Served from the web app's own domain,
   which is the one address Cashfree needs whitelisted. Cashfree then returns to
   /pay/return, which hands control back to the app.
 -->
@@ -24,7 +26,8 @@
 <script>
   (function () {
     var params = new URLSearchParams(location.search)
-    var session = params.get('session') || ''
+    var subs = params.get('subs') || ''
+    var session = subs || params.get('session') || ''
     var mode = params.get('mode') === 'sandbox' ? 'sandbox' : 'production'
     var msg = document.getElementById('msg')
     if (!/^[A-Za-z0-9_\-.=]{8,400}$/.test(session)) {
@@ -32,7 +35,9 @@
       return
     }
     try {
-      Cashfree({ mode: mode }).checkout({ paymentSessionId: session, redirectTarget: '_self' })
+      var cf = Cashfree({ mode: mode })
+      if (subs) cf.subscriptionsCheckout({ subsSessionId: session, redirectTarget: '_self' })
+      else cf.checkout({ paymentSessionId: session, redirectTarget: '_self' })
     } catch (e) {
       msg.textContent = 'Could not open the payment page. Please go back to the app and try again.'
     }
