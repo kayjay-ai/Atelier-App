@@ -4,7 +4,7 @@ import {
   cashfreeConfigured, cashfreeMode, createSubscription, getSubscription, cancelSubscription, raiseCharge,
   cancelSubscriptionPayment, normalizePhone,
 } from './cashfree.mjs'
-import { BillingError, RENEW_WINDOW_DAYS, termsConfig, withGst } from './b2bBilling.mjs'
+import { BillingError, RENEW_WINDOW_DAYS, checkPlanPurchase, termsConfig, withGst } from './b2bBilling.mjs'
 import { notifyStore } from './storeNotify.mjs'
 
 // =============================================================================
@@ -12,10 +12,16 @@ import { notifyStore } from './storeNotify.mjs'
 // policy: "Businesses subscribe to a monthly plan that renews automatically each
 // month until it is cancelled."
 //
-//   Turn on    The store authorises a Cashfree subscription (ON_DEMAND mandate,
-//              capped at its plan's price + GST) once, after paying its first
-//              month. UPI AutoPay and cards debit without a PIN only up to
-//              ₹15,000, so plans above that use a bank mandate (eNACH).
+//   Turn on    Part of buying a plan: the store authorises a Cashfree
+//              subscription (ON_DEMAND mandate, capped at the plan's price +
+//              GST) first, then pays the first month as a normal order
+//              (startAutopay with planId; createB2BOrder refuses a plan order
+//              without one: requireMandateFor). A bank mandate can't take the
+//              first payment, hence two steps. UPI AutoPay and cards debit
+//              without a PIN only up to ₹15,000, so plans above that use a bank
+//              mandate (eNACH). app_settings b2b_autopay_required = '0' turns
+//              the requirement off (e.g. while Cashfree Subscriptions is down);
+//              stores can then still turn it on from the Plan page.
 //   Renew      In the renewal window (the last RENEW_WINDOW_DAYS of the cycle)
 //              chargeDueRenewals() (daily job) raises one charge, scheduled for
 //              the day the cycle ends. It is a b2b_payments row, applied by
@@ -63,6 +69,43 @@ export function chargeDateFor(renewalAtMs, nowMs = Date.now()) {
   return due > earliest ? due : earliest
 }
 
+/**
+ * The mandate is authorised and covers this amount: active, or authorised and
+ * waiting for the bank (a bank mandate takes a few days). A subscription the
+ * store opened but never authorised (INITIALIZED) doesn't count.
+ */
+export function mandateCovers(row, totalInr) {
+  if (!row || totalInr == null) return false
+  const authorised = row.status === 'active' ||
+    (row.status === 'pending' && String(row.cf_status || '').toUpperCase() === 'BANK_APPROVAL_PENDING')
+  return authorised && Number(row.max_amount_inr) >= totalInr
+}
+
+/** Whether a plan payment needs a mandate first (setting b2b_autopay_required, default on). */
+export async function autopayRequired(supabase) {
+  if (!cashfreeConfigured()) return false
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', 'b2b_autopay_required').maybeSingle()
+  if (error && !isMissingSchema(error)) throw error
+  const v = data?.value
+  return !(v != null && String(v).trim() !== '' && Number(v) === 0)
+}
+
+export const MANDATE_REQUIRED_MESSAGE =
+  'Plans renew automatically each month, so set up automatic renewal first, then pay for your first month.'
+
+/**
+ * Before a plan order (createB2BOrder): refuse it unless the store's mandate is
+ * authorised for at least this amount. No-op when not required or before
+ * b2b-autopay.sql.
+ */
+export async function requireMandateFor(supabase, storeId, totalInr) {
+  if (!await autopayRequired(supabase)) return
+  let row = await autopayRow(supabase, storeId)
+  if (row === undefined) return
+  if (row && row.status !== 'ended' && row.status !== 'active') row = await refreshAutopay(supabase, row)
+  if (!mandateCovers(row, totalInr)) throw new BillingError(409, MANDATE_REQUIRED_MESSAGE, 'autopay_required')
+}
+
 function db() {
   const client = serviceDb()
   if (!client) throw new BillingError(503, 'Payments are not available right now.', 'no_database')
@@ -91,7 +134,7 @@ const LAST_ERRORS = {
  *   store    { subscription_plan, renewal_at, plan_cancelled_at, status, b2b_companies }
  *   planTotal the current plan's price + GST, or null
  */
-export function autopaySummary({ row, store, planTotal, now = Date.now() }) {
+export function autopaySummary({ row, store, planTotal, required = false, now = Date.now() }) {
   const ready = cashfreeConfigured() && row !== undefined
   const renewalAt = store.renewal_at ? Date.parse(store.renewal_at) : null
   const activeCycle = !!store.subscription_plan && renewalAt !== null && renewalAt > now
@@ -122,6 +165,10 @@ export function autopaySummary({ row, store, planTotal, now = Date.now() }) {
     lastError: row?.last_error ? (LAST_ERRORS[row.last_error] ?? LAST_ERRORS.charge_failed) : null,
     canTurnOn,
     reason,
+    /** A plan payment needs an authorised mandate first (MANDATE_REQUIRED_MESSAGE). */
+    required: ready && required,
+    /** The mandate is authorised (active, or waiting for the bank): plans up to maxAmountInr can be paid. */
+    authorised: !!row && mandateCovers(row, 0),
   }
 }
 
@@ -150,7 +197,7 @@ async function planOf(supabase, planId) {
  * current plan and return what the app needs to open Cashfree's authorisation.
  * An older mandate (pending, on hold, or too small for the plan) is cancelled.
  */
-export async function startAutopay({ user, storeId, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent }) {
+export async function startAutopay({ user, storeId, planId = null, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent }) {
   if (!cashfreeConfigured()) throw new BillingError(503, 'Payments are not set up yet.', 'not_configured')
   const terms = termsConfig(apiBase)
   if (!terms) throw new BillingError(503, 'Payments are not set up yet.', 'no_terms')
@@ -159,15 +206,34 @@ export async function startAutopay({ user, storeId, acceptTerms, termsVersion, p
   }
   const supabase = db()
   const store = await loadStore(supabase, storeId)
-  const row = await autopayRow(supabase, storeId)
+  let row = await autopayRow(supabase, storeId)
   if (row === undefined) throw new BillingError(503, 'Automatic renewal isn’t switched on yet — contact Atelier support.', 'not_set_up')
-  const plan = await planOf(supabase, store.subscription_plan)
-  const planTotal = plan ? withGst(plan.price_inr).total : null
-  const summary = autopaySummary({ row, store, planTotal })
-  if (!summary.canTurnOn) {
-    throw new BillingError(409, summary.reason ?? 'Automatic renewal is already on.', summary.reason ? 'not_allowed' : 'already_on')
+  let plan
+  if (planId) {
+    // Step 1 of buying this plan: the mandate is set up for its price.
+    if (typeof planId !== 'string') throw new BillingError(400, 'Unknown plan.', 'bad_plan')
+    if (store.status === 'inactive' || store.b2b_companies?.status === 'inactive') {
+      throw new BillingError(409, 'Your account is paused — contact Atelier support.', 'not_allowed')
+    }
+    await checkPlanPurchase(storeId, planId) // throws when this plan can't be bought now
+    plan = await planOf(supabase, planId)
+    if (!plan?.active) throw new BillingError(409, 'That plan is no longer available.', 'plan_retired')
+    if (row && row.status !== 'ended' && row.status !== 'active') row = await refreshAutopay(supabase, row)
+    const total = withGst(plan.price_inr).total
+    if (mandateCovers(row, total)) {
+      // Already authorised for this amount: go straight to paying.
+      return { covered: true, subscriptionId: row.subscription_id, sessionId: null, mode: cashfreeMode(),
+        maxAmountInr: Number(row.max_amount_inr), methods: [], checkoutUrl: null }
+    }
+  } else {
+    plan = await planOf(supabase, store.subscription_plan)
+    const summary = autopaySummary({ row, store, planTotal: plan ? withGst(plan.price_inr).total : null })
+    if (!summary.canTurnOn) {
+      throw new BillingError(409, summary.reason ?? 'Automatic renewal is already on.', summary.reason ? 'not_allowed' : 'already_on')
+    }
+    if (!plan?.active) throw new BillingError(409, LAST_ERRORS.plan_retired, 'plan_retired')
   }
-  if (!plan?.active) throw new BillingError(409, LAST_ERRORS.plan_retired, 'plan_retired')
+  const planTotal = withGst(plan.price_inr).total
 
   const phone = normalizePhone(store.b2b_companies?.primary_contact)
   if (!phone && cashfreeMode() === 'production') {
@@ -178,8 +244,9 @@ export async function startAutopay({ user, storeId, acceptTerms, termsVersion, p
   // Letters, digits and _ only: the return pages accept nothing else.
   const subscriptionId = `b2bsub_${String(storeId).replace(/[^A-Za-z0-9]/g, '').slice(0, 40)}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
   const webBase = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '')
+  // Web: back to Plan & Credits, which then opens the payment for this plan (?buy=).
   const returnUrl = platform === 'web'
-    ? `${appBase}/store/plan?autopay=${subscriptionId}`
+    ? `${appBase}/store/plan?autopay=${subscriptionId}${planId ? `&buy=${encodeURIComponent(plan.id)}` : ''}`
     : webBase ? `${webBase}/pay/return?autopay=${subscriptionId}` : `${apiBase}/pay/b2b/return?autopay=${subscriptionId}`
 
   const { error: upErr } = await supabase.from('b2b_autopay').upsert({
@@ -221,7 +288,7 @@ export async function startAutopay({ user, storeId, acceptTerms, termsVersion, p
     : webBase ? `${webBase}/pay/checkout?subs=${session}&mode=${cashfreeMode()}`
       : `${apiBase}/pay/b2b/checkout?subs=${session}`
   return {
-    subscriptionId, sessionId: sub.sessionId, mode: cashfreeMode(), maxAmountInr: planTotal,
+    covered: false, subscriptionId, sessionId: sub.sessionId, mode: cashfreeMode(), maxAmountInr: planTotal,
     methods: methodsFor(planTotal), checkoutUrl,
   }
 }
@@ -388,7 +455,14 @@ async function chargeOne(supabase, row, now) {
 
   // The mandate must still be live at Cashfree.
   const fresh = await refreshAutopay(supabase, row)
-  if (fresh?.status !== 'active') return 'skipped'
+  if (fresh?.status !== 'active') {
+    notifyStore({
+      storeId: row.store_id, category: 'plan', title: 'Your plan won’t renew by itself',
+      body: `Your automatic renewal is no longer active at your bank or payment app, so your plan won’t renew on ${fmtDay(renewalAt)}. Turn automatic renewal on again in Plan & Credits, or renew there.`,
+      link: { screen: 'plan' }, dedupeKey: `autopay_inactive:${store.renewal_at}`,
+    })
+    return 'skipped'
+  }
 
   const plan = await planOf(supabase, store.subscription_plan)
   if (!plan?.active) { await setLastError(supabase, row, 'plan_retired'); return 'skipped' }

@@ -224,20 +224,24 @@ router.post('/api/b2b/payments', async (req, res) => {
   }
 })
 
-// POST /api/b2b/autopay  { acceptTerms, termsVersion, platform } — turn on automatic
-// renewal for the store's current plan (lib/autopay.mjs). Answers the Cashfree
-// subscription session to authorise (web: subscriptionsCheckout; app: checkoutUrl).
+// POST /api/b2b/autopay  { acceptTerms, termsVersion, platform, planId? } — turn on
+// automatic renewal (lib/autopay.mjs): for the store's current plan, or with
+// planId as step 1 of buying that plan (a plan payment needs a mandate first).
+// Answers the Cashfree subscription session to authorise (web:
+// subscriptionsCheckout; app: checkoutUrl), or covered: true when the mandate
+// already covers the plan.
 router.post('/api/b2b/autopay', async (req, res) => {
   const who = await requireStore(req, res)
   if (!who) return
-  if (!allow('b2b-autopay', who.storeId, 10, 3_600_000)) {
+  if (!allow('b2b-autopay', who.storeId, 20, 3_600_000)) {
     return res.status(429).json({ error: 'Too many attempts — try again in a while.', code: 'too_many' })
   }
-  const { acceptTerms, termsVersion, platform } = req.body || {}
+  const { acceptTerms, termsVersion, platform, planId } = req.body || {}
   const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
   try {
     return res.json(await startAutopay({
       user: who.user, storeId: who.storeId, acceptTerms, termsVersion,
+      planId: typeof planId === 'string' && planId ? planId.slice(0, 64) : null,
       platform: platform === 'web' ? 'web' : 'native',
       apiBase: publicApiBase(req),
       appBase: process.env.APP_PUBLIC_URL || req.headers.origin || 'http://localhost:8081',

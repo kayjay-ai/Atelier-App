@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { autopayStatusOf, autopaySummary, chargeDateFor, istDate, methodsFor, PIN_FREE_LIMIT_INR } from '../lib/autopay.mjs'
+import { autopayStatusOf, autopaySummary, chargeDateFor, istDate, mandateCovers, methodsFor, PIN_FREE_LIMIT_INR } from '../lib/autopay.mjs'
 import { settingNumber } from '../lib/b2bBilling.mjs'
 import { textApiKey } from '../lib/ai.mjs'
 
@@ -89,4 +89,18 @@ test('gemini: production never uses the free key', () => {
   assert.equal(textApiKey({ NODE_ENV: 'production', GEMINI_API_KEY: 'billed', GEMINI_TEXT_API_KEY: 'free' }), 'billed')
   assert.equal(textApiKey({ GEMINI_TEXT_API_KEY: 'free' }), 'free') // local development
   assert.equal(textApiKey({}), null)
+})
+
+test('autopay: a plan payment needs an authorised mandate that covers it', () => {
+  const row = (status, cf_status, max) => ({ status, cf_status, max_amount_inr: max })
+  // Active, or authorised and waiting for the bank (eNACH): covered up to its cap.
+  assert.equal(mandateCovers(row('active', 'ACTIVE', 16520), 16520), true)
+  assert.equal(mandateCovers(row('pending', 'BANK_APPROVAL_PENDING', 21240), 21240), true)
+  assert.equal(mandateCovers(row('active', 'ACTIVE', 9440), 16520), false) // an upgrade needs a new mandate
+  assert.equal(mandateCovers(row('active', 'ACTIVE', 16520), 9440), true)  // a cheaper plan is covered
+  // Opened but never authorised, paused at the bank, ended, or none: not covered.
+  assert.equal(mandateCovers(row('pending', 'INITIALIZED', 9440), 9440), false)
+  assert.equal(mandateCovers(row('on_hold', 'ON_HOLD', 9440), 9440), false)
+  assert.equal(mandateCovers(row('ended', 'CANCELLED', 9440), 9440), false)
+  assert.equal(mandateCovers(null, 9440), false)
 })

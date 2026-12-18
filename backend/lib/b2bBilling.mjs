@@ -43,7 +43,7 @@ export class BillingError extends Error {
 // Built-in Terms (backend/legal/b2b-terms.html, served at /legal/b2b-terms).
 // Bump this together with the version line in that file whenever it changes —
 // stores must then accept the new version before their next payment.
-export const BUILTIN_TERMS_VERSION = '2026-12-18.2'
+export const BUILTIN_TERMS_VERSION = '2026-12-18.3'
 
 /**
  * The Terms the store must accept before paying: B2B_TERMS_URL when set (your
@@ -274,8 +274,8 @@ async function recentPayments(supabase, storeId) {
 export async function billingOverview(storeId, { apiBase } = {}) {
   const supabase = db()
   const store = await loadStore(supabase, storeId)
-  const { autopayStatus, autopaySummary } = await import('./autopay.mjs')
-  const [catalog, byExpiry, payments, topupStatus, autopayRow, renewalCharge] = await Promise.all([
+  const { autopayStatus, autopaySummary, autopayRequired } = await import('./autopay.mjs')
+  const [catalog, byExpiry, payments, topupStatus, autopayRow, renewalCharge, mandateRequired] = await Promise.all([
     loadCatalog(supabase, store.subscription_plan),
     store.status === 'suspended' ? suspendedByExpiry(supabase, storeId) : false,
     store.noMigration ? [] : recentPayments(supabase, storeId),
@@ -285,6 +285,7 @@ export async function billingOverview(storeId, { apiBase } = {}) {
       return undefined
     }),
     store.noMigration ? null : renewalChargeOf(supabase, store),
+    store.noMigration ? false : autopayRequired(supabase).catch(() => true),
   ])
   let { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus, renewalCharge)
   if (store.noMigration) {
@@ -338,8 +339,27 @@ export async function billingOverview(storeId, { apiBase } = {}) {
     autopay: autopaySummary({
       row: autopayRow, store,
       planTotal: catalog.currentPlan ? withGst(catalog.currentPlan.price_inr).total : null,
+      required: mandateRequired,
     }),
   }
+}
+
+/**
+ * Whether the store may buy this plan now (the same rules as createB2BOrder).
+ * Asked before the mandate for it is set up (autopay.mjs startAutopay), so a
+ * store never authorises a mandate for a plan it then can't pay for.
+ */
+export async function checkPlanPurchase(storeId, planId) {
+  const supabase = db()
+  const store = await loadStore(supabase, storeId)
+  if (store.noMigration) throw new BillingError(503, 'Payments are not set up yet.', 'no_migration')
+  const catalog = await loadCatalog(supabase, store.subscription_plan)
+  const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(supabase, storeId) : false
+  const { plans } = eligibility(store, catalog, byExpiry, null, await renewalChargeOf(supabase, store))
+  const item = plans.find((p) => p.id === planId)
+  if (!item) throw new BillingError(400, 'That option is no longer available.', 'unknown_item')
+  if (!item.allowed) throw new BillingError(409, item.reason || 'That option is not available right now.', 'not_allowed')
+  return item
 }
 
 /** This cycle's automatic renewal charge ({ order_id, status }), if one was raised and hasn't failed. */
@@ -474,13 +494,19 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
   const catalog = await loadCatalog(supabase, store.subscription_plan)
   const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(supabase, storeId) : false
   const topupStatus = kind === 'topup' ? await topupStatusOf(supabase, storeId) : null
-  const { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus)
+  const renewalCharge = kind === 'plan' ? await renewalChargeOf(supabase, store) : null
+  const { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus, renewalCharge)
 
   const item = kind === 'plan' ? plans.find((p) => p.id === itemId) : packs.find((k) => k.id === itemId)
   if (!item) throw new BillingError(400, 'That option is no longer available.', 'unknown_item')
   if (!item.allowed) throw new BillingError(409, item.reason || 'That option is not available right now.', 'not_allowed')
 
   const { base, gst, total: amount } = withGst(item.price_inr)
+  // Plans renew automatically: the mandate is authorised before the first payment.
+  if (kind === 'plan') {
+    const { requireMandateFor } = await import('./autopay.mjs')
+    await requireMandateFor(supabase, storeId, amount)
+  }
   const credits = kind === 'plan' ? item.credits_included : item.credits
   const itemName = kind === 'plan' ? `${item.name} plan (monthly)` : `${item.credits.toLocaleString('en-IN')} top-up credits`
   const phone = customerPhone(store.b2b_companies)

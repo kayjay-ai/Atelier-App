@@ -13,7 +13,7 @@ import { serviceDb, isMissingSchema } from './db.mjs'
 // =============================================================================
 
 /** The privacy policy version a shopper agrees to (frontend/lib/legal.ts PRIVACY_POLICY.effective). */
-export const CONSENT_VERSION = '2026-12-17'
+export const CONSENT_VERSION = '2026-12-18'
 
 /** Atelier is for people aged 18 and over. */
 export const MIN_AGE = 18
