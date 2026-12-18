@@ -81,8 +81,11 @@ export function nextMonthStartIst(now = Date.now()) {
 const CREDIT_COLS = 'plan, credits_balance, free_credits_used'
 const isMissingCreditCol = (msg) => !!msg && /credits_balance|free_credits_used|column .* does not exist|schema cache/i.test(msg)
 
-/** Read a user's current credit balance. Falls back to the free default if missing. */
-export async function getMembership(userId) {
+/**
+ * Read a user's current credit balance. Falls back to the free default if missing.
+ * withExpiry: also say which credits expire next (`expiring`), for screens that show it.
+ */
+export async function getMembership(userId, { withExpiry = false } = {}) {
   const admin = serviceDb()
   if (!admin) return null
   const read = (cols) => admin.from('memberships').select(cols).eq('user_id', userId).maybeSingle()
@@ -95,7 +98,27 @@ export async function getMembership(userId) {
   }
   if (error) throw error
   if (!data) return shape({ plan: null, credits_balance: FREE_CREDITS })
-  return shape(data)
+  const m = shape(data)
+  return withExpiry ? { ...m, expiring: await nextExpiry(admin, userId, data.credits_balance) } : m
+}
+
+/**
+ * The next credits to expire (member-credit-expiry.sql): packs expire 90 days
+ * after they're bought. { credits, at } for the first-expiring pack that still
+ * has credits, or null (nothing expires, or the migration isn't applied).
+ */
+async function nextExpiry(admin, userId, balance) {
+  const { data, error } = await admin.from('member_credit_lots').select('remaining, expires_at')
+    .eq('user_id', userId).is('expired_at', null).gt('remaining', 0).gt('expires_at', new Date().toISOString())
+    .order('expires_at', { ascending: true }).limit(1)
+  if (error) {
+    if (!isMissingSchema(error)) console.warn('[Atelier] credit expiry lookup failed:', error.message)
+    return null
+  }
+  const lot = data?.[0]
+  if (!lot) return null
+  const credits = Math.min(lot.remaining, Math.max(0, balance ?? 0))
+  return credits > 0 ? { credits, at: lot.expires_at } : null
 }
 
 /** Atomically spend one credit. Returns { allowed, membership }. */

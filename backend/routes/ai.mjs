@@ -23,7 +23,7 @@ import { cleanSwatches } from '../lib/colorSwatch.mjs'
 
 // =============================================================================
 // The AI features. Every one runs the same steps, in this order:
-//   1. gates     — embed-partner toggle, B2B store paused / feature off (features.mjs),
+//   1. gates     — embed-partner toggle, B2B store feature off (features.mjs),
 //                  shopper under 18 / no consent (lib/consent.mjs) / paused
 //   2. validate  — a bad request is refused before anything is charged
 //   3. payer     — who pays: a verified embed partner, or a signed-in member /
@@ -126,8 +126,9 @@ async function storeBlockedMessage(store, storeKey) {
     const lapsed = store.status === 'suspended' && await suspendedByExpiry(serviceDb(), store.clientId).catch(() => false)
     return lapsed ? 'Your plan has ended — renew it in Plan & Credits to keep using try-ons.' : 'Your account is paused — contact Atelier support.'
   }
-  // Paused by the store or its owner (store-plan-controls.sql): every feature, free ones too.
-  if (store.paused) return 'Your store is paused — resume it in Plan & Credits to use Atelier again.'
+  // Paused by the store or its owner: only its plan credits are on hold
+  // (store-pause-plan-credits.sql), so consume_store_credit() decides — it
+  // still spends top-up credits and refuses with 'paused' when none are left.
   if (store.features[storeKey] === false) return 'This feature is not enabled for your company.'
   return null
 }

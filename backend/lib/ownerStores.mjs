@@ -630,7 +630,7 @@ export async function deactivateStore(ctx, storeId) {
 const PHOTO_BUCKET = 'customer-photos'
 
 /** Deletes a store's customer folders and their photos (as the daily expiry job does). */
-async function deleteStoreFolders(supabase, storeId) {
+export async function deleteStoreFolders(supabase, storeId) {
   const { data: folders, error } = await supabase.from('customer_folders').select('id').eq('store_id', storeId)
   if (isMissingSchema(error)) return 0
   check(error)
@@ -709,7 +709,7 @@ function assertOpen(inv) {
  * confirmed — the email was verified (or it signed in with Google / Apple). An
  * unconfirmed account was never usable, so the invite treats it as new.
  */
-async function authUserFor(email) {
+export async function authUserFor(email) {
   const { data: id, error } = await db().rpc('owner_auth_user_for_email', { p_email: email })
   check(error)
   if (!id) return null

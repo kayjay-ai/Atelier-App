@@ -1,6 +1,6 @@
 import 'dotenv/config'
 import { createApp } from './app.mjs'
-import { TEXT_MODEL, IMAGE_MODEL, IMAGE_QUALITY } from './lib/ai.mjs'
+import { TEXT_MODEL, IMAGE_MODEL, IMAGE_QUALITY, textApiKey } from './lib/ai.mjs'
 
 /** Settings a production server should have; each missing one is logged at start. */
 function productionWarnings() {
@@ -32,10 +32,12 @@ const HOST = process.env.HOST || '0.0.0.0'
 app.listen(PORT, HOST, () => {
   console.log(`[Atelier] API server listening on http://${HOST}:${PORT}`)
   for (const warning of productionWarnings()) console.error(`[Atelier] ⚠️  ${warning}`)
-  if (!process.env.GEMINI_TEXT_API_KEY && !process.env.GEMINI_API_KEY) {
-    console.error('[Atelier] ⚠️  MISSING: GEMINI_TEXT_API_KEY — Size, Style & Color features will return "AI unavailable" fallbacks.')
+  if (!textApiKey()) {
+    console.error(process.env.NODE_ENV === 'production' && process.env.GEMINI_TEXT_API_KEY
+      ? '[Atelier] ⚠️  GEMINI_TEXT_API_KEY (free tier) is not used in production — set GEMINI_API_KEY or Size, Style & Color return "AI unavailable" fallbacks.'
+      : '[Atelier] ⚠️  MISSING: GEMINI_API_KEY — Size, Style & Color features will return "AI unavailable" fallbacks.')
   } else {
-    console.log(`[Atelier] GEMINI_TEXT_API_KEY loaded (model: ${TEXT_MODEL})`)
+    console.log(`[Atelier] Gemini text key loaded (${process.env.GEMINI_API_KEY ? 'billed' : 'free, development only'}; model: ${TEXT_MODEL})`)
   }
   if (!process.env.GEMINI_API_KEY) {
     console.error('[Atelier] ⚠️  MISSING: GEMINI_API_KEY — Virtual Try-On will fail.')

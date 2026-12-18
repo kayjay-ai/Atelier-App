@@ -122,3 +122,16 @@ test('member: a paused account is refused (403), not sent to the paywall', async
   assert.equal(r.body.reason, 'paused')
   assert.match(r.body.message, /Premium/)
 })
+
+test('member: a failed call refunds a spent credit, but premium spent none', async () => {
+  const paid = fakeLedgers()
+  const spend = await createSpender(paid.ledgers).reserve({ feature: 'tryon', caller: memberCaller })
+  await spend.refund()
+  assert.deepEqual(paid.calls, [['member.charge', 'u2'], ['member.refund', 'u2']])
+
+  const premium = fakeLedgers({ member: { allowed: true, membership: { isPremium: true, creditsBalance: 0 } } })
+  const free = await createSpender(premium.ledgers).reserve({ feature: 'tryon', caller: memberCaller })
+  assert.equal(free.ok, true)
+  await free.refund()
+  assert.deepEqual(premium.calls, [['member.charge', 'u2']])
+})

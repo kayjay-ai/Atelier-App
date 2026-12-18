@@ -64,7 +64,7 @@ export async function getClientContext(userId) {
     companyId: store.company_id ?? null,
     status: state.status,
     creditsBalance: state.usableCredits,
-    /** Paused by the store or its owner: every AI feature is refused. */
+    /** Paused by the store or its owner: its plan credits are on hold (top-up credits can still be spent). */
     paused: state.paused,
     features,
   }
@@ -76,8 +76,9 @@ export function clientActive(ctx) {
 }
 
 /**
- * Atomically spend one store credit (and write the ledger). Refuses paused
- * stores, ended trials and plans past renewal + grace days.
+ * Atomically spend one store credit (and write the ledger). Plan credits
+ * first, then top-up credits; paused or reserved plan credits are skipped.
+ * Refuses ended trials and plans past their cycle end (no grace days).
  * Returns { allowed, reason, creditsBalance }; reason ∈ no_credits | inactive |
  * not_activated | trial_ended | expired | feature_disabled | unknown_store
  * (supabase/migrations/store-credit-functions.sql).
@@ -192,7 +193,7 @@ export async function logAppEvent({ event, channel, userId, clientId, companyId,
 
 /** app_settings values as plain JS (defaults when the table is missing). */
 export async function getSettings() {
-  const defaults = { b2b_low_credit_pct: 20, b2b_grace_days: 7, b2c_low_credit_left: 1, plan_ending_days: 7,
+  const defaults = { b2b_low_credit_pct: 20, b2b_grace_days: 0, b2c_low_credit_left: 1, plan_ending_days: 7,
     notify_auto: { low_credits: true, out_of_credits: true, plan_ending: true }, notify_cooldown_hours: 24 }
   const db = serviceDb()
   if (!db) return defaults

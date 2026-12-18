@@ -5,8 +5,9 @@ import { fileURLToPath } from 'url'
 import { cashfreeMode } from '../lib/cashfree.mjs'
 import { touchDevice, logAppEvent, getSettings, latestTabletNotice } from '../lib/clients.mjs'
 import {
-  BillingError, billingOverview, createB2BOrder, setPlanControl, suspendedByExpiry, verifyAndApplyB2BOrder,
+  BillingError, billingOverview, createB2BOrder, setPlanControl, settingNumber, suspendedByExpiry, verifyAndApplyB2BOrder,
 } from '../lib/b2bBilling.mjs'
+import { startAutopay } from '../lib/autopay.mjs'
 import { ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
@@ -73,7 +74,8 @@ router.post('/api/b2b/session', async (req, res) => {
     signOut: device?.status === 'sign_out_requested',
     settings: {
       lowCreditPct: Number(settings.b2b_low_credit_pct) || 20,
-      graceDays: Number(settings.b2b_grace_days) || 7,
+      // No grace period (b2b-autopay.sql sets it to 0).
+      graceDays: settingNumber(settings.b2b_grace_days, 0),
     },
     notice: notice
       ? { id: notice.id, template: notice.template, subject: notice.subject, body: notice.body, linkUrl: notice.link_url, sentAt: notice.sent_at }
@@ -222,6 +224,31 @@ router.post('/api/b2b/payments', async (req, res) => {
   }
 })
 
+// POST /api/b2b/autopay  { acceptTerms, termsVersion, platform } — turn on automatic
+// renewal for the store's current plan (lib/autopay.mjs). Answers the Cashfree
+// subscription session to authorise (web: subscriptionsCheckout; app: checkoutUrl).
+router.post('/api/b2b/autopay', async (req, res) => {
+  const who = await requireStore(req, res)
+  if (!who) return
+  if (!allow('b2b-autopay', who.storeId, 10, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many attempts — try again in a while.', code: 'too_many' })
+  }
+  const { acceptTerms, termsVersion, platform } = req.body || {}
+  const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  try {
+    return res.json(await startAutopay({
+      user: who.user, storeId: who.storeId, acceptTerms, termsVersion,
+      platform: platform === 'web' ? 'web' : 'native',
+      apiBase: publicApiBase(req),
+      appBase: process.env.APP_PUBLIC_URL || req.headers.origin || 'http://localhost:8081',
+      ip: fwd[fwd.length - 1] || req.socket?.remoteAddress,
+      userAgent: req.headers['user-agent'],
+    }))
+  } catch (err) {
+    return billingFailed(res, err, 'b2b automatic renewal')
+  }
+})
+
 // GET /api/b2b/payments/:orderId — verify with Cashfree and apply if paid.
 router.get('/api/b2b/payments/:orderId', async (req, res) => {
   const who = await requireStore(req, res)
@@ -258,15 +285,21 @@ router.get('/legal/b2b-terms', (_req, res) => {
   return res.send(B2B_TERMS_HTML)
 })
 
+// ?session= a one-time order; ?subs= an automatic renewal (subscription) to authorise.
 router.get('/pay/b2b/checkout', (req, res) => {
-  const session = String(req.query.session ?? '')
+  const subs = String(req.query.subs ?? '')
+  const session = subs || String(req.query.session ?? '')
   if (!SAFE_TOKEN.test(session)) return payPage(res, 'Payment', '<p>This payment link is invalid. Please start again from the app.</p>')
   const mode = cashfreeMode()
+  const open = subs
+    ? `cf.subscriptionsCheckout({ subsSessionId: ${JSON.stringify(session)}, redirectTarget: '_self' })`
+    : `cf.checkout({ paymentSessionId: ${JSON.stringify(session)}, redirectTarget: '_self' })`
   return payPage(res, 'Atelier — Payment', `<p id="msg">Opening secure payment…</p>
 <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <script>
   try {
-    Cashfree({ mode: ${JSON.stringify(mode)} }).checkout({ paymentSessionId: ${JSON.stringify(session)}, redirectTarget: '_self' })
+    var cf = Cashfree({ mode: ${JSON.stringify(mode)} });
+    ${open}
   } catch (e) {
     document.getElementById('msg').textContent = 'Could not open the payment page. Please go back to the app and try again.'
   }
@@ -275,8 +308,10 @@ router.get('/pay/b2b/checkout', (req, res) => {
 
 router.get('/pay/b2b/return', (req, res) => {
   const orderId = String(req.query.order_id ?? '')
-  const safe = /^b2b_[A-Za-z0-9_]{1,80}$/.test(orderId) ? orderId : ''
-  const back = `atelier://store/plan${safe ? `?order_id=${encodeURIComponent(safe)}` : ''}`
+  const autopay = String(req.query.autopay ?? '')
+  const safe = /^b2b_[A-Za-z0-9_]{1,80}$/.test(orderId) ? `?order_id=${encodeURIComponent(orderId)}`
+    : /^b2bsub_[A-Za-z0-9_]{1,120}$/.test(autopay) ? `?autopay=${encodeURIComponent(autopay)}` : ''
+  const back = `atelier://store/plan${safe}`
   return payPage(res, 'Atelier — Payment', `<div><p>Payment submitted — returning to Atelier…</p>
 <p><a href="${back}">Return to the app</a></p></div>
 <script>location.replace(${JSON.stringify(back)})</script>`)

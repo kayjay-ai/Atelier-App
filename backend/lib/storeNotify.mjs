@@ -328,8 +328,8 @@ export async function storeSweep() {
       }
     } else if (renewal && renewal <= now && now - renewal <= 14 * DAY_MS) {
       await post({
-        storeId: s.store_id, category: 'plan', title: 'Your plan renewal is overdue',
-        body: `Your plan was due for renewal on ${fmtDay(s.renewal_at)}. Renew in Plan & Credits to keep try-ons running.`,
+        storeId: s.store_id, category: 'plan', title: 'Your plan has ended',
+        body: `Your plan ended on ${fmtDay(s.renewal_at)} and wasn’t renewed, so try-ons are off. Renew in Plan & Credits to start again — your top-up credits are kept.`,
         link: { screen: 'plan' }, dedupeKey: `overdue:${s.renewal_at}`,
       })
     }

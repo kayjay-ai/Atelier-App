@@ -136,3 +136,119 @@ export function verifyWebhookSignature(rawBody, timestamp, signature) {
     return false
   }
 }
+
+// =============================================================================
+// Subscriptions (B2B automatic renewal, lib/autopay.mjs). Same base URL, keys,
+// API version and webhook signature as orders. Docs checked 2026-12-18:
+//   POST /subscriptions                                    create (returns subscription_session_id)
+//   GET  /subscriptions/{id}                               fetch (subscription_status)
+//   POST /subscriptions/{id}/manage                        { action: CANCEL | PAUSE | ACTIVATE | CHANGE_PLAN }
+//   POST /subscriptions/pay                                raise a charge (payment_type CHARGE)
+//   GET  /subscriptions/{id}/payments/{payment_id}         one charge (payment_status)
+//   POST /subscriptions/{id}/payments/{payment_id}/manage  { action: CANCEL | RETRY }
+// ON_DEMAND plans: nothing is debited until we raise a charge, which must be
+// scheduled at least a day ahead (UPI AutoPay sends the customer a pre-debit
+// notice 24 hours before).
+// =============================================================================
+
+const subPath = (id) => `/subscriptions/${encodeURIComponent(id)}`
+
+/**
+ * Create a subscription with an inline ON_DEMAND plan. Returns the session id
+ * the checkout SDK needs (cashfree.subscriptionsCheckout).
+ */
+export async function createSubscription({
+  subscriptionId, planName, maxAmount, customerName, customerEmail, customerPhone, returnUrl, paymentMethods, expiresAt,
+}) {
+  const phone = normalizePhone(customerPhone)
+  if (IS_PROD && !phone) {
+    throw Object.assign(new Error('A valid 10-digit mobile number is required to set up automatic renewal.'), { status: 400, code: 'no_phone' })
+  }
+  const payload = {
+    subscription_id: subscriptionId,
+    customer_details: {
+      customer_name: customerName ? String(customerName).slice(0, 100) : undefined,
+      customer_email: customerEmail,
+      customer_phone: phone || '9999999999',
+    },
+    plan_details: {
+      plan_name: String(planName).slice(0, 40),
+      plan_type: 'ON_DEMAND',
+      plan_currency: 'INR',
+      plan_max_amount: maxAmount,
+    },
+    authorization_details: {
+      authorization_amount: 1,
+      authorization_amount_refund: true,
+      ...(paymentMethods?.length ? { payment_methods: paymentMethods } : {}),
+    },
+    subscription_meta: { return_url: returnUrl, notification_channel: ['EMAIL', 'SMS'] },
+    ...(expiresAt ? { subscription_expiry_time: expiresAt } : {}),
+  }
+  const body = await cfFetch('/subscriptions', { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) })
+  return {
+    subscriptionId: body.subscription_id,
+    cfSubscriptionId: body.cf_subscription_id ? String(body.cf_subscription_id) : null,
+    sessionId: body.subscription_session_id,
+    status: body.subscription_status,
+  }
+}
+
+/** The subscription as Cashfree has it: { status, method, raw }. */
+export async function getSubscription(subscriptionId) {
+  const body = await cfFetch(subPath(subscriptionId), { method: 'GET', headers: authHeaders() })
+  const auth = body.authorization_details ?? {}
+  return {
+    status: body.subscription_status,
+    cfSubscriptionId: body.cf_subscription_id ? String(body.cf_subscription_id) : null,
+    method: auth.payment_method ?? auth.payment_group ?? null,
+    raw: body,
+  }
+}
+
+/** Cancel a subscription (no more charges can be raised on it). */
+export async function cancelSubscription(subscriptionId) {
+  return cfFetch(`${subPath(subscriptionId)}/manage`, {
+    method: 'POST', headers: authHeaders(),
+    body: JSON.stringify({ subscription_id: subscriptionId, action: 'CANCEL' }),
+  })
+}
+
+/**
+ * Raise one charge on an active subscription. scheduleDate is 'YYYY-MM-DD'
+ * (India time); Cashfree only uses the date.
+ */
+export async function raiseCharge({ subscriptionId, paymentId, amount, scheduleDate, remarks }) {
+  const body = await cfFetch('/subscriptions/pay', {
+    method: 'POST', headers: authHeaders(),
+    body: JSON.stringify({
+      subscription_id: subscriptionId,
+      payment_id: paymentId,
+      payment_type: 'CHARGE',
+      payment_amount: amount,
+      payment_schedule_date: `${scheduleDate}T10:00:00+05:30`,
+      payment_remarks: remarks ? String(remarks).slice(0, 100) : undefined,
+    }),
+  })
+  return { cfPaymentId: body.cf_payment_id ? String(body.cf_payment_id) : null, status: body.payment_status }
+}
+
+/** One charge: { status: INITIALIZED | PENDING | SUCCESS | FAILED | CANCELLED, amount, ... }. */
+export async function getSubscriptionPayment(subscriptionId, paymentId) {
+  const body = await cfFetch(`${subPath(subscriptionId)}/payments/${encodeURIComponent(paymentId)}`, { method: 'GET', headers: authHeaders() })
+  return {
+    status: String(body.payment_status || '').toUpperCase(),
+    amount: body.payment_amount,
+    cfPaymentId: body.cf_payment_id ? String(body.cf_payment_id) : null,
+    failureReason: body.failure_details?.failure_reason ?? null,
+    raw: body,
+  }
+}
+
+/** Cancel one charge that hasn't been debited yet. */
+export async function cancelSubscriptionPayment(subscriptionId, paymentId) {
+  return cfFetch(`${subPath(subscriptionId)}/payments/${encodeURIComponent(paymentId)}/manage`, {
+    method: 'POST', headers: authHeaders(),
+    body: JSON.stringify({ subscription_id: subscriptionId, payment_id: paymentId, action: 'CANCEL' }),
+  })
+}

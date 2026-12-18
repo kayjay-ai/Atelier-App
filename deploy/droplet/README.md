@@ -9,6 +9,7 @@ proxies to Node 22 on `127.0.0.1:8787`, kept alive by pm2 as the `atelier` user.
 | `deploy.sh` | your machine | `git archive` of the committed backend → server, then `activate.sh` |
 | `activate.sh` | server | `npm ci` (backend only), switch `current`, restart, health check |
 | `Caddyfile` | server | HTTPS for the API host |
+| `log-retention.sh` | server, once (re-runnable; `setup.sh` runs it) | Keeps every log at most 180 days: logrotate for the job logs, pm2-logrotate, journald |
 | `add-admin.sh` | server, once (re-runnable) | Gives the admin portal its own user, folder and HTTPS host |
 | `ecosystem.config.cjs` | server | the pm2 process |
 
@@ -20,6 +21,7 @@ proxies to Node 22 on `127.0.0.1:8787`, kept alive by pm2 as the `atelier` user.
 /srv/atelier/shared/backend.env           production secrets (linked as backend/.env)
 /srv/atelier/shared/daily.log             output of the daily job
 /srv/atelier/shared/reconcile.log         output of the payment safety net (every 30 min)
+                                          (both rotated daily, kept 180 days: log-retention.sh)
 ```
 
 ## First time

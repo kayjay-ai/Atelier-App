@@ -51,8 +51,8 @@ const STORE_REFUSED = {
   expired: 'Your plan has expired — renew it in Plan & Credits.',
   not_activated: 'Your store isn’t activated yet — contact Atelier support.',
   feature_disabled: 'This feature is switched off for your store — contact Atelier support.',
-  paused: 'Your store is paused — resume it in Plan & Credits to use Atelier again.',
-  reserved: 'Your remaining credits are reserved for the end of your billing cycle — release them in Plan & Credits to use them now.',
+  paused: 'Your plan credits are paused and you have no top-up credits left — resume your plan credits in Plan & Credits to use them.',
+  reserved: 'Your remaining plan credits are reserved for the end of your billing cycle — release them in Plan & Credits to use them now.',
 }
 
 export function createSpender(ledgers = realLedgers) {
@@ -152,7 +152,9 @@ export function createSpender(ledgers = realLedgers) {
           },
         }
       }
-      return granted('member', () => ledgers.member.refund(user.id), { membership: reservation.membership ?? null })
+      // Premium spends nothing (reserveTryOn), so there is nothing to give back.
+      const refund = reservation.membership?.isPremium ? null : () => ledgers.member.refund(user.id)
+      return granted('member', refund, { membership: reservation.membership ?? null })
     }
 
     // Anonymous: nothing to charge. Routes refuse anonymous AI calls whenever a

@@ -7,6 +7,7 @@ import { reconcilePayments } from './reconcile.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
 import { storeSweep } from '../lib/storeNotify.mjs'
 import { purgeOldLogs } from '../lib/retention.mjs'
+import { chargeDueRenewals } from '../lib/autopay.mjs'
 
 // =============================================================================
 // Daily maintenance (Admin spec §5.7, §5.9, §8). Safe to run more often — every
@@ -15,12 +16,14 @@ import { purgeOldLogs } from '../lib/retention.mjs'
 //   1. Delete customer folders past expires_at: their photos/results in the
 //      customer-photos bucket, then the row (results cascade). Logs
 //      customer_folder_expired for the compliance log.
-//   2. Auto-suspend stores whose trial ended or whose plan is past renewal +
-//      grace days (expire_b2b_stores).
+//   2. Auto-suspend stores whose trial ended or whose plan ended unrenewed
+//      (expire_b2b_stores; no grace days since b2b-autopay.sql). Raise the
+//      renewal charge of stores with automatic renewal on (lib/autopay.mjs).
 //   3. Automatic credit / plan-ending notifications for stores and B2C users.
 //   4. Payment reconcile, then the owner portal's notifications (expired
 //      invites, low credits, ended packages, new devices) and its clean-up.
 //   5. Delete system logs older than 180 days (lib/retention.mjs).
+//   6. Shopper credit packs past their 90 days expire (member-credit-expiry.sql).
 // =============================================================================
 
 const BUCKET = 'customer-photos'
@@ -137,11 +140,21 @@ export async function runDailyJob() {
     if (error) throw error
     return data
   })
+  await step('renewalsCharged', () => chargeDueRenewals())
   await step('storeNotifications', () => notifyCompanies(db, settings))
   await step('consumerNotifications', () => notifyConsumers(db, settings))
   // Shoppers still paused when a month ended lose the credits left (member-plan-controls.sql).
   await step('pausedMemberCreditsExpired', async () => {
     const { data, error } = await db.rpc('expire_paused_member_credits')
+    if (error) {
+      if (isMissingSchema(error)) return 'not set up'
+      throw error
+    }
+    return data
+  })
+  // Shopper packs past their 90 days lose what's left (member-credit-expiry.sql).
+  await step('memberCreditsExpired', async () => {
+    const { data, error } = await db.rpc('expire_member_credit_lots')
     if (error) {
       if (isMissingSchema(error)) return 'not set up'
       throw error

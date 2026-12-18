@@ -26,9 +26,9 @@
 <main>
 <article>
 <h1>B2B Terms &amp; Conditions of Payment</h1>
-<p class="meta">Version 2026-12-18 · Applies to plans and credit top-ups purchased in the Atelier store app</p>
+<p class="meta">Version 2026-12-18.2 · Applies to plans, automatic renewals and credit top-ups purchased in the Atelier store app</p>
 
-<p class="note">By ticking “I have read and agree to the Terms &amp; Conditions” before a payment, you accept these terms on
+<p class="note">By ticking “I have read and agree to the Terms &amp; Conditions” before a payment or before turning on automatic renewal, you accept these terms on
 behalf of the business you represent (the “Customer”). If you do not have authority to bind that business, do not proceed.</p>
 
 <h2>1. Who these terms are between</h2>
@@ -39,11 +39,12 @@ They apply in addition to any written agreement between the Customer and Atelier
 <h2>2. Definitions</h2>
 <ul>
   <li><b>Plan</b> — a monthly subscription (Starter, Pro, Business or Scale) that includes a fixed number of credits per Billing Cycle.</li>
-  <li><b>Billing Cycle</b> — the one-month period that starts on the day a Plan payment is confirmed.</li>
+  <li><b>Billing Cycle</b> — the one-month period (currently 30 days) that starts on the day a Plan payment is confirmed.</li>
+  <li><b>Automatic Renewal</b> — a payment mandate the Customer authorises with our payment partner, under which each new Billing Cycle is charged automatically (section 4).</li>
   <li><b>Plan Credits</b> — the credits included with a Plan for one Billing Cycle.</li>
   <li><b>Top-up Credits</b> — additional credits bought separately in packs, on the rules in section 5A.</li>
   <li><b>Credit</b> — the unit consumed when an AI feature (such as a virtual try-on) is used at the Store.</li>
-  <li><b>Reserved Credits</b> — credits the Store sets aside for the last days of a Billing Cycle (section 7).</li>
+  <li><b>Reserved Credits</b> — Plan Credits the Store sets aside for the last days of a Billing Cycle (section 7).</li>
 </ul>
 
 <h2>3. Plans and prices</h2>
@@ -68,14 +69,23 @@ They apply in addition to any written agreement between the Customer and Atelier
       purchases by updating them in the app; a change never affects a Billing Cycle or pack already paid for.</li>
 </ol>
 
-<h2>4. Billing Cycles and renewals</h2>
+<h2>4. Billing Cycles and automatic renewal</h2>
 <ol>
-  <li>Plans are paid one Billing Cycle at a time. <b>Plans are never charged automatically</b>; the Store pays for each new cycle in the app.</li>
-  <li><b>Every Plan payment starts a new Billing Cycle on the day the payment is confirmed</b>, with that Plan's full credit allotment.</li>
-  <li>Renewing the same Plan, or moving to a lower-priced Plan, becomes available in the final days of the current Billing Cycle, as shown in the app.</li>
-  <li>If a Billing Cycle ends without renewal, the Store may keep using Top-up Credits during a grace period (currently 7 days). After the
-      grace period the Store is suspended until a Plan is paid for. Suspension does not remove Top-up Credits.</li>
-  <li>A Plan the Customer has cancelled has <b>no grace period</b>: it ends, and the Store is suspended, at the end of its Billing Cycle (section 7.1). Top-up Credits stay on the account.</li>
+  <li><b>A Plan is a monthly subscription that renews automatically each Billing Cycle until it is cancelled</b> (section 7.1). The first
+      Billing Cycle is paid in the app. The Store then turns on Automatic Renewal by authorising a payment mandate with our payment partner
+      (UPI AutoPay, a card, or a bank mandate). The mandate is capped at the Plan's price including GST; for Plans above ₹15,000 a bank
+      mandate is used, because UPI and card mandates need the payer's approval for each debit above that amount.</li>
+  <li>With Automatic Renewal on, the price of the Store's current Plan, plus GST, is charged on the last day of each Billing Cycle. The charge
+      is scheduled in the final days of the cycle, and the Customer is notified in the app (and, for UPI, by the payer's app at least 24 hours
+      before the debit). Cancelling the Plan before then stops the charge.</li>
+  <li><b>Every Plan payment, automatic or in the app, starts a new Billing Cycle on the day the payment is confirmed</b>, with that Plan's full credit allotment.</li>
+  <li>Renewing the same Plan in the app, or moving to a lower-priced Plan, becomes available in the final days of the current Billing Cycle,
+      as shown in the app. It is not offered once an automatic renewal for that cycle has been scheduled.</li>
+  <li>If an upgrade makes the Plan cost more than the mandate allows, the Store must turn Automatic Renewal on again for the new amount, or
+      renew in the app.</li>
+  <li><b>There is no grace period.</b> If a Billing Cycle ends without being renewed (Automatic Renewal is off, or its charge fails), credit-based
+      features stop at the end of the cycle and the Store is suspended until a Plan is paid for. Unused Plan Credits expire; Top-up Credits stay
+      on the account and can be used again once a Plan is active.</li>
 </ol>
 
 <h2>5. Credits</h2>
@@ -86,7 +96,8 @@ They apply in addition to any written agreement between the Customer and Atelier
   <li>Plan Credits are always used before Top-up Credits.</li>
   <li>One Credit is consumed for each successful use of a credit-based feature. If a generation fails on our side, the Credit is returned automatically.</li>
   <li>Credits have no cash value, cannot be exchanged for money, and cannot be transferred between Stores or to another business.</li>
-  <li>If the Store account is deleted or removed, <b>all remaining credits, including Top-up Credits, are lost</b> and cannot be restored or transferred.</li>
+  <li>If the Store account is deleted or removed, or the Customer deletes its company account (section 7.4), <b>all remaining credits,
+      including Top-up Credits, are lost</b> and cannot be restored or transferred.</li>
 </ol>
 
 <h2>5A. Buying top-ups</h2>
@@ -116,18 +127,24 @@ if 250 are used, nothing expires and the 30 credits left, all Top-up Credits, ca
 These rules are the same as the rules for businesses in Atelier's privacy policy and Customer Data Protection Terms.</p>
 <ol>
   <li><b>Cancelling.</b> The Customer can cancel the Store's Plan at any time. Once cancelled, the Plan will not renew and the Customer will
-      not be charged for the next Billing Cycle. The Store can keep using the credits left on the account until the end of the current
+      not be charged for the next Billing Cycle: Automatic Renewal is turned off and any renewal charge not yet debited is cancelled.
+      The Store can keep using the credits left on the account until the end of the current
       Billing Cycle; after that, unused Plan Credits expire and credit-based features stop until a Plan is paid for again. Top-up Credits are
       not lost: they stay on the account (section 5.2) and can be used again once a Plan is active. A cancellation can be undone until the end of
-      the Billing Cycle, and paying for any Plan ends it. While a Plan is cancelled, no new top-ups can be bought (section 5A).
+      the Billing Cycle, and paying for any Plan ends it; Automatic Renewal must then be turned on again. While a Plan is cancelled, no new
+      top-ups can be bought (section 5A).
       Cancelling does not refund the current Billing Cycle (section 9.3).</li>
-  <li><b>Pausing.</b> The Customer can pause the Store. While it is paused, no one at the Store can use Atelier's features and the remaining
-      credits are put on hold. Pausing does not stop or extend the Billing Cycle: <b>paused Plan Credits do not carry over and any left
-      unused expire at the end of the Billing Cycle</b>, as in section 5.1. Top-up Credits are kept (section 5.2). The Store can be resumed at any time.</li>
-  <li><b>Reserving credits.</b> To keep credits for use in the last days of a Billing Cycle, the Customer can reserve them instead of pausing
-      the Store. Reserved Credits cannot be used until the last days of the cycle (currently the last 3 days), when they become available
-      again by themselves; the Customer can also release them sooner. A reserve applies to the current Billing Cycle only, and Plan Credits
-      that are reserved still expire at its end.</li>
+  <li><b>Pausing Plan Credits.</b> The Customer can pause the Store's Plan Credits, for example to save them for the last days of the month.
+      Paused Plan Credits cannot be used until they are resumed; Top-up Credits can still be used while Plan Credits are paused. Pausing does
+      not stop or extend the Billing Cycle: <b>paused Plan Credits do not carry over and any left unused expire at the end of the Billing
+      Cycle</b>, as in section 5.1. They can be resumed at any time.</li>
+  <li><b>Reserving Plan Credits.</b> Instead of pausing all of them, the Customer can reserve a number of Plan Credits for the last days of the
+      Billing Cycle. Reserved Credits cannot be used until the last days of the cycle (currently the last 3 days), when they are resumed by
+      themselves; the Customer can also release them sooner. A reserve applies to the current Billing Cycle only, and reserved Plan Credits
+      still expire at its end.</li>
+  <li><b>Deleting the company account.</b> The Customer's account owner can delete the Customer's Atelier account from the owner portal.
+      Every Store is closed, Automatic Renewal is cancelled, all remaining credits, including Top-up Credits, are lost (section 5.6), and
+      end-user photos and try-ons are deleted. Payment, invoice and Terms records are kept as the law requires.</li>
 </ol>
 
 <h2>8. Payments</h2>
@@ -148,7 +165,8 @@ These rules are the same as the rules for businesses in Atelier's privacy policy
       credits left unused while the Store was paused or reserved, and unused Top-up Credits, except as set out in this section or where required by law.</li>
   <li>We will refund duplicate payments for the same order, and payments debited without the purchase being activated (see 8.3). Approved
       refunds are returned to the original payment method, normally within 7–10 business days.</li>
-  <li>The Customer may cancel a Plan at any time (section 7.1), or simply not renew it. There is no cancellation fee and no refund for the current cycle.</li>
+  <li>The Customer may cancel a Plan at any time (section 7.1). There is no cancellation fee and no refund for the current cycle.</li>
+  <li>If an automatic renewal is charged for a Billing Cycle the Store had already renewed or changed another way, it is not applied and the amount is refunded.</li>
 </ol>
 
 <h2>10. Taxes and invoices</h2>

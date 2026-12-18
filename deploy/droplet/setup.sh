@@ -8,7 +8,8 @@
 #
 # Leaves: Node 22, pm2 (as user `atelier`, started on boot), Caddy serving
 # https://<api-host> -> 127.0.0.1:8787, firewall open only for ssh/http/https,
-# swap, and a daily cron for `npm run job:daily`. See deploy/droplet/README.md.
+# swap, a daily cron for `npm run job:daily`, and logs kept at most 180 days
+# (log-retention.sh). See deploy/droplet/README.md.
 set -euo pipefail
 
 API_HOST="${1:?usage: setup.sh <api-host>}"
@@ -79,5 +80,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 */30 * * * * $APP_USER cd $APP_DIR/current && npm run job:reconcile >> $APP_DIR/shared/reconcile.log 2>&1
 EOF
 chmod 644 /etc/cron.d/atelier-daily
+
+echo "== logs: a rolling window of at most 180 days (privacy policy)"
+bash "$(dirname "$0")/log-retention.sh"
 
 echo "== done. Next: fill $APP_DIR/shared/backend.env, then run deploy/droplet/deploy.sh from your machine."

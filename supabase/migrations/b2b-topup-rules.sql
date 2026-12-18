@@ -83,6 +83,7 @@ declare
   v_start timestamptz;
   v_bought int := 0;
   v_block text;
+  v_status text;
 begin
   select * into s from public.b2b_stores where store_id = p_store_id;
   if not found then
@@ -107,9 +108,14 @@ begin
         and pay.paid_at >= v_start and pay.order_id is distinct from p_order_id;
   end if;
 
+  -- A store suspended only because its trial or plan ran out is reactivated by
+  -- paying for a plan (b2b_apply_payment_core), so it reads as no_active_plan
+  -- ("choose a plan"), not inactive ("contact support").
+  v_status := public.store_effective_status(p_store_id);
   v_block := case
-    when public.store_effective_status(p_store_id) in ('suspended', 'revoked') then 'inactive'
-    when not v_cycle then 'no_active_plan'
+    when v_status = 'revoked'
+      or (v_status = 'suspended' and not public.store_suspended_by_expiry(p_store_id)) then 'inactive'
+    when not v_cycle or v_status = 'suspended' then 'no_active_plan'
     when s.plan_cancelled_at is not null then 'plan_cancelled'
     when v_bought >= c_max then 'limit_reached'
     when v_topup > 0 then 'topup_left'

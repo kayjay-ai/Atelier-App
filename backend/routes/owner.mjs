@@ -4,8 +4,9 @@ import { clientIp } from '../lib/rateLimit.mjs'
 import {
   OwnerError, startVerification, resendCode, confirmCode, tokenStatus, setPassword, login, logout,
   getProfile, updateProfile, sendProfileCode, changePassword, sendChangePasswordCode, listSessions, revokeOtherSessions,
-  acceptDataTerms,
+  acceptDataTerms, sendDeleteAccountCode,
 } from '../lib/ownerAuth.mjs'
+import { deleteCompanyAccount } from '../lib/ownerAccount.mjs'
 import {
   summary, queryStores, storeDetail, addStore, resendInvite, inviteLink, changeInviteEmail,
   removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, acceptInvite, changeStorePlan, pauseAllStores,
@@ -163,6 +164,13 @@ router.post('/api/owner/profile/password', ownerRoute('owner change password', (
 router.post('/api/owner/terms/accept', ownerRoute('owner accept terms', (ctx, req) => {
   const b = body(req)
   return acceptDataTerms(ctx, { version: b.version, accept: b.accept, ...clientOf(req) })
+}))
+// Delete the company account (lib/ownerAccount.mjs): step 1 emails a code to the
+// owner; step 2 body { confirmName, code }. Every session ends; the app signs out.
+router.post('/api/owner/account/delete/code', ownerRoute('owner delete account code', (ctx) => sendDeleteAccountCode(ctx)))
+router.post('/api/owner/account/delete', ownerRoute('owner delete account', (ctx, req) => {
+  const b = body(req)
+  return deleteCompanyAccount(ctx, { code: b.code, confirmName: b.confirmName, ...clientOf(req) })
 }))
 router.get('/api/owner/sessions', ownerRoute('owner sessions', async (ctx) => ({ sessions: await listSessions(ctx) })))
 router.delete('/api/owner/sessions', ownerRoute('owner sign out others', (ctx) => revokeOtherSessions(ctx)))

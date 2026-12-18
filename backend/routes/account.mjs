@@ -53,7 +53,8 @@ router.get('/api/membership', async (req, res) => {
   const { user } = await callerOf(req)
   if (!user) return res.status(401).json({ error: 'Sign in to view your membership.' })
   try {
-    const membership = await getMembership(user.id)
+    // expiring: the next pack credits to expire (90 days after purchase).
+    const membership = await getMembership(user.id, { withExpiry: true })
     return res.json({ enabled: true, ...membership })
   } catch (err) {
     console.error('[Atelier] Membership fetch failed:', err.message)

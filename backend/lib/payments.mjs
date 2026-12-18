@@ -5,6 +5,7 @@ import { createPurchase, getMembership, getPurchaseUser, grantCredits, markPurch
 import { BillingError, verifyAndApplyB2BOrder, isB2BOrderId, recordPaymentMethod } from './b2bBilling.mjs'
 import { onStorePaymentFailed } from './ownerNotify.mjs'
 import { storePaymentFailedNotice } from './storeNotify.mjs'
+import { onSubscriptionEvent } from './autopay.mjs'
 
 // =============================================================================
 // Cashfree payments, for two kinds of product behind one interface:
@@ -141,6 +142,9 @@ export async function handleWebhook({ rawBody, timestamp, signature }) {
     return { status: 400, body: { error: 'Bad payload' } }
   }
 
+  // Subscriptions (B2B automatic renewal, lib/autopay.mjs) send their own events.
+  if (/^SUBSCRIPTION_/i.test(String(event?.type || ''))) return handleSubscriptionEvent(event)
+
   const order = event?.data?.order ?? {}
   const payment = event?.data?.payment ?? {}
   const orderId = order.order_id
@@ -176,6 +180,40 @@ export async function handleWebhook({ rawBody, timestamp, signature }) {
       // 200 here would lose the credits of a paid order on a transient DB error.
       return { status: 500, body: { error: 'Temporary error — please retry.' } }
     }
+  }
+  return { status: 200, body: { ok: true } }
+}
+
+/**
+ * A verified SUBSCRIPTION_* webhook. A renewal charge (payment_type CHARGE) is
+ * checked with Cashfree and applied like any store payment; anything else
+ * (authorisation, status changes) refreshes the store's mandate.
+ */
+async function handleSubscriptionEvent(event) {
+  const type = String(event?.type || '').toUpperCase()
+  const data = event?.data ?? {}
+  const subscriptionId = data.subscription_id ?? data.subscription_details?.subscription_id ?? null
+  const paymentId = data.payment_id ?? null
+  const isCharge = String(data.payment_type || '').toUpperCase() === 'CHARGE' && isB2BOrderId(paymentId)
+  console.log(`[Atelier] payments/webhook: verified type=${type} subscription=${subscriptionId} payment=${paymentId ?? '-'}`)
+  try {
+    if (isCharge && /PAYMENT_(SUCCESS|FAILED|CANCELLED)/.test(type)) {
+      const r = await storeBilling.verifyAndApply(paymentId)
+      if (r?.status === 'failed' && /PAYMENT_FAILED/.test(type)) {
+        const attempt = data.cf_payment_id ? String(data.cf_payment_id) : null
+        await onStorePaymentFailed(paymentId, attempt)
+        await storePaymentFailedNotice(paymentId, attempt)
+      }
+    } else {
+      await onSubscriptionEvent(subscriptionId)
+    }
+  } catch (err) {
+    if (err instanceof BillingError && err.status < 500) {
+      console.warn(`[Atelier] payments/webhook: subscription event ignored (${err.code}): ${err.message}`)
+      return { status: 200, body: { received: true, ignored: err.code } }
+    }
+    console.error('[Atelier] payments/webhook subscription handling error:', err.message)
+    return { status: 500, body: { error: 'Temporary error — please retry.' } }
   }
   return { status: 200, body: { ok: true } }
 }

@@ -32,9 +32,20 @@ const STANDARD_IMAGE_MODEL = process.env.IMAGE_MODEL || 'gemini-3-pro-image-prev
 const ECONOMY_IMAGE_MODEL = process.env.IMAGE_MODEL_ECONOMY || 'gemini-3.1-flash-lite-image'
 export const IMAGE_MODEL = IMAGE_QUALITY === 'standard' ? STANDARD_IMAGE_MODEL : ECONOMY_IMAGE_MODEL
 
-/** Client for the text features (falls back to the free text key). Null when no key. */
+/**
+ * The key for the text features. In production only the billed key
+ * (GEMINI_API_KEY): the privacy policy promises Google doesn't train on the
+ * photos and answers, which Gemini's free tier doesn't guarantee. The free key
+ * (GEMINI_TEXT_API_KEY) is only a fallback for local development.
+ */
+export function textApiKey(env = process.env) {
+  if (env.GEMINI_API_KEY) return env.GEMINI_API_KEY
+  return env.NODE_ENV === 'production' ? null : env.GEMINI_TEXT_API_KEY || null
+}
+
+/** Client for the text features. Null when no usable key. */
 export function textClient() {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_TEXT_API_KEY
+  const apiKey = textApiKey()
   return apiKey ? new GoogleGenAI({ apiKey }) : null
 }
 

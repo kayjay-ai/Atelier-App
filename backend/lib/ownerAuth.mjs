@@ -89,6 +89,15 @@ async function companyForCodeAndEmail(code, email) {
   return company && normEmail(company.manager_email) === email ? company : null
 }
 
+const DELETED = 'This company’s Atelier account was deleted. Contact Atelier support if you need your billing records.'
+
+/** Why an inactive company can't sign in: deleted by its owner, or paused by Atelier. */
+async function inactiveCompanyError(companyId) {
+  const { data, error } = await db().from('b2b_companies').select('deleted_at').eq('company_id', companyId).maybeSingle()
+  if (!error && data?.deleted_at) return new OwnerError(403, 'company_deleted', DELETED)
+  return new OwnerError(403, 'company_inactive', PAUSED)
+}
+
 async function ownerForCompany(companyId) {
   const { data, error } = await db().from('b2b_owners').select('*').eq('company_id', companyId).maybeSingle()
   check(error)
@@ -122,7 +131,7 @@ function limit(name, key, n, windowMs = WINDOW_MS) {
 
 const otpHash = (email, purpose, code) => keyedHash('otp', `${email}:${purpose}:${code}`)
 
-export const CODE_PURPOSES = ['activation', 'reset', 'profile']
+export const CODE_PURPOSES = ['activation', 'reset', 'profile', 'delete_account']
 /** Purposes whose confirmed code yields a token for Screen C (setPassword). */
 const TOKEN_PURPOSES = ['activation', 'reset']
 
@@ -132,6 +141,10 @@ const CODE_EMAIL = {
   profile: {
     subject: 'Your Atelier code to change your details',
     use: 'Use it to confirm the change to your name or phone number on your Atelier owner account.',
+  },
+  delete_account: {
+    subject: 'Your Atelier code to delete your company account',
+    use: 'Use it to confirm that you want to delete your company’s Atelier account. This closes every store, removes all remaining credits and deletes your customers’ photos. It can’t be undone.',
   },
 }
 
@@ -150,6 +163,10 @@ async function issueCode(companyId, email, purpose) {
     // 23514: the purpose check still predates migrations/owner-profile-code.sql.
     console.error('[Atelier] owner profile codes need supabase/migrations/owner-profile-code.sql:', error.message)
     throw new OwnerError(503, 'not_set_up', 'Changing your details isn’t available yet — contact Atelier support.')
+  }
+  if (error?.code === '23514' && purpose === 'delete_account') {
+    console.error('[Atelier] deleting a company account needs supabase/migrations/b2b-account-deletion.sql:', error.message)
+    throw new OwnerError(503, 'not_set_up', 'Deleting your company account isn’t available yet — contact Atelier support.')
   }
   check(error)
 
@@ -190,7 +207,7 @@ export async function startVerification({ code, email, purpose, ip }) {
 
   const company = byEmailOnly ? await companyForEmail(e) : await companyForCodeAndEmail(c, e)
   if (!company) throw mismatch
-  if (company.status === 'inactive') throw new OwnerError(403, 'company_inactive', PAUSED)
+  if (company.status === 'inactive') throw await inactiveCompanyError(company.company_id)
   let owner = await ownerForCompany(company.company_id)
   if (owner?.status === 'blocked') throw new OwnerError(403, 'owner_blocked', BLOCKED)
   if (purpose === 'activation' && owner?.activated_at) {
@@ -525,7 +542,7 @@ export async function login({ email, password, remember, userAgent, ip }) {
   if (!company) throw new OwnerError(401, 'bad_credentials', BAD_LOGIN)
   const owner = await ownerForCompany(company.company_id)
   if (!owner?.activated_at || !owner.user_id) throw new OwnerError(403, 'not_activated', NOT_ACTIVE)
-  if (company.status === 'inactive') throw new OwnerError(403, 'company_inactive', PAUSED)
+  if (company.status === 'inactive') throw await inactiveCompanyError(company.company_id)
   if (owner.status === 'blocked') throw new OwnerError(403, 'owner_blocked', BLOCKED)
   if (owner.locked_until && Date.parse(owner.locked_until) > Date.now()) {
     throw new OwnerError(429, 'locked', TOO_MANY, { retryInSec: Math.ceil((Date.parse(owner.locked_until) - Date.now()) / 1000) })
@@ -769,4 +786,27 @@ export async function revokeOtherSessions(ctx, { quiet = false } = {}) {
   check((await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
     .eq('owner_id', ctx.owner.owner_id).neq('session_id', ctx.session.session_id).is('revoked_at', null)).error)
   if (!quiet) await audit(auditCtx(ctx), 'sessions_revoked')
+}
+
+/**
+ * Profile → Delete company account, step 1: email a 6-digit code to the owner.
+ * Step 2 is deleteCompanyAccount (ownerAccount.mjs), which checks it.
+ */
+export async function sendDeleteAccountCode(ctx) {
+  limit('owner-delete-code', ctx.owner.owner_id, 5)
+  return issueCode(ctx.company.company_id, normEmail(ctx.owner.email), 'delete_account')
+}
+
+/** Step 2's check of the code (it never yields a token). */
+export function confirmDeleteAccountCode(ctx, code, ip) {
+  return confirmCode({ email: ctx.owner.email, code, purpose: 'delete_account', ip })
+}
+
+/** End every session of the owner, this one included (the account is gone). */
+export async function endAllOwnerSessions(ctx) {
+  const supabase = db()
+  const { error } = await supabase.rpc('owner_revoke_auth_sessions', { p_user_id: ctx.user.id, p_keep: null, p_only: null })
+  if (error) console.warn('[Atelier] ending the owner’s sign-ins failed:', error.message)
+  check((await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
+    .eq('owner_id', ctx.owner.owner_id).is('revoked_at', null)).error)
 }

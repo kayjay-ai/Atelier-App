@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { cashfreeConfigured, cashfreeMode, createOrder, getOrder, normalizePhone } from './cashfree.mjs'
+import { cashfreeConfigured, cashfreeMode, createOrder, getOrder, getSubscriptionPayment, normalizePhone } from './cashfree.mjs'
 import { serviceDb, isMissingSchema } from './db.mjs'
 import { onStorePaid } from './ownerNotify.mjs'
 import { storePaidNotice } from './storeNotify.mjs'
@@ -43,7 +43,7 @@ export class BillingError extends Error {
 // Built-in Terms (backend/legal/b2b-terms.html, served at /legal/b2b-terms).
 // Bump this together with the version line in that file whenever it changes —
 // stores must then accept the new version before their next payment.
-export const BUILTIN_TERMS_VERSION = '2026-12-18'
+export const BUILTIN_TERMS_VERSION = '2026-12-18.2'
 
 /**
  * The Terms the store must accept before paying: B2B_TERMS_URL when set (your
@@ -97,6 +97,12 @@ async function loadStore(supabase, storeId) {
 const CREDIT_COLS = 'plan_credits, topup_credits, usable_credits'
 const CONTROL_COLS = 'paused, paused_at, plan_cancelled_at, held_credits, spendable_credits, reserve_releases_at'
 
+/** A numeric app_settings value (0 included), or the default. */
+export function settingNumber(v, fallback) {
+  const n = Number(v)
+  return v != null && v !== '' && Number.isFinite(n) ? n : fallback
+}
+
 async function loadCatalog(supabase, currentPlanId) {
   const planQuery = (cols) => supabase.from('b2b_plans').select(cols).eq('active', true).order('price_inr')
   const [plans, packs, current, grace, release] = await Promise.all([
@@ -115,7 +121,8 @@ async function loadCatalog(supabase, currentPlanId) {
     plans: plans.data ?? [],
     packs: packs.error ? [] : packs.data ?? [],
     currentPlan: current.data ?? null,
-    graceDays: Number(grace.data?.value) || 7,
+    // No grace period since b2b-autopay.sql (0); a missing setting means none either.
+    graceDays: settingNumber(grace.data?.value, 0),
     releaseDays: Number(release.data?.value) || 3,
   }
 }
@@ -202,7 +209,7 @@ const fmtDate = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric',
  * What this store may buy right now, and why not when it can't. Server-side
  * source of truth — the app only displays it; createB2BOrder re-checks it.
  */
-function eligibility(store, catalog, byExpiry, topupStatus) {
+function eligibility(store, catalog, byExpiry, topupStatus, renewalCharge = null) {
   const now = Date.now()
   const company = store.b2b_companies ?? {}
   const renewalAt = store.renewal_at ? new Date(store.renewal_at).getTime() : null
@@ -221,6 +228,10 @@ function eligibility(store, catalog, byExpiry, topupStatus) {
     }
     const opensAt = renewalAt - RENEW_WINDOW_DAYS * DAY_MS
     const action = p.id === store.subscription_plan ? 'renew' : 'switch'
+    // Automatic renewal has already scheduled this cycle's renewal: paying again would charge twice.
+    if (renewalCharge && action === 'renew') {
+      return { ...p, action, allowed: false, reason: renewalCharge.status === 'paid' ? 'Your plan has already been renewed.' : 'Your plan renews automatically — the payment is already scheduled.' }
+    }
     if (now >= opensAt) return { ...p, action, allowed: true, reason: null }
     return {
       ...p, action, allowed: false,
@@ -263,13 +274,19 @@ async function recentPayments(supabase, storeId) {
 export async function billingOverview(storeId, { apiBase } = {}) {
   const supabase = db()
   const store = await loadStore(supabase, storeId)
-  const [catalog, byExpiry, payments, topupStatus] = await Promise.all([
+  const { autopayStatus, autopaySummary } = await import('./autopay.mjs')
+  const [catalog, byExpiry, payments, topupStatus, autopayRow, renewalCharge] = await Promise.all([
     loadCatalog(supabase, store.subscription_plan),
     store.status === 'suspended' ? suspendedByExpiry(supabase, storeId) : false,
     store.noMigration ? [] : recentPayments(supabase, storeId),
     store.noMigration ? null : topupStatusOf(supabase, storeId),
+    store.noMigration ? undefined : autopayStatus(storeId).catch((err) => {
+      console.warn(`[Atelier] automatic renewal status of ${storeId} unavailable:`, err?.message)
+      return undefined
+    }),
+    store.noMigration ? null : renewalChargeOf(supabase, store),
   ])
-  let { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus)
+  let { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus, renewalCharge)
   if (store.noMigration) {
     plans = plans.map((p) => ({ ...p, allowed: false, reason: NOT_SET_UP }))
     packs = []
@@ -317,7 +334,25 @@ export async function billingOverview(storeId, { apiBase } = {}) {
       status: x.status, createdAt: x.created_at, paidAt: x.paid_at,
     })),
     controls: controlsOf(store, catalog),
+    // Automatic renewal (b2b-autopay.sql, lib/autopay.mjs).
+    autopay: autopaySummary({
+      row: autopayRow, store,
+      planTotal: catalog.currentPlan ? withGst(catalog.currentPlan.price_inr).total : null,
+    }),
   }
+}
+
+/** This cycle's automatic renewal charge ({ order_id, status }), if one was raised and hasn't failed. */
+async function renewalChargeOf(supabase, store) {
+  if (!store.renewal_at) return null
+  const { data, error } = await supabase.from('b2b_payments').select('order_id, status')
+    .eq('store_id', store.store_id).eq('renews_cycle_end', store.renewal_at)
+    .not('autopay_subscription_id', 'is', null).in('status', ['created', 'paid', 'review']).limit(1)
+  if (error) {
+    if (isMissingSchema(error)) return null
+    throw error
+  }
+  return data?.[0] ?? null
 }
 
 // ── Cancel, pause and reserve (supabase/migrations/store-plan-controls.sql) ──
@@ -354,7 +389,8 @@ function controlsOf(store, catalog) {
     canPause: !inactive && !c.paused,
     canResume: !inactive && !!c.paused,
     canReserve: !inactive && reserveOpen,
-    reserveMax: Math.max(0, c.usable_credits ?? 0),
+    // A reserve holds plan credits only (store-pause-plan-credits.sql).
+    reserveMax: Math.max(0, c.plan_credits ?? 0),
   }
 }
 
@@ -402,6 +438,11 @@ export async function setPlanControl(storeId, action, { credits = null, actor = 
     throw new BillingError(status, message, data?.error ?? 'refused')
   }
   console.log(`[Atelier] store ${storeId}: ${action}${n != null ? ` ${n}` : ''} by ${actor}`)
+  // Cancelling stops automatic renewal: the mandate and any renewal charge not yet debited.
+  if (action === 'cancel') {
+    const { cancelAutopay } = await import('./autopay.mjs')
+    await cancelAutopay(storeId, `plan cancelled by ${actor}`)
+  }
 }
 
 // Cashfree needs a 10-digit customer phone; production orders use the
@@ -498,10 +539,16 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
  * the amount matches, apply it. Safe to call any number of times.
  * @param {{ storeId?: string }} opts  storeId: reject orders of another store.
  */
+const PAY_COLS = 'order_id, store_id, kind, amount_inr, status, result, autopay_subscription_id, renews_cycle_end'
+
 export async function verifyAndApplyB2BOrder(orderId, { storeId } = {}) {
   const supabase = db()
+  return applyVerified(supabase, orderId, { storeId })
+}
+
+async function applyVerified(supabase, orderId, { storeId }) {
   const { data: pay, error } = await supabase
-    .from('b2b_payments').select('order_id, store_id, amount_inr, status, result').eq('order_id', orderId).maybeSingle()
+    .from('b2b_payments').select(PAY_COLS).eq('order_id', orderId).maybeSingle()
   if (error) {
     if (isMissingSchema(error)) throw new BillingError(404, 'Order not found.', 'unknown_order')
     throw error
@@ -511,6 +558,7 @@ export async function verifyAndApplyB2BOrder(orderId, { storeId } = {}) {
   if (pay.status === 'paid') return { status: 'paid', result: pay.result }
   // Held for Atelier to check by hand — don't re-fetch or re-log it every poll.
   if (pay.status === 'review') return { status: 'review', result: null }
+  if (pay.autopay_subscription_id) return applyRenewalCharge(supabase, pay)
 
   const order = await getOrder(orderId)
   const cfStatus = String(order.orderStatus || '').toUpperCase()
@@ -528,21 +576,72 @@ export async function verifyAndApplyB2BOrder(orderId, { storeId } = {}) {
       }
       return { status: 'review', result: null }
     }
-    const { data, error: applyErr } = await supabase.rpc('apply_b2b_payment', { p_order_id: orderId })
-    if (applyErr) throw applyErr
-    if (data?.held) {
-      console.error(`[Atelier] b2b order ${orderId}: PAID but held for review`, JSON.stringify(data.result))
-      return { status: 'review', result: null }
+    const r = await applyPaid(supabase, orderId)
+    // A plan paid by hand starts a new cycle: a renewal charge already raised
+    // by automatic renewal would then charge twice, so it is cancelled.
+    if (r.status === 'paid' && pay.kind === 'plan') {
+      const { cancelPendingCharges } = await import('./autopay.mjs')
+      await cancelPendingCharges(pay.store_id, { why: 'renewed_by_hand' }).catch((err) =>
+        console.warn(`[Atelier] b2b order ${orderId}: cancelling the automatic renewal charge failed:`, err?.message))
     }
-    if (data?.applied) {
-      console.log(`[Atelier] b2b order ${orderId}: applied`, JSON.stringify(data.result))
-      onStorePaid(orderId) // the owner's feed: "Store A bought …"
-      storePaidNotice(orderId) // the store's own feed: "Plus plan is active"
-    }
-    return { status: 'paid', result: data?.result ?? null }
+    return r
   }
   if (cfStatus === 'EXPIRED' || cfStatus === 'TERMINATED') {
     await supabase.from('b2b_payments').update({ status: 'failed' }).eq('order_id', orderId).eq('status', 'created')
+    return { status: 'failed', result: null }
+  }
+  return { status: 'pending', result: null }
+}
+
+/** apply_b2b_payment() for an order Cashfree confirmed paid (amount already checked). */
+async function applyPaid(supabase, orderId) {
+  const { data, error: applyErr } = await supabase.rpc('apply_b2b_payment', { p_order_id: orderId })
+  if (applyErr) throw applyErr
+  if (data?.held) {
+    console.error(`[Atelier] b2b order ${orderId}: PAID but held for review`, JSON.stringify(data.result))
+    return { status: 'review', result: null }
+  }
+  if (data?.applied) {
+    console.log(`[Atelier] b2b order ${orderId}: applied`, JSON.stringify(data.result))
+    onStorePaid(orderId) // the owner's feed: "Store A bought …"
+    storePaidNotice(orderId) // the store's own feed: "Plus plan is active"
+  }
+  return { status: 'paid', result: data?.result ?? null }
+}
+
+/** Hold a paid order for Atelier to check (and refund) by hand. */
+async function holdForReview(supabase, orderId, result) {
+  const { error } = await supabase.from('b2b_payments').update({ status: 'review', result }).eq('order_id', orderId).eq('status', 'created')
+  if (error) throw error
+  return { status: 'review', result: null }
+}
+
+/**
+ * An automatic renewal charge (lib/autopay.mjs): ask Cashfree whether it was
+ * debited and, if it was and the amount matches, apply it as a plan payment.
+ * A charge for a cycle the store has since renewed another way is held for a
+ * refund instead of starting yet another cycle.
+ */
+async function applyRenewalCharge(supabase, pay) {
+  const charge = await getSubscriptionPayment(pay.autopay_subscription_id, pay.order_id)
+  if (charge.status === 'SUCCESS') {
+    if (paise(charge.amount) !== paise(pay.amount_inr)) {
+      console.error(`[Atelier] b2b renewal ${pay.order_id}: AMOUNT MISMATCH paid=${charge.amount} expected=${pay.amount_inr} — held for review`)
+      return holdForReview(supabase, pay.order_id, { error: 'amount_mismatch', paid: charge.amount, currency: 'INR' })
+    }
+    const { data: store, error } = await supabase.from('b2b_stores').select('renewal_at').eq('store_id', pay.store_id).maybeSingle()
+    if (error) throw error
+    const current = store?.renewal_at ? Date.parse(store.renewal_at) : null
+    const renews = pay.renews_cycle_end ? Date.parse(pay.renews_cycle_end) : null
+    if (current && renews && current !== renews && current > Date.now()) {
+      console.error(`[Atelier] b2b renewal ${pay.order_id}: the store already started another cycle — held for a refund`)
+      return holdForReview(supabase, pay.order_id, { error: 'cycle_changed', renews_cycle_end: pay.renews_cycle_end })
+    }
+    return applyPaid(supabase, pay.order_id)
+  }
+  if (charge.status === 'FAILED' || charge.status === 'CANCELLED') {
+    await supabase.from('b2b_payments').update({ status: 'failed', result: { error: charge.failureReason ?? charge.status.toLowerCase() } })
+      .eq('order_id', pay.order_id).eq('status', 'created')
     return { status: 'failed', result: null }
   }
   return { status: 'pending', result: null }

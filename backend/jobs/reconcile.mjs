@@ -1,6 +1,6 @@
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { serviceDb } from '../lib/db.mjs'
+import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { cashfreeConfigured } from '../lib/cashfree.mjs'
 import { kindOf } from '../lib/payments.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
@@ -20,18 +20,27 @@ import { storeSweep } from '../lib/storeNotify.mjs'
 
 const MIN_AGE_MS = 10 * 60_000          // leave fresh checkouts to the webhook / app
 const MAX_AGE_MS = 3 * 24 * 60 * 60_000 // Cashfree orders expire well before this
+// Automatic renewal charges are raised up to 3 days ahead and a bank mandate
+// (eNACH) takes a few days to settle, so they are followed for longer.
+const RENEWAL_MAX_AGE_MS = 12 * 24 * 60 * 60_000
 
 async function unfinishedOrderIds(db) {
   const from = new Date(Date.now() - MAX_AGE_MS).toISOString()
   const to = new Date(Date.now() - MIN_AGE_MS).toISOString()
-  const [b2b, b2c] = await Promise.all([
+  const renewalsFrom = new Date(Date.now() - RENEWAL_MAX_AGE_MS).toISOString()
+  const [b2b, b2c, renewals] = await Promise.all([
     db.from('b2b_payments').select('order_id').eq('status', 'created').gte('created_at', from).lte('created_at', to).limit(200),
     db.from('purchases').select('cashfree_order_id').eq('status', 'created').gte('created_at', from).lte('created_at', to).limit(200),
+    db.from('b2b_payments').select('order_id').eq('status', 'created').not('autopay_subscription_id', 'is', null)
+      .gte('created_at', renewalsFrom).lt('created_at', from).limit(200),
   ])
   if (b2b.error) throw b2b.error
   if (b2c.error) throw b2c.error
+  // Before b2b-autopay.sql there are no renewal charges to follow.
+  if (renewals.error && !isMissingSchema(renewals.error)) throw renewals.error
   return [
     ...(b2b.data ?? []).map((r) => r.order_id),
+    ...(renewals.error ? [] : renewals.data ?? []).map((r) => r.order_id),
     ...(b2c.data ?? []).map((r) => r.cashfree_order_id),
   ].filter(Boolean)
 }
