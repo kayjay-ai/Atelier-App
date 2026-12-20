@@ -798,7 +798,7 @@ export async function acceptInvite(token, { password }, { ip, user = null }) {
   notifyOwner({
     companyId: inv.company_id, category: 'store_activity', storeId: inv.store_id, storeName,
     title: 'Invite accepted',
-    body: `${first} accepted your invite. ${storeName} is now Pending — it becomes Active once it buys a credit package.`,
+    body: `${first} accepted your invite. ${storeName} is now Pending — it becomes Active once it buys a plan.`,
     link: { screen: 'store', storeId: inv.store_id }, dedupeKey: `accepted:${inv.id}`,
   })
   return { email, storeName, hadAccount: !!existing, passwordSet: setPassword }

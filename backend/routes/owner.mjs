@@ -175,7 +175,7 @@ router.post('/api/owner/account/delete', ownerRoute('owner delete account', (ctx
 router.get('/api/owner/sessions', ownerRoute('owner sessions', async (ctx) => ({ sessions: await listSessions(ctx) })))
 router.delete('/api/owner/sessions', ownerRoute('owner sign out others', (ctx) => revokeOtherSessions(ctx)))
 
-// Notifications. Query: category, unread_only, cursor.
+// Notifications. Query: category (one, or several comma-separated), unread_only, cursor.
 router.get('/api/owner/notifications', ownerRoute('owner notifications', (ctx, req) => listNotifications(ctx, {
   category: req.query.category, unreadOnly: req.query.unread_only === 'true' || req.query.unread_only === '1', cursor: req.query.cursor,
 })))

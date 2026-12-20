@@ -120,16 +120,23 @@ async function admit(req, res, feature) {
   return payer
 }
 
-async function storeBlockedMessage(store, storeKey) {
+/**
+ * Why a store may not use a feature now, or null. `reason` lets the app answer
+ * without matching the sentence: 'plan_ended' opens Plan & Credits.
+ * @returns {Promise<{ message: string, reason: 'plan_ended' | 'store_paused' | 'feature_off' } | null>}
+ */
+async function storeBlocked(store, storeKey) {
   if (!clientActive(store)) {
     // Paused because the plan or trial ran out: the app stays open so staff can renew.
     const lapsed = store.status === 'suspended' && await suspendedByExpiry(serviceDb(), store.clientId).catch(() => false)
-    return lapsed ? 'Your plan has ended — renew it in Plan & Credits to keep using try-ons.' : 'Your account is paused — contact Atelier support.'
+    return lapsed
+      ? { reason: 'plan_ended', message: 'Your plan has ended — renew it in Plan & Credits to keep using try-ons.' }
+      : { reason: 'store_paused', message: 'Your account is paused — contact Atelier support.' }
   }
   // Paused by the store or its owner: only its plan credits are on hold
   // (store-pause-plan-credits.sql), so consume_store_credit() decides — it
   // still spends top-up credits and refuses with 'paused' when none are left.
-  if (store.features[storeKey] === false) return 'This feature is not enabled for your company.'
+  if (store.features[storeKey] === false) return { reason: 'feature_off', message: 'This feature is not enabled for your company.' }
   return null
 }
 
@@ -170,10 +177,10 @@ async function gateBlocked(req, res, feature, { storeLookupRequired = false } = 
     return true
   }
   if (store) {
-    const blocked = await storeBlockedMessage(store, spec.storeKey)
+    const blocked = await storeBlocked(store, spec.storeKey)
     if (!blocked) return false
-    console.info(`[Atelier] blocked ${feature} for company ${store.clientId}: ${blocked}`)
-    res.status(403).json({ fallback: true, error: blocked, message: blocked })
+    console.info(`[Atelier] blocked ${feature} for company ${store.clientId}: ${blocked.reason}`)
+    res.status(403).json({ fallback: true, error: blocked.message, message: blocked.message, reason: blocked.reason })
     return true
   }
   const blocked = user ? await memberBlocked(user) : null

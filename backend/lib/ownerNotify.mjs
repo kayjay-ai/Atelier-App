@@ -107,7 +107,10 @@ export async function listNotifications(ctx, { category, unreadOnly, cursor, lim
   let q = db.from('b2b_owner_notifications').select(FEED_COLS)
     .eq('company_id', ctx.company.company_id).gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1)
-  if (category && CATEGORIES.includes(category)) q = q.eq('category', category)
+  // One category, or several separated by commas (any of them).
+  const cats = [...new Set(String(category ?? '').split(',').map((c) => c.trim()).filter((c) => CATEGORIES.includes(c)))]
+  if (cats.length === 1) q = q.eq('category', cats[0])
+  else if (cats.length > 1) q = q.in('category', cats)
   if (unreadOnly) q = q.eq('is_read', false)
   if (cursor) {
     const [at, id] = String(cursor).split('|')
@@ -176,7 +179,7 @@ export async function onStorePaid(orderId) {
     const p = await paymentWithStore(db, orderId)
     if (!p) return
     const what = p.kind === 'plan'
-      ? `the ${p.item_name.replace(/\s*\(monthly\)$/, '')} package (${Number(p.credits).toLocaleString('en-IN')} credits)`
+      ? `the ${p.item_name.replace(/\s*\(monthly\)$/, '')} plan (${Number(p.credits).toLocaleString('en-IN')} credits)`
       : `${Number(p.credits).toLocaleString('en-IN')} top-up credits`
     await notifyOwner({
       companyId: p.companyId, category: 'purchases', storeId: p.store_id, storeName: p.storeName,
@@ -212,6 +215,8 @@ export async function onStorePaymentFailed(orderId, attemptId) {
 // ── Periodic checks (daily job + the 30-minute reconcile run) ────────────────
 
 const today = () => new Date().toISOString().slice(0, 10)
+/** How many days before a plan cycle or trial ends the owner is reminded. */
+const RENEWAL_NOTICE_DAYS = 3
 
 /**
  * Turn state changes nobody "clicked" into feed items: invites that expired,
@@ -268,14 +273,52 @@ export async function ownerSweep() {
         (!s.renewal_at && s.trial_ends_at && Date.parse(s.trial_ends_at) <= Date.now())
       r = await notifyOwner({
         companyId: s.company_id, category: 'purchases', storeId: s.store_id, storeName: s.store_name, critical: true,
-        title: ended ? `${s.store_name}'s package expired` : `${s.store_name} is out of credits`,
+        title: ended ? `${s.store_name}'s plan expired` : `${s.store_name} is out of credits`,
         body: ended
-          ? `${s.store_name}'s package expired and wasn't renewed.`
+          ? `${s.store_name}'s plan expired and wasn't renewed.`
           : `${s.store_name} has used all its credits — new try-ons are paused until it renews or tops up.`,
         link: { screen: 'store', storeId: s.store_id, section: 'credits' },
         dedupeKey: `${ended ? 'expired' : 'zero'}:${s.store_id}:${cycle}`,
       })
     }
+    if (r.posted) report.posted++
+  }
+
+  // A few days before a running store's plan cycle or free trial ends: a
+  // reminder, once per cycle, so the owner can make sure it renews.
+  const soon = Date.now() + RENEWAL_NOTICE_DAYS * 86_400_000
+  const { data: running, error: rErr } = await db.from('b2b_owner_stores')
+    .select('store_id, company_id, store_name, owner_status, renewal_at, trial_ends_at')
+    .in('owner_status', ['active', 'low_credits']).limit(5000)
+  if (rErr) throw rErr
+  const due = (running ?? []).filter((s) => {
+    const end = Date.parse(s.renewal_at ?? s.trial_ends_at ?? '')
+    return end > Date.now() && end <= soon
+  })
+  // A plan with automatic renewal switched on renews by itself: no reminder.
+  let autoRenewing = new Set()
+  const paid = due.filter((s) => s.renewal_at).map((s) => s.store_id)
+  if (paid.length) {
+    const { data: mandates, error: aErr } = await db.from('b2b_autopay')
+      .select('store_id').eq('status', 'active').in('store_id', paid)
+    if (aErr && !isMissingSchema(aErr)) throw aErr
+    autoRenewing = new Set((mandates ?? []).map((m) => m.store_id))
+  }
+  for (const s of due) {
+    if (s.renewal_at && autoRenewing.has(s.store_id)) continue
+    const trial = !s.renewal_at
+    const endsAt = s.renewal_at ?? s.trial_ends_at
+    const end = Date.parse(endsAt)
+    const day = new Date(end).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })
+    const r = await notifyOwner({
+      companyId: s.company_id, category: 'purchases', storeId: s.store_id, storeName: s.store_name,
+      title: trial ? `${s.store_name}'s free trial ends soon` : `${s.store_name}'s plan is due for renewal`,
+      body: trial
+        ? `${s.store_name}'s free trial ends on ${day}. The store can choose a plan from its Plan & Credits page so try-ons don't stop.`
+        : `${s.store_name}'s plan is due for renewal on ${day}. If it isn't renewed, its plan credits end and try-ons stop.`,
+      link: { screen: 'store', storeId: s.store_id, section: 'credits' },
+      dedupeKey: `${trial ? 'trial_ending' : 'renewing'}:${s.store_id}:${endsAt}`,
+    })
     if (r.posted) report.posted++
   }
 
