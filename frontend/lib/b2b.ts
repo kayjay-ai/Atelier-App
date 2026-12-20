@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { Linking, Platform } from 'react-native'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { supabase } from './supabaseClient'
@@ -301,8 +302,58 @@ export const useClosedBanners = create<ClosedBannersState>()(persist((set) => ({
 }))
 
 /** Admin dashboard engagement: staff shared or downloaded a result (spec §6.2). */
-export function reportShared(folderId: string | null, how: 'share' | 'download' | 'download_all') {
+export function reportShared(folderId: string | null, how: 'share' | 'download' | 'download_all' | 'whatsapp') {
   postEvent('result_shared', { folderId: folderId ?? undefined, metadata: { how } })
+}
+
+/**
+ * A wa.me chat for a customer's phone: a 10-digit number is taken as Indian
+ * (+91); a number already carrying its country code is kept. No usable number
+ * opens WhatsApp with the message and lets staff pick the chat.
+ */
+export function whatsAppUrl(phone: string | null | undefined, text: string): string {
+  let digits = (phone ?? '').replace(/\D/g, '').replace(/^0+/, '')
+  if (digits.length === 10) digits = `91${digits}`
+  const to = digits.length >= 11 && digits.length <= 15 ? digits : ''
+  return `https://wa.me/${to}?text=${encodeURIComponent(text)}`
+}
+
+/**
+ * "Send on WhatsApp": a link to the try-on image that works until the
+ * customer's folder expires (it stops working sooner if the store deletes the
+ * result or the customer's photos), in a message ready to send.
+ * A link and not the picture itself: a WhatsApp link can only carry text; the
+ * Share button hands over the image file.
+ */
+export async function whatsAppMessage(folder: CustomerFolder, resultId: string, garmentName?: string | null): Promise<string> {
+  const { data: row, error } = await supabase.from('customer_tryons')
+    .select('result_path').eq('id', resultId).eq('folder_id', folder.id).maybeSingle()
+  if (error) throw error
+  if (!row?.result_path) throw new Error('This result has no try-on image to send.')
+  const ttl = Math.max(60 * 60, Math.floor((Date.parse(folder.expiresAt) - Date.now()) / 1000))
+  const { data, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(row.result_path, ttl)
+  if (signErr || !data?.signedUrl) throw signErr ?? new Error('Could not make a link to the try-on.')
+  const until = new Date(Date.now() + ttl * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  const first = folder.customerName.trim().split(/\s+/)[0]
+  const piece = garmentName?.trim() ? ` in ${garmentName.trim()}` : ''
+  return `Hi ${first}, here is your Atelier try-on${piece}:\n${data.signedUrl}\n\nThe link works until ${until}.`
+}
+
+/**
+ * Open WhatsApp with the message. On web the tab is opened at the tap, before
+ * the link is made, so the browser doesn't block it as a pop-up.
+ */
+export async function sendOnWhatsApp(folder: CustomerFolder, resultId: string, garmentName?: string | null): Promise<void> {
+  const tab = Platform.OS === 'web' ? window.open('', '_blank') : null
+  try {
+    const url = whatsAppUrl(folder.phone, await whatsAppMessage(folder, resultId, garmentName))
+    if (tab) { tab.opener = null; tab.location.href = url }
+    else await Linking.openURL(url)
+    reportShared(folder.id, 'whatsapp')
+  } catch (e) {
+    tab?.close()
+    throw e
+  }
 }
 
 /** Staff picked a garment for a customer (Activity: product + brand). */

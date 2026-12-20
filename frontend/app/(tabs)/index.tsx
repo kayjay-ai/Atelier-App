@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { View, Text, TouchableOpacity, Image, StyleSheet, Platform, useWindowDimensions } from 'react-native'
+import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet, Platform, useWindowDimensions } from 'react-native'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { useProfileStore, useGarmentStore, useMembershipStore, useTryOnCacheStore, tryOnCacheKey, isPremium } from '../../lib/store'
@@ -14,15 +14,18 @@ import {
 } from '../../lib/api'
 import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/supabaseStorage'
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
-import { Card, Field, Icon, Notice, Page, PillButton, Skeleton, Tag, Title, hoverProps } from '../../lib/ui'
+import { Card, Field, Icon, Notice, Page, PillButton, Tag, Title, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
+import { PhotoGuide } from '../../components/PhotoGuide'
 import type { CapturedGarment, TryOnResult, SizeResult, VerdictResult } from '../../lib/types'
 
 type Action = 'tryon' | 'size' | 'verdict'
 type ActionState = 'idle' | 'loading' | 'done' | 'error'
 
-// In-memory session flag (no local persistence) — see cloud-only note in store.ts.
+// In-memory session flags (no local persistence) — see cloud-only note in store.ts.
 let onboardingSeenThisSession = false
+let profileNudgeClosedThisSession = false
 
 // Debug mode: server stubs the paid try-on image. Client mirrors it to skip the
 // credit gate and show a DEBUG label. Size & verdict still hit the real API.
@@ -67,28 +70,37 @@ function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: 
   return (
     <View style={[StyleSheet.absoluteFill, m.overlay]} accessibilityViewIsModal>
       <View style={m.card}>
-        <Title size="h2" align="center">How It Works</Title>
-        <Text style={m.sub}>See any piece on yourself before you buy it.</Text>
+        <ScrollView style={{ width: '100%' }} contentContainerStyle={m.scroll} showsVerticalScrollIndicator={false}>
+          <Text style={m.tagline} accessibilityLabel="See. Try. Love.">SEE  ·  TRY  ·  LOVE</Text>
+          <Title size="h2" align="center">How It Works</Title>
+          <Text style={m.sub}>See any piece on yourself before you buy it.</Text>
 
-        <View style={m.panelRow}>
-          {PANELS.flatMap((p, i) => {
-            const imgSrc = Platform.OS === 'web' ? { uri: p.src } : null
-            const panel = (
-              <View key={`panel-${i}`} style={m.panel}>
-                {imgSrc
-                  ? <Image source={imgSrc} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
-                  : <View style={[m.panelImg, { backgroundColor: Colors.bgSubtle }]} />}
-                <Text style={m.panelLabel}>{p.label}</Text>
-                <Text style={m.panelHint}>{p.hint}</Text>
-              </View>
-            )
-            return i < PANELS.length - 1
-              ? [panel, <Icon key={`arrow-${i}`} name="chevron" size={18} color={Colors.primary} style={m.arrow} />]
-              : [panel]
-          })}
-        </View>
+          <View style={m.panelRow}>
+            {PANELS.flatMap((p, i) => {
+              const imgSrc = Platform.OS === 'web' ? { uri: p.src } : null
+              const panel = (
+                <View key={`panel-${i}`} style={m.panel}>
+                  {imgSrc
+                    ? <Image source={imgSrc} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
+                    : <View style={[m.panelImg, { backgroundColor: Colors.bgSubtle }]} />}
+                  <Text style={m.panelLabel}>{p.label}</Text>
+                  <Text style={m.panelHint}>{p.hint}</Text>
+                </View>
+              )
+              return i < PANELS.length - 1
+                ? [panel, <Icon key={`arrow-${i}`} name="chevron" size={18} color={Colors.primary} style={m.arrow} />]
+                : [panel]
+            })}
+          </View>
 
-        <PillButton label="Get started" onPress={onDismiss} size="md" style={{ alignSelf: 'stretch' }} />
+          {/* What makes a good photo of you: the try-on is only as good as it. */}
+          <View style={m.guide}>
+            <Text style={m.guideTitle}>Your photo</Text>
+            <PhotoGuide who="you" />
+          </View>
+
+          <PillButton label="Get started" onPress={onDismiss} size="md" style={{ alignSelf: 'stretch', marginTop: Space.sm }} />
+        </ScrollView>
       </View>
     </View>
   )
@@ -97,9 +109,13 @@ function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: 
 const m = themed(() => StyleSheet.create({
   overlay: { backgroundColor: Colors.scrim, justifyContent: 'center', alignItems: 'center', padding: Space.base, zIndex: 100 },
   card: {
-    backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg, paddingTop: Space.xl,
-    width: '100%', maxWidth: 460, alignItems: 'center', gap: Space.sm, ...Shadow.pop,
+    backgroundColor: Colors.bgCard, borderRadius: Radius.xl, width: '100%', maxWidth: 520, maxHeight: '92%',
+    overflow: 'hidden', ...Shadow.pop,
   },
+  scroll:     { padding: Space.lg, paddingTop: Space.xl, alignItems: 'center', gap: Space.sm },
+  tagline:    { ...Typography.label, color: Colors.accentInk, letterSpacing: 3, textAlign: 'center' },
+  guide:      { alignSelf: 'stretch', gap: Space.md, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base },
+  guideTitle: { ...Typography.bodySmall, ...Weight.semibold },
   sub:        { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center' },
   panelRow:   { flexDirection: 'row', alignItems: 'flex-start', width: '100%', marginVertical: Space.base },
   panel:      { flex: 1, alignItems: 'center', gap: 2 },
@@ -134,6 +150,18 @@ export default function HomeScreen() {
     onboardingSeenThisSession = true
     setHasSeenOnboarding(true)
   }
+
+  // A new account (or one still missing a step): a message on top asking to
+  // finish the profile, until it is complete or closed for this visit.
+  const [profileNudgeClosed, setProfileNudgeClosed] = useState(profileNudgeClosedThisSession)
+  const missingSteps = [
+    !profile.photoUri && 'your photo',
+    !profile.measurements && 'your size',
+    !profile.measurements?.fitChosen && 'your fit preference',
+  ].filter(Boolean) as string[]
+  const showProfileNudge = !!profile.ownerId && profile.loaded && missingSteps.length > 0 && !profileNudgeClosed
+  const closeProfileNudge = () => { profileNudgeClosedThisSession = true; setProfileNudgeClosed(true) }
+  const listOf = (items: string[]) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0]
 
   const [garment, setGarment]       = useState<CapturedGarment | null>(null)
   const [urlInput, setUrlInput]     = useState('')
@@ -547,11 +575,7 @@ export default function HomeScreen() {
         {actionState.tryon === 'loading' && (
           <View style={s.resultCard} accessibilityLiveRegion="polite">
             <View style={s.resultHead}><Title size="h2">AI Try-On</Title></View>
-            <View style={s.tryOnLoading}>
-              <Skeleton height="100%" radius={Radius.md} style={StyleSheet.absoluteFill} />
-              <Icon name="tryOn" size={28} color={Colors.primaryDark} />
-              <Text style={s.loadingNote}>{tryOnCopy}</Text>
-            </View>
+            <TryOnProgress caption={tryOnCopy} />
           </View>
         )}
         {tryOnResult && !paywall && actionState.tryon !== 'loading' && (
@@ -567,7 +591,7 @@ export default function HomeScreen() {
               <Text style={s.resultFoot}>Saved to your History.</Text>
             </View>
           ) : (
-            <Notice tone="warning" text={tryOnResult.message ?? 'Try-on isn’t available right now. Please try again in a moment.'} />
+            <TryOnFailed message={tryOnResult.message} retryIn={retryIn.tryon} />
           )
         )}
       </View>
@@ -667,6 +691,17 @@ export default function HomeScreen() {
             Show me a design and I’ll tell you how it looks on you, what size to get and whether it’s really yours.
           </Text>
         </View>
+
+        {showProfileNudge && (
+          <Notice
+            tone="info"
+            title={missingSteps.length === 3 ? 'Welcome! Complete your profile first' : 'Complete your profile'}
+            text={`Add ${listOf(missingSteps)} so every try-on and size recommendation fits you.`}
+            actionLabel="Complete profile"
+            onAction={() => router.navigate('/(tabs)/profile')}
+            onClose={closeProfileNudge}
+          />
+        )}
 
         {/* ── Two ways to add a piece (spec §3.3) ── */}
         {!garment && (
@@ -788,7 +823,6 @@ const s = themed(() => StyleSheet.create({
   resultCaveat: { ...Typography.caption, fontStyle: 'italic' },
   resultFoot:   { ...Typography.caption, textAlign: 'center' },
   tryOnImg:     { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
-  tryOnLoading: { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center', gap: Space.md, padding: Space.lg, overflow: 'hidden' },
 
   sizeHeader:  { flexDirection: 'row', alignItems: 'center', gap: Space.base },
   sizeBig:     { ...Typography.numeral, fontSize: 64, lineHeight: 68 },

@@ -11,13 +11,13 @@ import { supabase } from '../../lib/supabaseClient'
 import { AccountGate } from '../../components/AccountGate'
 
 // ─── B2C consumer app shell (spec §3) ─────────────────────────────────────────
-// Tabs: Home · Style · Premium · History · Profile. Phones and tablets: the
+// Tabs: Try On · Style · Premium · History · Profile. Phones and tablets: the
 // wordmark and credit counter on top, the tabs in the bottom bar. A computer's
 // browser (useDesktopLayout): the tabs join the wordmark in one top bar. The
 // credit counter is on every tab and opens Premium.
 
 const TABS: TabItem[] = [
-  { name: 'index',   title: 'Home',    icon: 'tryOn' },
+  { name: 'index',   title: 'Try On',  icon: 'tryOn' },
   { name: 'style',   title: 'Style',   icon: 'style' },
   { name: 'premium', title: 'Premium', icon: 'premium' },
   { name: 'history', title: 'History', icon: 'history' },

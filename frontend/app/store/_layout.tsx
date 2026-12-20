@@ -10,7 +10,7 @@ import { SUPPORT_EMAIL, useClosedBanners, useStoreUnread } from '../../lib/b2b'
 import { beatNow, signOutStore, startHeartbeat, stopHeartbeat, useHeartbeat } from '../../lib/heartbeat'
 import { Colors, Typography, Space, Layout, Weight, themed, useTheme, currentScheme } from '../../lib/theme'
 import {
-  AppTabBar, CreditPill, Icon, Loading, PillButton, TextLink, Title, tabScreenOptions, useDesktopLayout, type IconName, type TabItem, hoverProps, HomeLink } from '../../lib/ui'
+  AppTabBar, CreditPill, Icon, confirmDialog, Loading, PillButton, TextLink, Title, tabScreenOptions, useDesktopLayout, type IconName, type TabItem, hoverProps, HomeLink } from '../../lib/ui'
 import PlanScreen from './plan'
 
 // ─── B2B in-store app shell (/store) ──────────────────────────────────────────
@@ -20,12 +20,15 @@ import PlanScreen from './plan'
 // top bar.
 
 const TABS: TabItem[] = [
-  { name: 'index',     title: 'Home',            icon: 'tryOn' },
+  { name: 'index',     title: 'Try On',          icon: 'tryOn' },
   { name: 'customers', title: 'Customers',       icon: 'profile' },
   { name: 'plan',      title: 'Plan & Credits',  short: 'Plan',    icon: 'premium' },
   { name: 'notifications', title: 'Notifications', icon: 'bell' },
   { name: 'company',   title: 'Company Profile', short: 'Company', icon: 'company' },
 ]
+
+// Pages outside the tabs light up the tab they belong to.
+const TAB_ALIASES: Record<string, string> = { 'customer/[id]': 'customers', 'new-customer': 'index' }
 
 function StoreName() {
   useTheme()
@@ -40,17 +43,35 @@ function StoreName() {
   )
 }
 
+/** Whether the store's credits are running low: the same rule as the banner
+ *  (a share of the plan's monthly allowance; never during a free trial). */
+function useLowCredits() {
+  const account = useAccountStore((s) => s.account)
+  const session = useAccountStore((s) => s.session)
+  const b2b = account?.type === 'b2b_company' ? account : null
+  if (!b2b || !session) return false
+  const onTrial = b2b.client.status === 'trial' && !b2b.client.renewalAt
+  const included = onTrial ? 0 : b2b.plan?.creditsIncluded ?? 0
+  const lowPct = session.settings.lowCreditPct ?? 20
+  return included > 0 && (usableCredits(b2b.client) / included) * 100 <= lowPct
+}
+
+// One try-on uses one credit, so staff see try-ons left; the credits show on hover.
 function StoreCredits() {
   useTheme()
   const account = useAccountStore((s) => s.account)
+  const low = useLowCredits()
   if (account?.type !== 'b2b_company') return null
   const credits = usableCredits(account.client)
+  const n = credits.toLocaleString('en-IN')
   return (
     <CreditPill
       empty={credits <= 0}
+      low={low}
       onPress={() => router.navigate('/store/plan')}
-      label={`${credits.toLocaleString('en-IN')} credit${credits === 1 ? '' : 's'}`}
-      accessibilityLabel={`${credits} credits left. Open Plan and Credits.`}
+      label={`${n} try-on${credits === 1 ? '' : 's'} left`}
+      tip={`${n} credit${credits === 1 ? '' : 's'} · 1 credit per try-on`}
+      accessibilityLabel={`${n} try-ons left (${n} credits, one per try-on). Open Plan and Credits.`}
     />
   )
 }
@@ -202,7 +223,10 @@ function FullScreenMessage({ title, body, icon = 'lock', action }: {
               onPress={() => composeEmail({ to: SUPPORT_EMAIL, subject: `Atelier support — ${title}` })} style={action ? x.ghost : undefined} />
           )}
         </View>
-        <TextLink label="Sign out of this device" tone="light" onPress={async () => { await signOutStore(); router.replace('/auth') }} />
+        <TextLink label="Sign out of this device" tone="light" onPress={async () => {
+          if (!(await confirmDialog({ title: 'Sign out of this device?', body: 'Staff on this device will need to sign in again.', confirmLabel: 'Sign out' }))) return
+          await signOutStore(); router.replace('/auth')
+        }} />
       </View>
     </SafeAreaView>
   )
@@ -359,7 +383,7 @@ export default function StoreLayout() {
           screenOptions={tabScreenOptions(desktop)}
           tabBar={(props) => (
             <View>
-              <AppTabBar {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom}
+              <AppTabBar {...props} items={TABS} aliases={TAB_ALIASES} desktop={desktop} insetBottom={insets.bottom}
                 brand={<HomeLink home="/store" label="Store home"><StoreName /></HomeLink>} right={<StoreCredits />} badges={{ notifications: unread }} />
               {desktop && <StoreBanner lapsed={lapsed} />}
             </View>

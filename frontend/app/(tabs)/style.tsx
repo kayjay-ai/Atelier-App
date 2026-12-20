@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } from 'react-native'
 import { useRouter } from 'expo-router'
-import { useProfileStore } from '../../lib/store'
+import { useProfileStore, photoKeyOf } from '../../lib/store'
 import { fetchColorAnalysis, fetchStyleAnalysis } from '../../lib/api'
 import { supabase } from '../../lib/supabaseClient'
 import { upsertProfile } from '../../lib/supabaseStorage'
@@ -105,6 +105,9 @@ export default function StyleScreen() {
 
   const report = profile.styleReport
   const hasPhoto = !!profile.photoUri
+  // The report was read from another photo than the one on the profile now.
+  const currentKey = photoKeyOf(profile.photoUri)
+  const photoChanged = !!report?.photoKey && !!currentKey && report.photoKey !== currentKey
 
   const readPhoto = () => imageToDataUri(profile.photoUri!)
 
@@ -125,7 +128,7 @@ export default function StyleScreen() {
           : 'Style analysis isn’t available right now — please try again later.')
         return
       }
-      const next: StyleReport = { color, style, createdAt: new Date().toISOString() }
+      const next: StyleReport = { color, style, createdAt: new Date().toISOString(), photoKey: photoKeyOf(photoBase64) ?? undefined }
       profile.setStyleReport(next)
       const { data } = await supabase.auth.getSession()
       const user = data.session?.user
@@ -177,9 +180,14 @@ export default function StyleScreen() {
         </View>
       ) : (
         <View style={s.refreshRow}>
+          {photoChanged && !loading && (
+            <Notice tone="info" title="Your photo has changed"
+              text="This report was read from your earlier photo. Refresh your Style report to see what suits you in the new one."
+              style={s.notice0} />
+          )}
           <PillButton label="Refresh my style" icon="style" variant="gold" size="md" loading={loading} onPress={styleMe} />
           <Text style={s.reportDate}>
-            From {new Date(report.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+            Free · doesn’t use credits · From {new Date(report.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
           </Text>
           {loading && <Text style={s.loadingNote} accessibilityLiveRegion="polite">{LOADING_LINES[line]}</Text>}
           {error && <Notice tone="error" text={error} style={s.notice} />}
@@ -190,20 +198,29 @@ export default function StyleScreen() {
         <ReportCard label="COLOUR ANALYSIS" heading={color.season}>
           <Text style={s.subhead}>{color.undertone} undertone</Text>
           <Text style={s.body}>{color.narrative}</Text>
-          <Text style={s.sectionLabel}>YOUR PALETTE</Text>
-          <SwatchList colors={color.flatteringColors} />
-          {color.avoid?.length > 0 && (
-            <>
-              <Text style={s.sectionLabel}>AVOID</Text>
-              <SwatchList colors={color.avoid} faded />
-            </>
-          )}
-          {!!style?.palettes?.length && style.palettes.map((p) => (
-            <View key={p.name} style={{ gap: Space.sm }}>
-              <Text style={s.sectionLabel}>{p.name.toUpperCase()}</Text>
-              <SwatchList colors={p.colors} />
+          <View style={s.group}>
+            <View style={s.groupHead}>
+              <Icon name="check" size={16} color={Colors.success} />
+              <Text style={[s.groupTitle, { color: Colors.success }]}>CHOOSE</Text>
             </View>
-          ))}
+            <Text style={s.subLabel}>YOUR PALETTE</Text>
+            <SwatchList colors={color.flatteringColors} />
+            {!!style?.palettes?.length && style.palettes.map((p) => (
+              <View key={p.name} style={{ gap: Space.sm }}>
+                <Text style={s.subLabel}>{p.name.toUpperCase()}</Text>
+                <SwatchList colors={p.colors} />
+              </View>
+            ))}
+          </View>
+          {color.avoid?.length > 0 && (
+            <View style={[s.group, s.groupAvoid]}>
+              <View style={s.groupHead}>
+                <Icon name="close" size={16} color={Colors.error} />
+                <Text style={[s.groupTitle, { color: Colors.error }]}>AVOID</Text>
+              </View>
+              <SwatchList colors={color.avoid} faded />
+            </View>
+          )}
         </ReportCard>
       )}
 
@@ -276,6 +293,7 @@ const s = themed(() => StyleSheet.create({
   sparkBL:   { position: 'absolute', bottom: -22, left: -18 },
   loadingNote: { ...Typography.bodySmall, textAlign: 'center', color: Colors.textOnDarkMuted, marginTop: Space.xl },
   notice:      { marginTop: Space.lg, alignSelf: 'stretch' },
+  notice0:     { alignSelf: 'stretch' },
 
   refreshRow: { alignItems: 'flex-start', gap: Space.sm },
   reportDate: { ...Typography.caption, color: Colors.textOnDarkMuted },
@@ -286,6 +304,12 @@ const s = themed(() => StyleSheet.create({
   body:      { ...Typography.body, flex: 1 },
   bodySmall: { ...Typography.bodySmall, color: Colors.textMuted },
   sectionLabel:   { ...Typography.label, color: Colors.text, marginTop: Space.sm },
+  // Colours to choose, then (set apart) colours to avoid.
+  group:      { gap: Space.sm, marginTop: Space.sm },
+  groupAvoid: { paddingTop: Space.base, borderTopWidth: 1, borderTopColor: Colors.border },
+  groupHead:  { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  groupTitle: { ...Typography.label, fontSize: 13, letterSpacing: 1.4 },
+  subLabel:   { ...Typography.label, color: Colors.textMuted, marginTop: Space.xs },
   narrativeLabel: { ...Typography.label, color: Colors.accentInk },
   divider:   { height: 1.5, backgroundColor: Colors.primary, opacity: 0.6, marginVertical: Space.xs },
 

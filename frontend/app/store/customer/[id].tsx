@@ -4,14 +4,14 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useAccountStore } from '../../../lib/account'
 import {
   getFolder, listFolderResults, saveFolderMeasurements, saveFolderPhoto, deleteFolder, deleteFolderPhotos, deleteFolderResult, availabilityLabel, expiringSoon,
-  useStoreSession, useHiddenResults, reportShared, maskPhone,
+  useStoreSession, useHiddenResults, reportShared, maskPhone, sendOnWhatsApp,
 } from '../../../lib/b2b'
 import { pickImageDataUri } from '../../../lib/imageInput'
 import { downloadImage, shareImage } from '../../../lib/shareImage'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
 import {
   Card, EmptyState, Icon, Initials, Loading, Notice, Page, PillButton, SectionHeader, Tag, TextLink, Title,
-  confirmDialog, toast, type IconName, hoverProps } from '../../../lib/ui'
+  confirmDialog, confirmLeave, useUnsavedChanges, toast, type IconName, hoverProps } from '../../../lib/ui'
 import {
   MeasurementsFields, emptyMeasurementValues, parseMeasurements, type MeasurementValues,
 } from '../../../components/store/MeasurementsFields'
@@ -57,6 +57,14 @@ export default function CustomerFolderScreen() {
     setLoading(true); setEditing(false); setNotice(null); setConfirmDelete(false); setConfirmResultId(null)
     load()
   }, [load]))
+
+  // Measurements typed in but not saved: ask before leaving the folder.
+  const measDirty = !!folder && busy !== 'meas' &&
+    JSON.stringify(meas) !== JSON.stringify(emptyMeasurementValues(folder.measurements))
+  useUnsavedChanges(measDirty, {
+    title: 'Leave without saving the measurements?',
+    body: 'The measurements you entered for this customer haven’t been saved. If you leave now, they’re lost.',
+  })
 
   if (account?.type !== 'b2b_company') return null
 
@@ -198,7 +206,7 @@ export default function CustomerFolderScreen() {
 
   return (
     <Page width="app">
-      <TextLink label="Customers" icon="back" tone="muted" onPress={() => router.navigate('/store/customers')} style={{ alignSelf: 'flex-start' }} />
+      <TextLink label="Customers" icon="back" tone="muted" onPress={async () => { if (await confirmLeave()) router.navigate('/store/customers') }} style={{ alignSelf: 'flex-start' }} />
 
       <View style={s.top}>
         <View style={s.photoCol}>
@@ -265,7 +273,7 @@ export default function CustomerFolderScreen() {
           action={Platform.OS === 'web' && images.length > 1 ? { label: 'Download all', onPress: downloadAll } : undefined}
         />
         {results.length === 0 ? (
-          <Card variant="sunken"><Text style={s.muted}>No try-ons yet. Upload a garment on Home and tap “Try it on”.</Text></Card>
+          <Card variant="sunken"><Text style={s.muted}>No try-ons yet. Upload a garment on Try On and tap “Try it on”.</Text></Card>
         ) : (
           <View style={s.grid}>
             {results.map((r) => (
@@ -285,6 +293,8 @@ export default function CustomerFolderScreen() {
                           onPress={() => shareImage(r.resultUrl!, fileFor(r), `${folder.customerName} — Atelier try-on`).then(() => reportShared(folder.id, 'share')).catch((e) => setNotice(e?.message ?? 'Could not share.'))} />
                         <IconButton icon="download" label="Download"
                           onPress={() => downloadImage(r.resultUrl!, fileFor(r)).then(() => reportShared(folder.id, 'download')).catch((e) => setNotice(e?.message ?? 'Could not download.'))} />
+                        <IconButton icon="whatsapp" label="Send on WhatsApp"
+                          onPress={() => sendOnWhatsApp(folder, r.id, r.garmentName).catch((e) => setNotice(e?.message ?? 'Could not open WhatsApp.'))} />
                       </>
                     )}
                     <View style={{ flex: 1 }} />

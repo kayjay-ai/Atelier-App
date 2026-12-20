@@ -429,7 +429,10 @@ export default function OwnerProfile() {
 
           <View style={p.divider} />
           <TouchableOpacity style={p.logout} accessibilityRole="button" activeOpacity={0.7} {...hoverProps('linkline')}
-            onPress={async () => { await signOutOwner(); router.replace('/owner/login') }}>
+            onPress={async () => {
+              if (!(await confirmDialog({ title: 'Log out?', body: 'You’ll need to sign in again to manage your stores.', confirmLabel: 'Log out' }))) return
+              await signOutOwner(); router.replace('/owner/login')
+            }}>
             <Icon name="logout" size={20} color={Colors.error} />
             <Text style={p.logoutText}>Log out</Text>
             <HoverLine color={Colors.error} bottom={Space.sm - 2} />
@@ -440,7 +443,7 @@ export default function OwnerProfile() {
       {/* Notification preferences */}
       <Card>
         <Text style={p.section}>Notification preferences</Text>
-        <Text style={p.hint}>Payment failures, expired packages and new sign-ins always reach you, in the app and by email.</Text>
+        <Text style={p.hint}>Payment failures, expired plans and new sign-ins always reach you, in the app and by email.</Text>
         {OPTIONAL.map((c) => (
           <View key={c} style={p.toggle}>
             <Icon name={CATEGORY_META[c].icon} size={18} color={Colors.secondary} />

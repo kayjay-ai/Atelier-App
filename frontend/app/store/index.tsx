@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, ActivityIndicator, Animated, Platform,
+  View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, ActivityIndicator, Animated, Platform, Modal,
+  useWindowDimensions,
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useFocusEffect } from 'expo-router'
 import { useAccountStore, usableCredits } from '../../lib/account'
+import { useHeartbeat } from '../../lib/heartbeat'
 import {
   listFolders, storedImageDataUri, saveFolderResult, saveSizeOnResult, useStoreSession,
-  reportShared, reportGarmentSelected,
+  reportShared, reportGarmentSelected, sendOnWhatsApp,
 } from '../../lib/b2b'
 import { fetchTryOn, fetchSizeAssist } from '../../lib/api'
 import { pickImageDataUri } from '../../lib/imageInput'
@@ -15,13 +18,16 @@ import { runTryOnAttempt } from '../../lib/tryOnAttempt'
 import { downloadImage, shareImage } from '../../lib/shareImage'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Field, Icon, Initials, Notice, Page, PillButton, SectionHeader, Segmented, Skeleton, Tag, TextLink, Title, hoverProps } from '../../lib/ui'
+  Card, Field, Icon, Initials, Notice, Page, PillButton, SectionHeader, Segmented, Skeleton, Tag, Title, hoverProps, type IconName } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
-import { CustomerPicker } from '../../components/store/CustomerPicker'
+import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
+import { HelpButton, HelpSteps, PhotoGuide } from '../../components/PhotoGuide'
+import { CustomerPicker, CustomerListInline } from '../../components/store/CustomerPicker'
 import type { CustomerFolder, SizeResult } from '../../lib/types'
 
 // ─── B2B Home (spec §2.3–2.7) ─────────────────────────────────────────────────
-// New customer · Upload garment · recent customers → Choose customer → garment
+// New customer · Upload garment · recent customers → pick the customer from the
+// list beside the garment (the sheet is for changing them later) → garment
 // and customer side by side → Try on (1 company credit) or Size Assist → result
 // saved into the customer's folder → Share / Download / Try another garment.
 
@@ -36,6 +42,7 @@ export default function StoreHomeScreen() {
   const refreshAccount = useAccountStore((st) => st.refresh)
   const setCreditsBalance = useAccountStore((st) => st.setCreditsBalance)
   const { garment, setGarment, customerId, setCustomerId } = useStoreSession()
+  const storeStatus = useHeartbeat((st) => st.storeStatus)
 
   const [folders, setFolders] = useState<CustomerFolder[]>([])
   const [foldersLoading, setFoldersLoading] = useState(true)
@@ -53,6 +60,7 @@ export default function StoreHomeScreen() {
   const [sizeResult, setSizeResult] = useState<SizeResult | null>(null)
   const [sizeError, setSizeError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [presenting, setPresenting] = useState(false)
 
   const loadFolders = useCallback(async () => {
     setFoldersError(null)
@@ -81,7 +89,7 @@ export default function StoreHomeScreen() {
     if (!finishedRef.current) return
     setPhase('idle'); setFailure(null); setResultImage(null); setResultId(null); setSaveError(null)
     setShowOriginal(false); setSizeState('idle'); setSizeResult(null); setSizeError(null)
-    setCustomer(null); setCustomerId(null); setGarment(null)
+    setCustomer(null); setCustomerId(null); setGarment(null); setPresenting(false)
   }, [setCustomerId, setGarment])
 
   // Feature toggles / credits changed by the admin reach the iPad on next focus.
@@ -109,6 +117,10 @@ export default function StoreHomeScreen() {
   if (account?.type !== 'b2b_company') return null
   const { client, features } = account
   const outOfCredits = usableCredits(client) <= 0
+  // The plan or trial ran out (store paused by expiry; the layout keeps the app
+  // open only in that case): the server refuses try-ons and Size Assist until
+  // it is renewed, so say so here instead of offering them.
+  const planEnded = client.status === 'suspended' || storeStatus === 'suspended'
 
   function resetResult() {
     setPhase('idle'); setFailure(null); setResultImage(null); setResultId(null); setSaveError(null)
@@ -136,7 +148,7 @@ export default function StoreHomeScreen() {
     setCustomerId(folder.id)
   }
 
-  /** "Discard garment": only the garment goes; the chosen customer stays. */
+  /** Removing the garment: only the garment goes; the chosen customer stays. */
   function removeGarment() {
     resetResult()
     setGarment(null)
@@ -175,8 +187,9 @@ export default function StoreHomeScreen() {
     if (outcome.kind !== 'image') {
       // The server refunds the credit when generation fails.
       refreshAccount(true)
+      // A paywall is credits used up; a plan that has ended comes with the server's own sentence.
       setFailure(outcome.kind === 'paywall'
-        ? { message: 'Credits used up — upgrade your plan or add credits.', toPlan: true }
+        ? { message: outcome.result.paywall ? 'Credits used up — upgrade your plan or add credits.' : outcome.message, toPlan: true }
         : { message: outcome.message })
       setPhase('failed')
       return
@@ -232,6 +245,12 @@ export default function StoreHomeScreen() {
     }
   }
 
+  /** A link to the saved try-on, in a WhatsApp message to the customer's number. */
+  function sendWhatsApp() {
+    if (!customer || !resultId) return
+    sendOnWhatsApp(customer, resultId, garment?.name).catch((e) => setActionError(e?.message ?? 'Could not open WhatsApp.'))
+  }
+
   function tryAnotherGarment() {
     resetResult()
     setGarment(null)
@@ -274,11 +293,18 @@ export default function StoreHomeScreen() {
               <View style={s.workCol}>
                 <Text style={s.colLabel}>GARMENT</Text>
                 {garment ? (
-                  <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
-                    accessibilityRole="button" accessibilityLabel="Change the garment" accessibilityHint="Pick another garment from this device">
-                    <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
-                    {!generating && <ChangeBadge />}
-                  </TouchableOpacity>
+                  <View>
+                    <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
+                      accessibilityRole="button" accessibilityLabel="Change the garment" accessibilityHint="Pick another garment from this device">
+                      <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
+                    </TouchableOpacity>
+                    {!generating && (
+                      <ImageActions actions={[
+                        { icon: 'swap', label: 'Change garment', onPress: uploadGarment },
+                        { icon: 'trash', label: 'Remove garment', onPress: removeGarment },
+                      ]} />
+                    )}
+                  </View>
                 ) : (
                   <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={uploadGarment} {...hoverProps('card')} accessibilityRole="button" accessibilityLabel="Upload garment">
                     <Icon name="gallery" size={32} color={Colors.primaryDark} />
@@ -296,20 +322,39 @@ export default function StoreHomeScreen() {
                 )}
               </View>
               <View style={s.workCol}>
-                <Text style={s.colLabel}>{customer ? customer.customerName.toUpperCase() : 'CUSTOMER'}</Text>
+                <View style={s.colHead}>
+                  <Text style={[s.colLabel, { flexShrink: 1 }]} numberOfLines={1}>{customer ? customer.customerName.toUpperCase() : 'CHOOSE CUSTOMER'}</Text>
+                  <StoreHelp />
+                </View>
                 {customer ? (
-                  <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
-                    accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
-                    {customer.photoUrl
-                      ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
-                      : <View style={[s.workImg, s.workEmpty]}><Initials name={customer.customerName} size={44} /><Text style={s.muted}>No photo yet</Text></View>}
-                    {!generating && <ChangeBadge />}
-                  </TouchableOpacity>
+                  <View>
+                    <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
+                      accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
+                      {customer.photoUrl
+                        ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
+                        : <View style={[s.workImg, s.workEmpty]}><Initials name={customer.customerName} size={44} /><Text style={s.muted}>No photo yet</Text></View>}
+                    </TouchableOpacity>
+                    {!generating && (
+                      <ImageActions actions={[
+                        { icon: 'swap', label: 'Change customer', onPress: () => setPickerOpen(true) },
+                        { icon: 'close', label: 'Clear customer', onPress: clearCustomer },
+                      ]} />
+                    )}
+                  </View>
+                ) : foldersError && folders.length === 0 ? (
+                  <View style={[s.workImg, s.workEmpty, { padding: Space.base }]}>
+                    <Notice tone="error" text="Couldn’t load customers. Check the connection." actionLabel="Retry" onAction={loadFolders} />
+                  </View>
                 ) : (
-                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={() => setPickerOpen(true)} {...hoverProps('card')} accessibilityRole="button" accessibilityLabel="Choose customer">
-                    <Icon name="profile" size={32} color={Colors.primaryDark} />
-                    <Text style={s.chooseText}>Choose customer</Text>
-                  </TouchableOpacity>
+                  // With a garment up and no customer yet, the customers are listed
+                  // right here: one tap picks one, no sheet to open first.
+                  <CustomerListInline
+                    folders={folders}
+                    loading={foldersLoading}
+                    onPick={onPick}
+                    onNewCustomer={() => router.push('/store/new-customer')}
+                    disabled={generating}
+                  />
                 )}
               </View>
             </View>
@@ -317,21 +362,16 @@ export default function StoreHomeScreen() {
             {phase === 'idle' && customer && !garment && (
               <View style={s.stack}>
                 <PillButton label="Upload garment" icon="gallery" onPress={uploadGarment} />
-                <View style={s.linkRow}>
-                  <TextLink label="Change customer" tone="muted" onPress={() => setPickerOpen(true)} />
-                  <TextLink label="Clear customer" tone="muted" onPress={clearCustomer} />
-                </View>
               </View>
             )}
 
-            {phase === 'idle' && !customer && garment && (
-              <View style={s.stack}>
-                <PillButton label="Choose customer" icon="profile" onPress={() => setPickerOpen(true)} />
-                <PillButton label="Discard garment" variant="ghost" size="sm" onPress={removeGarment} style={{ alignSelf: 'center' }} />
-              </View>
+            {phase === 'idle' && customer && garment && planEnded && (
+              <Notice tone="error" title="Your plan has ended"
+                text="Try-ons and Size Assist are paused until the plan is renewed. Customers and their results stay available."
+                actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
             )}
 
-            {phase === 'idle' && customer && garment && (
+            {phase === 'idle' && customer && garment && !planEnded && (
               <View style={s.stack}>
                 {features.tryon && (
                   outOfCredits ? (
@@ -344,24 +384,21 @@ export default function StoreHomeScreen() {
                 {features.size && sizeState === 'idle' && (
                   <PillButton variant="outline" label="Size Assist" icon="size" onPress={() => runSize(customer, null)} />
                 )}
-                <View style={s.linkRow}>
-                  <TextLink label="Change customer" tone="muted" onPress={() => setPickerOpen(true)} />
-                  <TextLink label="Discard garment" tone="muted" onPress={removeGarment} />
-                </View>
               </View>
             )}
 
             {phase === 'generating' && customer && (
-              <View style={s.generating} accessibilityLiveRegion="polite">
+              <View style={s.generatingRow}>
                 <ActivityIndicator color={Colors.primaryDark} />
-                <RotatingNarration lines={tryOnLines(firstName(customer.customerName))} />
-                <Text style={s.muted}>This takes 15–30 seconds.</Text>
+                <Text style={s.muted}>Creating {firstName(customer.customerName)}’s try-on. This takes 15–30 seconds.</Text>
               </View>
             )}
 
             {phase === 'failed' && failure && (
               <View style={s.stack}>
-                <Notice tone="error" text={failure.message} />
+                {failure.toPlan || (customer && !customer.photoPath)
+                  ? <Notice tone="error" text={failure.message} />
+                  : <TryOnFailed message={failure.message} who="customer" />}
                 {failure.toPlan ? (
                   <PillButton label="Open Plan & Credits" onPress={() => router.navigate('/store/plan')} />
                 ) : customer && !customer.photoPath ? (
@@ -372,13 +409,6 @@ export default function StoreHomeScreen() {
               </View>
             )}
 
-            {/* After a try-on (or a failed one) the customer and garment can still be swapped. */}
-            {(phase === 'result' || phase === 'failed') && (
-              <View style={s.linkRow}>
-                {customer && <TextLink label="Change customer" tone="muted" onPress={() => setPickerOpen(true)} />}
-                {garment && <TextLink label="Discard garment" tone="muted" onPress={removeGarment} />}
-              </View>
-            )}
           </Card>
         )}
 
@@ -386,9 +416,9 @@ export default function StoreHomeScreen() {
         {phase === 'generating' && (
           <Card variant="raised" style={s.resultCard}>
             <View style={s.resultHead}><Tag label="AI try-on" tone="dark" /></View>
-            <View style={s.resultImg}>
-              <Skeleton height="100%" radius={Radius.lg} style={StyleSheet.absoluteFill} />
-            </View>
+            <TryOnProgress style={s.progress}>
+              {customer && <RotatingNarration lines={tryOnLines(firstName(customer.customerName))} />}
+            </TryOnProgress>
           </Card>
         )}
         {phase === 'result' && resultImage && customer && garment && (
@@ -398,6 +428,7 @@ export default function StoreHomeScreen() {
                 <Tag label="AI try-on" tone="dark" />
                 <Text style={s.resultFor} numberOfLines={1}>for {customer.customerName}</Text>
               </View>
+              <PillButton variant="outline" size="sm" icon="fullscreen" label="Show customer" onPress={() => setPresenting(true)} />
               <Segmented
                 options={[{ value: 'tryon', label: 'Try-on' }, { value: 'original', label: 'Original' }] as const}
                 value={showOriginal ? 'original' : 'tryon'} onChange={(v) => setShowOriginal(v === 'original')} size="sm"
@@ -421,6 +452,9 @@ export default function StoreHomeScreen() {
                 onPress={() => shareImage(resultImage, resultName, `${customer.customerName} — Atelier try-on`).then(() => reportShared(customer.id, 'share')).catch((e) => setActionError(e?.message ?? 'Could not share.'))} />
               <PillButton variant="outline" label="Download" icon="download" size="md" style={s.flexBtn}
                 onPress={() => downloadImage(resultImage, resultName).then(() => reportShared(customer.id, 'download')).catch((e) => setActionError(e?.message ?? 'Could not download.'))} />
+              <PillButton variant="outline" label="Send on WhatsApp" icon="whatsapp" size="md" style={s.flexBtn}
+                disabled={!resultId} disabledReason={saveError ? 'Save the result to the folder first.' : 'Saving to the folder, a moment…'}
+                onPress={sendWhatsApp} />
             </View>
             <View style={s.btnRow}>
               <PillButton variant="outline" label="Try another garment" icon="gallery" size="md" style={s.flexBtn} onPress={tryAnotherGarment} />
@@ -503,7 +537,10 @@ export default function StoreHomeScreen() {
               <View key={title} style={s.step}>
                 <Text style={s.stepNum}>{i + 1}</Text>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={s.stepTitle}>{title}</Text>
+                  <View style={s.colHead}>
+                    <Text style={s.stepTitle}>{title}</Text>
+                    {i === 0 && <StoreHelp />}
+                  </View>
                   <Text style={s.muted}>{body}</Text>
                 </View>
               </View>
@@ -520,9 +557,119 @@ export default function StoreHomeScreen() {
         onNewCustomer={() => { setPickerOpen(false); router.push('/store/new-customer') }}
         onClose={() => setPickerOpen(false)}
       />
+
+      {phase === 'result' && resultImage && customer && (
+        <Presenter
+          visible={presenting}
+          name={customer.customerName}
+          before={customer.photoUrl}
+          after={resultImage}
+          onClose={() => setPresenting(false)}
+          onDownload={() => downloadImage(resultImage, resultName).then(() => reportShared(customer.id, 'download')).catch((e) => setActionError(e?.message ?? 'Could not download.'))}
+          onShare={() => shareImage(resultImage, resultName, `${customer.customerName} — Atelier try-on`).then(() => reportShared(customer.id, 'share')).catch((e) => setActionError(e?.message ?? 'Could not share.'))}
+          onWhatsApp={resultId ? sendWhatsApp : undefined}
+        />
+      )}
     </View>
   )
 }
+
+const HELP_STEPS: [string, string][] = [
+  ['New customer', 'Create their folder, get their consent and photograph them, head to feet.'],
+  ['Upload garment', 'Pick the piece from this device’s gallery: the garment on its own, clear and not cut off.'],
+  ['Try it on', 'Choose the customer and tap Try it on. One try-on uses one credit and is saved to their folder.'],
+  ['Show the customer', 'Open the result full screen to show them before and after, then download or share it.'],
+]
+
+/** The "?" on this page: the steps, and what makes a good customer photo. */
+function StoreHelp() {
+  return (
+    <HelpButton title="How a try-on works" label="How it works">
+      <HelpSteps steps={HELP_STEPS} />
+      <PhotoGuide who="customer" />
+    </HelpButton>
+  )
+}
+
+/** Round buttons on a garment / customer picture: change it, or take it off the card. */
+function ImageActions({ actions }: { actions: { icon: IconName; label: string; onPress: () => void }[] }) {
+  useTheme()
+  return (
+    <View style={s.imgActions}>
+      {actions.map((a) => (
+        <TouchableOpacity key={a.label} style={s.imgAction} onPress={a.onPress} {...hoverProps('icon', a.label)}
+          accessibilityRole="button" accessibilityLabel={a.label} hitSlop={6}>
+          <Icon name={a.icon} size={18} color={Colors.textOnDark} />
+        </TouchableOpacity>
+      ))}
+    </View>
+  )
+}
+
+/**
+ * The result for the customer to see: full screen, their photo and the try-on
+ * side by side (one above the other on a phone held upright), with Download
+ * and Share.
+ */
+function Presenter({ visible, name, before, after, onClose, onDownload, onShare, onWhatsApp }: {
+  visible: boolean; name: string; before: string | null | undefined; after: string
+  onClose: () => void; onDownload: () => void; onShare: () => void
+  /** Shown once the result is saved to the folder (the link points at it). */
+  onWhatsApp?: () => void
+}) {
+  useTheme()
+  const { width, height } = useWindowDimensions()
+  const stacked = width < 640 && height > width
+  const pane = (label: string, uri: string | null | undefined, alt: string) => (
+    <View style={[x.pane, stacked && x.paneStacked]}>
+      <Text style={x.paneLabel}>{label}</Text>
+      {uri
+        ? <Image source={{ uri }} style={x.img} resizeMode="contain" accessibilityLabel={alt} />
+        : <View style={[x.img, x.imgEmpty]}><Initials name={name} size={56} /></View>}
+    </View>
+  )
+  return (
+    <Modal visible={visible} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      <SafeAreaView style={x.safe}>
+        <View style={x.top}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={x.kicker}>ATELIER  ·  AI TRY-ON</Text>
+            <Title size="h2" tone="light" numberOfLines={1}>{name}</Title>
+          </View>
+          <TouchableOpacity onPress={onClose} style={x.close} {...hoverProps('icon', 'Close')} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10}>
+            <Icon name="close" size={22} color={Colors.textOnDark} />
+          </TouchableOpacity>
+        </View>
+        <View style={[x.panes, stacked && x.panesStacked]}>
+          {pane('BEFORE', before, `${name}’s photo`)}
+          {pane('AFTER', after, `${name} wearing the garment`)}
+        </View>
+        <View style={x.actions}>
+          <PillButton variant="gold" label="Download" icon="download" size="md" onPress={onDownload} style={x.btn} />
+          <PillButton variant="ghost" label="Share" icon="share" size="md" onPress={onShare} style={[x.btn, x.ghost]} />
+          {onWhatsApp && <PillButton variant="ghost" label="Send on WhatsApp" icon="whatsapp" size="md" onPress={onWhatsApp} style={[x.btn, x.ghost]} />}
+        </View>
+      </SafeAreaView>
+    </Modal>
+  )
+}
+
+const x = themed(() => StyleSheet.create({
+  safe: { flex: 1, backgroundColor: Colors.bgDark, padding: Space.lg, gap: Space.base },
+  top: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
+  kicker: { ...Typography.label, color: Colors.textOnDarkMuted },
+  close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(236,228,225,0.12)' },
+  panes: { flex: 1, flexDirection: 'row', gap: Space.base, minHeight: 0 },
+  panesStacked: { flexDirection: 'column' },
+  pane: { flex: 1, minWidth: 0, minHeight: 0, gap: Space.sm },
+  paneStacked: {},
+  paneLabel: { ...Typography.label, color: Colors.textOnDarkMuted, textAlign: 'center' },
+  img: { flex: 1, width: '100%', borderRadius: Radius.lg, backgroundColor: 'rgba(236,228,225,0.06)' },
+  imgEmpty: { alignItems: 'center', justifyContent: 'center' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Space.md },
+  btn: { minWidth: 200 },
+  ghost: { borderColor: 'rgba(236,228,225,0.35)' },
+}))
 
 /** What staff and the customer read while the try-on is drawn (15–30 seconds). */
 const tryOnLines = (name: string) => [
@@ -554,17 +701,6 @@ function RotatingNarration({ lines, every = 3200 }: { lines: string[]; every?: n
   )
 }
 
-/** "Change" on a garment / customer picture that can be tapped to swap it. */
-function ChangeBadge() {
-  useTheme()
-  return (
-    <View style={s.changeBadge} pointerEvents="none">
-      <Icon name="edit" size={14} color={Colors.textOnDark} />
-      <Text style={s.changeText}>Change</Text>
-    </View>
-  )
-}
-
 const s = themed(() => StyleSheet.create({
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
   bigAction: {
@@ -588,24 +724,26 @@ const s = themed(() => StyleSheet.create({
   workRow: { flexDirection: 'row', gap: Space.base },
   workCol: { flex: 1, minWidth: 0, gap: Space.sm },
   colLabel: { ...Typography.label },
+  colHead: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   workImg: { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.lg, backgroundColor: Colors.bgSubtle },
   workEmpty: { alignItems: 'center', justifyContent: 'center', gap: Space.sm },
   choose: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
   chooseText: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary },
-  changeBadge: {
-    position: 'absolute', right: Space.sm, bottom: Space.sm, flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full, backgroundColor: 'rgba(40,32,26,0.78)',
+  imgActions: { position: 'absolute', top: Space.sm, right: Space.sm, flexDirection: 'row', gap: Space.sm },
+  imgAction: {
+    width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(40,32,26,0.78)',
   },
-  changeText: { ...Typography.caption, ...Weight.semibold, color: Colors.textOnDark },
 
   stack: { gap: Space.md },
   body: { ...Typography.body },
   muted: { ...Typography.bodySmall, color: Colors.textMuted },
   btnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },
   flexBtn: { flexGrow: 1, flexBasis: 180 },
-  linkRow: { flexDirection: 'row', justifyContent: 'center', gap: Space.xl },
 
   generating: { alignItems: 'center', gap: Space.sm, paddingVertical: Space.lg },
+  generatingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space.sm, paddingVertical: Space.sm },
+  progress: { maxHeight: 760, alignSelf: 'center' },
   narration: { ...Typography.h3, textAlign: 'center' },
 
   resultCard: { padding: Space.lg, gap: Space.base },

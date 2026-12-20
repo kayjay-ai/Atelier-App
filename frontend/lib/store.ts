@@ -159,6 +159,15 @@ function fnv1a(str: string): string {
   return (h >>> 0).toString(16)
 }
 
+/** A short fingerprint of a photo (a data URI), the same however it was
+ *  loaded: from the gallery, or back from storage after a reload. Null when
+ *  the photo is not in hand as a data URI. */
+export function photoKeyOf(uri: string | null | undefined): string | null {
+  if (!uri?.startsWith('data:')) return null
+  const b64 = uri.slice(uri.indexOf(',') + 1)
+  return `${fnv1a(b64)}.${b64.length}`
+}
+
 /** Stable key from (userPhoto + garment). Length is folded in to guard collisions. */
 export function tryOnCacheKey(userPhoto: string, garment: string): string {
   return `${fnv1a(userPhoto)}.${userPhoto.length}:${fnv1a(garment)}.${garment.length}:${TRYON_CACHE_VERSION}`

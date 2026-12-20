@@ -155,20 +155,24 @@ export const badgeText = (n: number) => (n > 9 ? '9+' : String(n))
 
 // ─── Store status pills: one tone each for good, waiting, warning, inactive ───
 // Getters, so a pill always takes the colours of the light / dark scheme in use.
-export type Tone = 'good' | 'waiting' | 'warning' | 'inactive'
+// One colour per meaning: green working, sand waiting on the manager, cocoa
+// waiting on a plan, amber needs a look, red stopped, grey removed.
+export type Tone = 'good' | 'waiting' | 'pending' | 'warning' | 'danger' | 'inactive'
 export const TONES: Record<Tone, { fg: string; bg: string }> = {
   get good()     { return { fg: Colors.success, bg: Colors.successBg } },
-  get waiting()  { return { fg: Colors.primaryDark, bg: Colors.primarySubtle } },
+  get waiting()  { return { fg: Colors.accentInk, bg: Colors.primarySubtle } },
+  get pending()  { return { fg: Colors.secondary, bg: Colors.secondarySubtle } },
   get warning()  { return { fg: Colors.warning, bg: Colors.warningBg } },
+  get danger()   { return { fg: Colors.error, bg: Colors.errorBg } },
   get inactive() { return { fg: Colors.textMuted, bg: Colors.bgSubtle } },
 }
 
 export const STATUS_META: Record<OwnerStoreStatus, { label: string; tone: Tone; hint: string }> = {
   invited:        { label: 'Invited',        tone: 'waiting',  hint: 'Invite sent; the manager hasn’t accepted yet.' },
-  pending:        { label: 'Pending',        tone: 'waiting',  hint: 'The manager set up their login; no credit package bought yet.' },
-  active:         { label: 'Active',         tone: 'good',     hint: 'Paid package with credits remaining.' },
-  low_credits:    { label: 'Low credits',    tone: 'warning',  hint: 'Under 10% of the package’s credits left.' },
-  expired:        { label: 'Expired',        tone: 'warning',  hint: 'Package ended or credits ran out, and it wasn’t renewed.' },
+  pending:        { label: 'Pending',        tone: 'pending',  hint: 'The manager set up their login; no plan bought yet.' },
+  active:         { label: 'Active',         tone: 'good',     hint: 'Paid plan with credits remaining.' },
+  low_credits:    { label: 'Low credits',    tone: 'warning',  hint: 'Under 10% of the plan’s credits left.' },
+  expired:        { label: 'Expired',        tone: 'danger',   hint: 'Plan ended or credits ran out, and it wasn’t renewed.' },
   invite_expired: { label: 'Invite expired', tone: 'warning',  hint: 'The invite link went unused for 7 days.' },
   deactivated:    { label: 'Deactivated',    tone: 'inactive', hint: 'You removed this store.' },
 }

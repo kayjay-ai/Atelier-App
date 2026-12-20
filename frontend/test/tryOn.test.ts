@@ -77,3 +77,10 @@ test('attempt: a network error is a failed, non-retryable outcome', async () => 
   assert.equal(saved, null)
   assert.deepEqual(log, [])
 })
+
+test('attempt: a store whose plan has ended gets the paywall, with the server’s sentence', async () => {
+  const message = 'Your plan has ended — renew it in Plan & Credits to keep using try-ons.'
+  const p = { call: async () => { throw Object.assign(new Error(message), { status: 403, reason: 'plan_ended' }) } }
+  const { outcome, saved } = await runTryOnAttempt(p)
+  assert.deepEqual([outcome.kind, (outcome as any).message, saved], ['paywall', message, null])
+})

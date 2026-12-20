@@ -218,6 +218,8 @@ export default function PlanScreen() {
   // low" only applies once a paid cycle has started.
   const onTrial = client.status === 'trial' && !renewalAt
   const pct = included > 0 ? Math.min(1, planCredits / included) : 0
+  // The cycle's plan credits used so far (the bar fills as they're spent).
+  const usedPlan = included > 0 ? Math.max(0, included - planCredits) : 0
   const low = !onTrial && included > 0 && (planCredits / included) * 100 <= lowPct && topupCredits === 0
   // When plan credits stop: the end of the cycle, or of the trial.
   const planCreditsEnd = renewalAt ?? (onTrial ? trialEndsAt : null)
@@ -288,6 +290,7 @@ export default function PlanScreen() {
           )}
         </View>
 
+        <View style={s.heroBody}>
         <View style={s.balance}>
           <View accessible accessibilityLabel={`${total.toLocaleString('en-IN')} credits available`}>
             <Text style={s.big}>{total.toLocaleString('en-IN')}</Text>
@@ -302,29 +305,34 @@ export default function PlanScreen() {
           </View>
           {included > 0 && (
             <View style={s.allowance}>
-              <Text style={s.heroMuted}>
-                {planCredits.toLocaleString('en-IN')} of {included.toLocaleString('en-IN')} {topupCredits > 0 ? 'plan credits' : 'credits'} left
-              </Text>
-              <View style={s.bar} accessibilityLabel={`${Math.round(pct * 100)}% of plan credits left`}>
-                <View style={[s.barFill, { width: `${Math.round(pct * 100)}%` }, (low || total <= 0) && s.barLow]} />
+              <View style={s.bar} accessibilityLabel={`${Math.round((1 - pct) * 100)}% of plan credits used`}>
+                <View style={[s.barFill, { width: `${Math.round((1 - pct) * 100)}%` }]} />
+              </View>
+              <View style={s.barLegend}>
+                <Text style={s.heroMuted}>
+                  <Text style={[s.heroStrong, (low || total <= 0) && s.heroWarn]}>{usedPlan.toLocaleString('en-IN')}</Text>
+                  {` of ${included.toLocaleString('en-IN')} plan credits used`}
+                </Text>
+                <Text style={s.heroMuted}>{Math.round((1 - pct) * 100)}%</Text>
               </View>
             </View>
           )}
         </View>
 
-        <View style={s.split}>
-          <View style={s.splitCell}>
+        <View style={[s.split, width < 760 && s.splitNarrow]}>
+          <View style={[s.splitCell, width < 760 && s.splitCellNarrow]}>
             <Text style={s.heroLabel}>PLAN CREDITS</Text>
             <Text style={s.splitNum}>{planCredits.toLocaleString('en-IN')}</Text>
             <Text style={s.heroMuted}>
               Used first{planCreditsEnd ? ` · ${endPassed ? 'expired' : 'expire'} ${fmtDate(planCreditsEnd)}` : ''}
             </Text>
           </View>
-          <View style={s.splitCell}>
+          <View style={[s.splitCell, width < 760 && s.splitCellNarrow]}>
             <Text style={s.heroLabel}>TOP-UP CREDITS</Text>
             <Text style={s.splitNum}>{topupCredits.toLocaleString('en-IN')}</Text>
             <Text style={s.heroMuted}>Used after plan credits · never expire</Text>
           </View>
+        </View>
         </View>
       </View>
 
@@ -356,6 +364,7 @@ export default function PlanScreen() {
                     label={planButtonLabel(p, currentPrice)} size="md"
                     variant={upgrade ? 'secondary' : 'outline'}
                     disabled={!p.allowed}
+                    disabledReason={p.reason || (!billing ? 'Plans can be bought once billing has loaded.' : 'This plan can’t be bought right now.')}
                     onPress={() => { if (p.totalInr != null) setPurchase({ kind: 'plan', plan: p as B2BPlanOption }) }}
                     style={{ marginTop: Space.base }}
                   />
@@ -385,7 +394,9 @@ export default function PlanScreen() {
                     {/* A pack the plan doesn't offer says which plans do. */}
                     {k.onPlan === false && !!k.reason && <Text style={s.reason}>{k.reason}</Text>}
                   </View>
-                  <PillButton label="Buy" size="sm" variant="outline" disabled={!k.allowed} onPress={() => setPurchase({ kind: 'topup', pack: k })} style={{ minWidth: 96 }} />
+                  <PillButton label="Buy" size="sm" variant="outline" disabled={!k.allowed}
+                    disabledReason={k.reason || topupReason || 'Top-up credits can’t be bought right now.'}
+                    onPress={() => setPurchase({ kind: 'topup', pack: k })} style={{ minWidth: 96 }} />
                 </View>
               ))}
             </View>
@@ -895,17 +906,27 @@ const s = themed(() => StyleSheet.create({
   big: { ...Typography.numeral, fontSize: 64, lineHeight: 70, color: Colors.textOnDark },
   heroLine: { ...Typography.body, color: Colors.textOnDarkMuted },
   heroMuted: { ...Typography.bodySmall, color: Colors.textOnDarkMuted },
-  balance: { gap: Space.base },
-  allowance: { gap: Space.sm, maxWidth: 520 },
-  bar: { height: 8, borderRadius: 4, backgroundColor: 'rgba(236,228,225,0.14)', overflow: 'hidden' },
-  barFill: { height: '100%', backgroundColor: Colors.primary, borderRadius: 4 },
-  barLow: { backgroundColor: '#E58C7B' },
-  // The two sources side by side, wrapping under each other on narrow screens.
+  // Credits to spend (left) beside where they come from (right); under each other when narrow.
+  heroBody: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xl, alignItems: 'stretch' },
+  balance: { gap: Space.base, flexBasis: 360, flexGrow: 3, flexShrink: 1, minWidth: 0 },
+  allowance: { gap: Space.sm, alignSelf: 'stretch' },
+  bar: { height: 12, borderRadius: 6, backgroundColor: 'rgba(236,228,225,0.14)', overflow: 'hidden' },
+  // Used credits, in red, so how much is spent reads at a glance.
+  barFill: { height: '100%', backgroundColor: '#E58C7B', borderRadius: 6 },
+  barLegend: { flexDirection: 'row', justifyContent: 'space-between', gap: Space.md },
+  heroStrong: { ...Weight.semibold, color: Colors.textOnDark },
+  heroWarn: { color: '#E58C7B' },
   split: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(236,228,225,0.2)', paddingTop: Space.lg,
+    flexBasis: 240, flexGrow: 2, flexShrink: 1, minWidth: 0, gap: Space.base, justifyContent: 'center',
+    borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(236,228,225,0.2)', paddingLeft: Space.xl,
   },
-  splitCell: { flexBasis: 220, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: Space.xs },
+  splitNarrow: {
+    flexBasis: '100%', flexDirection: 'row', flexWrap: 'wrap',
+    borderLeftWidth: 0, paddingLeft: 0, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(236,228,225,0.2)', paddingTop: Space.lg,
+  },
+  splitCell: { gap: 2 },
+  // Side by side under the balance on narrow screens.
+  splitCellNarrow: { flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   splitNum: { ...Typography.numeral, fontSize: 32, lineHeight: 38, color: Colors.textOnDark },
 
   plans: { flexDirection: 'row', gap: Space.md },

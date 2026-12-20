@@ -6,8 +6,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../../../lib/supabaseClient'
 import { signOutOwner, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
-import { AppTabBar, Badge, Icon, Initials, Loading, Wordmark, useDesktopLayout, type IconName, hoverProps, HomeLink } from '../../../lib/ui'
+import { AppTabBar, Badge, Icon, Initials, Loading, useDesktopLayout, type IconName, hoverProps, HomeLink, confirmDialog, confirmLeave } from '../../../lib/ui'
 import { Banner, WIDE } from '../../../components/owner/kit'
+import { BrandLockup } from '../../../components/BrandLockup'
 
 // ─── Owner portal shell (/owner/home, /add-store, /notifications, /profile) ───
 // Desktop: left sidebar with the four tabs, the organization at the top and the
@@ -34,7 +35,14 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
   if (!me) return null
   return (
     <SafeAreaView edges={['top', 'bottom', 'left']} style={n.side}>
-      <View style={n.brand}><HomeLink home="/owner/home" label="Owner portal home"><Wordmark size="sm" align="left" suffix="Owner" /></HomeLink></View>
+      <View style={n.brand}>
+        <HomeLink home="/owner/home" label="Owner portal home">
+          <View style={{ gap: Space.sm }}>
+            <BrandLockup size="xs" />
+            <Text style={n.portal}>OWNER PORTAL</Text>
+          </View>
+        </HomeLink>
+      </View>
       <View style={n.org}>
         {me.organization.logoUrl
           ? <Image source={{ uri: me.organization.logoUrl }} style={n.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
@@ -51,7 +59,7 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
           const on = state.index === i
           return (
             <Pressable
-              key={route.key} onPress={() => navigation.navigate(route.name)}
+              key={route.key} onPress={async () => { if (!on && await confirmLeave()) navigation.navigate(route.name) }}
               style={(st: any) => [n.item, on ? n.itemOn : st.hovered && n.itemHover]} {...hoverProps('own')}
               accessibilityRole="tab" accessibilityState={{ selected: on }}
             >
@@ -69,8 +77,11 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
           <Text style={n.meEmail} numberOfLines={1}>{me.owner.email}</Text>
         </View>
         <TouchableOpacity
-          style={n.logout} accessibilityRole="button" {...hoverProps('ghost')} accessibilityLabel="Log out" hitSlop={8}
-          onPress={async () => { await signOutOwner(); router.replace('/owner/login') }}
+          style={n.logout} accessibilityRole="button" {...hoverProps('ghost', 'Log out', 'above')} accessibilityLabel="Log out" hitSlop={8}
+          onPress={async () => {
+            if (!(await confirmDialog({ title: 'Log out?', body: 'You’ll need to sign in again to manage your stores.', confirmLabel: 'Log out' }))) return
+            await signOutOwner(); router.replace('/owner/login')
+          }}
         >
           <Icon name="logout" size={18} color={Colors.textMuted} />
         </TouchableOpacity>
@@ -145,6 +156,7 @@ const n = themed(() => StyleSheet.create({
     paddingHorizontal: Space.base, paddingVertical: Space.lg,
   },
   brand: { paddingHorizontal: Space.sm, marginBottom: Space.lg },
+  portal: { ...Typography.label, color: Colors.textMuted },
   org: {
     flexDirection: 'row', alignItems: 'center', gap: Space.md, marginBottom: Space.lg,
     padding: Space.md, borderRadius: Radius.lg, backgroundColor: Colors.bgSubtle,

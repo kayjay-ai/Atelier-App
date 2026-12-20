@@ -32,10 +32,10 @@ ${FACES.map(([family, weight, file]) => `@font-face{font-family:"${family}";font
 @font-face{font-family:"Outfit";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/outfit-600.woff") format("woff");}
 :root{--page:#FFFFFF;--ink:#564439;--select:#E9DCCB;--select-ink:#28201A;--faint:#A6978E;
 --tint:#ECE4E1;--tint-strong:#E2D6D0;--fill-hover:#28201A;--sand-hover:#DCC2A5;--danger-hover:#9E3222;--light-hover:#FFFFFF;
---lift:0px 12px 28px rgba(40,32,26,.14);--lift-sm:0px 4px 12px rgba(40,32,26,.18);--glow-hover:0px 10px 26px rgba(184,148,111,.55);--field:#FFFFFF;--hover-filter:brightness(.96);--drop:0px 8px 14px rgba(40,32,26,.2);}
+--lift:0px 12px 28px rgba(40,32,26,.14);--lift-sm:0px 4px 12px rgba(40,32,26,.18);--glow-hover:0px 10px 26px rgba(184,148,111,.55);--field:#FFFFFF;--hover-filter:brightness(.96);--drop:0px 8px 14px rgba(40,32,26,.2);--tip-bg:#28201A;--tip-ink:#ECE4E1;}
 html[data-theme="dark"]{--page:#171717;--ink:#CFB091;--select:#4A3F35;--select-ink:#ECE4E1;--faint:#86735F;
 --tint:#292624;--tint-strong:#36322E;--fill-hover:#E8D5BF;--sand-hover:#E3CCB3;--danger-hover:#F29A88;--light-hover:#FFFFFF;
---lift:0px 14px 32px rgba(0,0,0,.55);--lift-sm:0px 4px 14px rgba(0,0,0,.5);--glow-hover:0px 10px 28px rgba(207,176,145,.35);--field:#171717;--hover-filter:brightness(1.15);--drop:0px 8px 16px rgba(0,0,0,.6);}
+--lift:0px 14px 32px rgba(0,0,0,.55);--lift-sm:0px 4px 14px rgba(0,0,0,.5);--glow-hover:0px 10px 28px rgba(207,176,145,.35);--field:#171717;--hover-filter:brightness(1.15);--drop:0px 8px 16px rgba(0,0,0,.6);--tip-bg:#ECE4E1;--tip-ink:#28201A;}
 html,body{background:var(--page);}
 html[data-theme="dark"]:not([data-theme-ready]) body{visibility:hidden;animation:atelier-show 0s 2.5s forwards;}
 @keyframes atelier-show{to{visibility:visible;}}
@@ -80,6 +80,10 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
 [data-hover="icon"]:not([aria-disabled="true"]):hover{scale:1.08;filter:var(--hover-filter);}
 [data-hover="link"]:not([aria-disabled="true"]):hover [dir],[data-hover="link"][dir]:not([aria-disabled="true"]):hover{text-decoration-line:underline;text-underline-offset:3px;}
 :is([role="button"],[role="tab"],[role="checkbox"],[role="switch"],[role="menuitem"],div[tabindex="0"]):not([data-hover]):not([aria-disabled="true"]):hover{filter:var(--hover-filter);transition:filter .16s ease;}
+/* A name for an icon-only button, or the detail behind a short label (hoverProps tip). */
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;z-index:1000;pointer-events:none;background:var(--tip-bg);color:var(--tip-ink);font:500 12px/16px "Outfit",-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.1px;padding:6px 10px;border-radius:8px;box-shadow:var(--lift-sm);}
+[data-tipat="above"]:hover::after{top:auto;bottom:calc(100% + 8px);}
+[data-tipat="right"]:hover::after{top:50%;left:calc(100% + 8px);transform:translateY(-50%);}
 [role="link"]:not([data-hover]):not([aria-disabled="true"]):hover{text-decoration-line:underline;text-underline-offset:3px;}
 }
 /* Light <-> dark: the old page dissolves into the new (lib/themeTransition). */

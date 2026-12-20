@@ -10,15 +10,10 @@ import {
   MeasurementsFields, emptyMeasurementValues, parseMeasurements, type MeasurementValues,
 } from '../../components/store/MeasurementsFields'
 import type { CustomerFolder } from '../../lib/types'
+import { HelpButton, PhotoGuide } from '../../components/PhotoGuide'
 
 // Spec §2.3–2.4: create the walk-in customer's folder (name + consent, optional
 // measurements), then photograph them. The photo becomes their try-on photo.
-
-const FRAMING_TIPS = [
-  'Head to feet in the frame',
-  'Arms slightly away from the body',
-  'Plain background, good light',
-]
 
 const PHONE_HINT = 'Enter a 10-digit phone number, or leave the phone empty.'
 
@@ -115,8 +110,9 @@ export default function NewCustomerScreen() {
   if (folder) {
     return (
       <Page width="reading">
+        <PageHeader title={`Photograph ${folder.customerName}`} subtitle="This photo is used for every try-on in their folder."
+          actions={<HelpButton title="The ideal photo" label="What makes a good photo"><PhotoGuide who="customer" /></HelpButton>} />
         {stepper(2)}
-        <PageHeader title={`Photograph ${folder.customerName}`} subtitle="This photo is used for every try-on in their folder." />
 
         {photo ? (
           <View style={s.previewWrap}>
@@ -125,12 +121,7 @@ export default function NewCustomerScreen() {
         ) : (
           <View style={s.guide}>
             <View style={s.guideIcon}><Icon name="takePhoto" size={30} color={Colors.secondary} /></View>
-            {FRAMING_TIPS.map((t) => (
-              <View key={t} style={s.tipRow}>
-                <Icon name="check" size={16} color={Colors.primaryDark} />
-                <Text style={s.tip}>{t}</Text>
-              </View>
-            ))}
+            <PhotoGuide who="customer" style={{ alignSelf: 'stretch' }} />
           </View>
         )}
 
@@ -156,9 +147,9 @@ export default function NewCustomerScreen() {
   // ── Step 1: folder details ──
   return (
     <Page width="reading">
-      {stepper(1)}
-      <PageHeader title="New Customer" back={{ label: 'Home', onPress: () => router.navigate('/store') }}
+      <PageHeader title="New Customer" back={{ label: 'Try On', onPress: () => router.navigate('/store') }}
         subtitle="Their folder, with their photo and every try-on, is deleted 15 days after you create it." />
+      {stepper(1)}
 
       <Card>
         <Field
@@ -213,8 +204,6 @@ const s = themed(() => StyleSheet.create({
     backgroundColor: Colors.primarySubtle,
   },
   guideIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: Colors.bgCard, alignItems: 'center', justifyContent: 'center', marginBottom: Space.xs },
-  tipRow: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
-  tip: { ...Typography.body },
   previewWrap: { backgroundColor: Colors.bgSubtle, borderRadius: Radius.xl, overflow: 'hidden' },
   preview: { width: '100%', aspectRatio: 3 / 4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },

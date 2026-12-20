@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabaseClient'
 import { useAccountStore } from '../../lib/account'
 import { signOutStore, useHeartbeat } from '../../lib/heartbeat'
 import { Colors, Typography, Space, Radius, themed, useTheme } from '../../lib/theme'
-import { Card, Icon, Initials, Page, PillButton, Tag, Title } from '../../lib/ui'
+import { Card, Icon, Initials, Page, PillButton, Tag, Title, confirmDialog } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { SupportCard } from '../../components/SupportCard'
 import { AppearanceCard } from '../../components/AppearanceCard'
@@ -40,6 +40,12 @@ export default function CompanyScreen() {
   const { client, stores } = account
 
   async function signOut() {
+    const ok = await confirmDialog({
+      title: 'Sign out of this device?',
+      body: 'Staff on this device will need to sign in again to use Atelier.',
+      confirmLabel: 'Sign out',
+    })
+    if (!ok) return
     await signOutStore() // last heartbeat → dashboard shows this device Offline at once
     router.replace('/auth')
   }

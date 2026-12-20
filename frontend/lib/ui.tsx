@@ -12,7 +12,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { LinearGradient } from 'expo-linear-gradient'
 import { create } from 'zustand'
-import { router, usePathname } from 'expo-router'
+import { router, usePathname, useFocusEffect } from 'expo-router'
 import { Colors, Typography, Space, Radius, Gradient, Shadow, Layout, Weight, FONT_DISPLAY, themed, useTheme, currentScheme } from './theme'
 
 const web = Platform.OS === 'web'
@@ -42,11 +42,50 @@ export function displayProps(fontSize: number): object {
  *   own    draws its own hover (a Pressable's `hovered` style): no extra effect
  *   logo   the top-left logo (HomeLink): fades a little
  * Anything clickable left untagged still brightens (dark) or darkens (light) a little.
+ *
+ * `tip` adds a small label that appears while the mouse rests on it (an icon-only
+ * button's name, the credits behind "12 try-ons left"), below it or, near the
+ * bottom of the window, above it. Phones and tablets never show it.
  */
 export type HoverKind = 'fill' | 'glow' | 'qglow' | 'linkline' | 'sand' | 'danger' | 'light' | 'line' | 'ghost' | 'row' | 'chip' | 'tab' | 'underline' | 'card' | 'raise' | 'icon' | 'link' | 'field' | 'check' | 'own' | 'logo'
-export function hoverProps(kind: HoverKind): object {
+export function hoverProps(kind: HoverKind, tip?: string, at: 'below' | 'above' | 'right' = 'below'): object {
   if (!web) return {}
-  return { dataSet: { hover: kind } }
+  // data-tipat (one word: no camelCase-to-dash guesswork in the CSS selector).
+  return { dataSet: tip ? { hover: kind, tip, tipat: at } : { hover: kind } }
+}
+
+// ─── Leaving with unsaved changes ─────────────────────────────────────────────
+// A page with a form that isn't saved yet calls useUnsavedChanges(dirty). While
+// it is dirty, the tab bars, the top-left logo and the page's own back links
+// (through confirmLeave) ask before leaving, and on the web the browser asks
+// before a reload or closing the tab.
+type LeaveGuard = { title: string; body: string; confirmLabel: string }
+const useLeaveGuard = create<{ guard: LeaveGuard | null }>()(() => ({ guard: null }))
+
+export function useUnsavedChanges(dirty: boolean, opts: Partial<LeaveGuard> = {}) {
+  const title = opts.title ?? 'Leave without saving?'
+  const body = opts.body ?? 'What you entered on this page hasn’t been saved. If you leave now, it’s lost.'
+  const confirmLabel = opts.confirmLabel ?? 'Leave without saving'
+  useFocusEffect(useCallback(() => {
+    if (!dirty) return
+    const guard = { title, body, confirmLabel }
+    useLeaveGuard.setState({ guard })
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    if (web && typeof window !== 'undefined') window.addEventListener('beforeunload', onUnload)
+    return () => {
+      if (useLeaveGuard.getState().guard === guard) useLeaveGuard.setState({ guard: null })
+      if (web && typeof window !== 'undefined') window.removeEventListener('beforeunload', onUnload)
+    }
+  }, [dirty, title, body, confirmLabel]))
+}
+
+/** true when nothing unsaved is open, or the person chose to leave it. */
+export async function confirmLeave(): Promise<boolean> {
+  const guard = useLeaveGuard.getState().guard
+  if (!guard) return true
+  const ok = await confirmDialog({ ...guard, cancelLabel: 'Stay on this page', danger: true })
+  if (ok) useLeaveGuard.setState({ guard: null })
+  return ok
 }
 
 // ─── Motion ──────────────────────────────────────────────────────────────────
@@ -66,7 +105,7 @@ export function useReducedMotion(): boolean {
 // Thin-line MaterialCommunityIcons matching the reference. Reference semantic
 // names here — never the raw glyph — so the icon set stays swappable in one place.
 const ICON = {
-  tryOn:    'auto-fix',            // magic wand + sparkles
+  tryOn:    'tshirt-crew-outline', // a garment: the Try On tab and "Try it on"
   style:    'hanger',
   premium:  'diamond-stone',
   profile:  'account',
@@ -113,6 +152,7 @@ const ICON = {
   dots:        'dots-horizontal',
   chevronDown: 'chevron-down',
   chevronLeft: 'chevron-left',
+  chevronRight: 'chevron-right',
   arrowUp:     'arrow-up',
   arrowDown:   'arrow-down',
   devices:     'tablet-cellphone',
@@ -135,6 +175,14 @@ const ICON = {
   // Appearance
   sun:         'white-balance-sunny',
   moon:        'weather-night',
+
+  // Help, connection, the customer-facing result
+  helpCircle:  'help-circle-outline',
+  offline:     'wifi-off',
+  cameraOff:   'camera-off-outline',
+  fullscreen:  'fullscreen',
+  swap:        'swap-horizontal',
+  whatsapp:    'whatsapp',
 } as const
 
 export type IconName = keyof typeof ICON
@@ -185,7 +233,7 @@ export function HomeLink({ home, to, children, label = 'Home' }: {
   const here = pathname === home
   return (
     <Pressable
-      onPress={() => { if (!here) router.navigate((to ?? home) as never) }}
+      onPress={async () => { if (!here && await confirmLeave()) router.navigate((to ?? home) as never) }}
       accessibilityRole="link" accessibilityLabel={label}
       {...hoverProps('logo')}
       style={({ pressed }) => [{ flexShrink: 1, minWidth: 0, alignSelf: 'center' }, pressed && { opacity: 0.7 }]}
@@ -256,7 +304,7 @@ const BTN_HOVER: Record<ButtonVariant, HoverKind> = {
 }
 
 export function PillButton({
-  label, onPress, variant = 'secondary', size = 'lg', icon, trailingIcon, loading = false, disabled = false, style, accessibilityLabel,
+  label, onPress: press, variant = 'secondary', size = 'lg', icon, trailingIcon, loading = false, disabled: off = false, disabledReason, style, accessibilityLabel,
 }: {
   label: string
   onPress: () => void
@@ -267,10 +315,16 @@ export function PillButton({
   trailingIcon?: IconName
   loading?: boolean
   disabled?: boolean
+  /** Why it is disabled: the button still looks off, but a tap says this instead of doing nothing. */
+  disabledReason?: string | null
   style?: StyleProp<ViewStyle>
   accessibilityLabel?: string
 }) {
   useTheme()
+  // Explained: it stays pressable, to show the reason.
+  const explain = off && !loading && !!disabledReason
+  const disabled = off && !explain
+  const onPress = explain ? () => toast(disabledReason!, { tone: 'info' }) : press
   const fg = variant === 'primary' || variant === 'gold' ? Colors.textOnPrimary
     : variant === 'secondary' ? Colors.onSecondary
       : variant === 'danger' ? Colors.onError
@@ -278,6 +332,8 @@ export function PillButton({
           : variant === 'quasar' ? '#FFFFFF'
             : variant === 'ghost' ? Colors.secondary : Colors.text
   const isDisabled = disabled || loading
+  // Looks disabled (and says so to screen readers) whether or not a tap explains why.
+  const looksOff = isDisabled || explain
   const height = BTN_H[size]
 
   const inner: ReactNode = loading
@@ -294,13 +350,14 @@ export function PillButton({
   const a11y = {
     accessibilityRole: 'button' as const,
     accessibilityLabel: accessibilityLabel ?? label,
-    accessibilityState: { disabled: isDisabled, busy: loading },
+    accessibilityState: { disabled: looksOff, busy: loading },
+    ...(explain ? { accessibilityHint: disabledReason! } : null),
   }
 
   if (variant === 'primary') {
     return (
       <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.88} {...a11y} {...hoverProps('glow')}
-        style={[b.pill, b.glow, isDisabled && b.disabled, style]}>
+        style={[b.pill, b.glow, looksOff && b.disabled, style]}>
         <LinearGradient colors={Gradient.primary} start={Gradient.primaryStart} end={Gradient.primaryEnd} style={[frame, b.center]}>
           {inner}
         </LinearGradient>
@@ -311,7 +368,7 @@ export function PillButton({
   if (variant === 'quasar') {
     return (
       <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.88} {...a11y} {...hoverProps('qglow')}
-        style={[b.pill, b.qglow, isDisabled && b.disabled, style]}>
+        style={[b.pill, b.qglow, looksOff && b.disabled, style]}>
         <LinearGradient colors={Gradient.quasar} start={Gradient.primaryStart} end={Gradient.primaryEnd} style={[frame, b.center]}>
           {inner}
         </LinearGradient>
@@ -321,7 +378,7 @@ export function PillButton({
 
   return (
     <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.82} {...a11y} {...hoverProps(BTN_HOVER[variant])}
-      style={[frame, b.center, b[variant], isDisabled && b.disabled, style]}>
+      style={[frame, b.center, b[variant], looksOff && b.disabled, style]}>
       {inner}
     </TouchableOpacity>
   )
@@ -744,6 +801,92 @@ export function Chip({ label, selected, onPress, icon, count }: {
   )
 }
 
+/**
+ * A row of filters that can be combined. "All" is chosen while nothing else
+ * is; the `primary` most-used filters show as chips and the rest sit under
+ * "More" (a menu of checkable items); "Clear filters" is a plain link, so it
+ * doesn't read as one more filter.
+ */
+export type FilterOption = { id: string; label: string; icon?: IconName }
+
+export function FilterChips({ options, primary, selected, onChange, allLabel = 'All', style }: {
+  options: readonly FilterOption[]; primary: number; selected: readonly string[]
+  onChange: (next: string[]) => void; allLabel?: string; style?: StyleProp<ViewStyle>
+}) {
+  useTheme()
+  const anchor = useRef<View>(null)
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
+  const { width: winW, height: winH } = useWindowDimensions()
+  const shown = options.slice(0, primary)
+  const more = options.slice(primary)
+  const hiddenOn = more.filter((o) => selected.includes(o.id)).length
+  const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
+  const openMore = () => anchor.current?.measureInWindow((x, y, _w, h) => setMenuAt({ x, y: y + h }))
+  const menuW = 240
+  return (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={style} contentContainerStyle={fc.row}>
+        <Chip label={allLabel} selected={selected.length === 0} onPress={() => onChange([])} />
+        {shown.map((o) => <Chip key={o.id} label={o.label} icon={o.icon} selected={selected.includes(o.id)} onPress={() => toggle(o.id)} />)}
+        {more.length > 0 && (
+          <View ref={anchor} collapsable={false}>
+            <TouchableOpacity
+              onPress={openMore} style={[c.chip, hiddenOn > 0 && c.chipOn]} activeOpacity={0.85} {...hoverProps('chip')}
+              accessibilityRole="button" accessibilityLabel={`More filters${hiddenOn ? `, ${hiddenOn} chosen` : ''}`}
+            >
+              <Text style={[c.text, hiddenOn > 0 && { color: Colors.onSecondary }]}>{hiddenOn ? `More · ${hiddenOn}` : 'More'}</Text>
+              <Icon name="chevronDown" size={16} color={hiddenOn ? Colors.onSecondary : Colors.secondary} />
+            </TouchableOpacity>
+          </View>
+        )}
+        {selected.length > 0 && (
+          <View style={fc.clearWrap}>
+            <View style={fc.sep} />
+            <TextLink label="Clear filters" icon="close" tone="muted" onPress={() => onChange([])} />
+          </View>
+        )}
+      </ScrollView>
+      {menuAt && (
+        <Modal transparent visible animationType="fade" onRequestClose={() => setMenuAt(null)}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuAt(null)} accessibilityLabel="Close menu" />
+          <View
+            style={[fc.menu, { width: menuW, left: Math.max(8, Math.min(menuAt.x, winW - menuW - 8)), top: Math.min(menuAt.y + 6, winH - more.length * 46 - 24) }]}
+            accessibilityRole="menu"
+          >
+            {more.map((o) => {
+              const on = selected.includes(o.id)
+              return (
+                <Pressable
+                  key={o.id} onPress={() => toggle(o.id)} {...hoverProps('own')}
+                  style={(st: any) => [fc.item, st.hovered && { backgroundColor: Colors.bgSubtle }]}
+                  accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+                >
+                  <View style={[cb.box, fc.box, on && cb.boxOn]}>{on && <Icon name="check" size={13} color={Colors.onSecondary} />}</View>
+                  {o.icon && <Icon name={o.icon} size={16} color={Colors.textMuted} />}
+                  <Text style={fc.itemText}>{o.label}</Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+const fc = themed(() => StyleSheet.create({
+  row: { gap: Space.sm, alignItems: 'center' },
+  clearWrap: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingLeft: Space.xs },
+  sep: { width: 1, height: 20, backgroundColor: Colors.border },
+  menu: {
+    position: 'absolute', backgroundColor: Colors.bgCard, borderRadius: Radius.md, padding: Space.xs,
+    borderWidth: 1, borderColor: Colors.borderSubtle, ...Shadow.pop,
+  },
+  item: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.md, minHeight: 42, borderRadius: Radius.sm },
+  box: { width: 18, height: 18, borderRadius: 5, marginTop: 0 },
+  itemText: { ...Typography.bodySmall, color: Colors.text, flex: 1 },
+}))
+
 /** A small read-only tag (status, size, "Tried on"). */
 export function Tag({ label, tone = 'neutral', dot }: { label: string; tone?: 'neutral' | NoticeTone | 'dark'; dot?: boolean }) {
   useTheme()
@@ -981,40 +1124,51 @@ export function PageHeader({ title, subtitle, actions, back, tone = 'dark', styl
   tone?: 'dark' | 'light'; style?: StyleProp<ViewStyle>
 }) {
   useTheme()
+  const sub = !!subtitle && <Text style={[ph.sub, tone === 'light' && { color: Colors.textOnDarkMuted }]}>{subtitle}</Text>
   return (
     <View style={[ph.wrap, style]}>
-      {back && <TextLink label={back.label} icon="back" tone={tone === 'light' ? 'light' : 'muted'} onPress={back.onPress} style={{ alignSelf: 'flex-start', marginBottom: Space.xs }} />}
+      {back && <TextLink label={back.label} icon="back" tone={tone === 'light' ? 'light' : 'muted'} onPress={back.onPress} style={{ alignSelf: 'flex-start' }} />}
+      {/* The actions line up with the line of context under the title (centred
+          on it), or with the title when there is none. */}
       <View style={ph.row}>
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 0, gap: Space.sm }}>
-          <Title tone={tone}>{title}</Title>
-          {!!subtitle && <Text style={[ph.sub, tone === 'light' && { color: Colors.textOnDarkMuted }]}>{subtitle}</Text>}
-        </View>
-        {actions && <View style={ph.actions}>{actions}</View>}
+        <View style={ph.grow}><Title tone={tone}>{title}</Title></View>
+        {actions && !subtitle && <View style={ph.actions}>{actions}</View>}
       </View>
+      {!!subtitle && (actions ? (
+        <View style={ph.row}>
+          <View style={ph.grow}>{sub}</View>
+          <View style={ph.actions}>{actions}</View>
+        </View>
+      ) : sub)}
     </View>
   )
 }
 
 const ph = themed(() => StyleSheet.create({
-  wrap:    { gap: Space.xs },
-  row:     { flexDirection: 'row', alignItems: 'flex-end', gap: Space.base, flexWrap: 'wrap' },
+  wrap:    { gap: Space.sm },
+  row:     { flexDirection: 'row', alignItems: 'center', gap: Space.base, flexWrap: 'wrap' },
+  grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 0 },
   sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620 },
   actions: { flexDirection: 'row', gap: Space.sm, alignItems: 'center' },
 }))
 
 // ─── Header pieces ───────────────────────────────────────────────────────────
-/** The credits counter in the top bars; red when there are none left. */
-export function CreditPill({ label, empty, onPress, accessibilityLabel }: {
-  label: string; empty?: boolean; onPress: () => void; accessibilityLabel?: string
+/**
+ * The credits counter in the top bars: a red shade when running low, solid red
+ * when there are none left. `tip` shows on hover (web).
+ */
+export function CreditPill({ label, empty, low, tip, onPress, accessibilityLabel }: {
+  label: string; empty?: boolean; low?: boolean; tip?: string; onPress: () => void; accessibilityLabel?: string
 }) {
   useTheme()
+  const red = empty || low
   return (
     <TouchableOpacity
-      style={[hp.pill, empty && hp.pillEmpty]} onPress={onPress} activeOpacity={0.85} {...hoverProps('chip')}
+      style={[hp.pill, low && hp.pillLow, empty && hp.pillEmpty]} onPress={onPress} activeOpacity={0.85} {...hoverProps('chip', tip)}
       accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
     >
-      <Icon name="star" size={13} color={empty ? Colors.error : Colors.primaryDark} />
-      <Text style={[hp.text, empty && { color: Colors.error }]} numberOfLines={1}>{label}</Text>
+      <Icon name="star" size={13} color={red ? Colors.error : Colors.primaryDark} />
+      <Text style={[hp.text, red && { color: Colors.error }]} numberOfLines={1}>{label}</Text>
     </TouchableOpacity>
   )
 }
@@ -1025,7 +1179,8 @@ const hp = themed(() => StyleSheet.create({
     backgroundColor: Colors.bgCard, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border,
     paddingHorizontal: 14,
   },
-  pillEmpty: { backgroundColor: Colors.errorBg, borderColor: Colors.errorBg },
+  pillLow: { backgroundColor: Colors.errorBg, borderColor: Colors.errorLine },
+  pillEmpty: { backgroundColor: Colors.errorBg, borderColor: Colors.error },
   text: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary },
 }))
 
@@ -1069,15 +1224,19 @@ export type TabItem = { name: string; title: string; short?: string; icon: IconN
 type TabBarState = { index: number; routes: { key: string; name: string }[] }
 type TabBarNav = { navigate: (name: string) => void; emit?: (e: any) => any }
 
-export function AppTabBar({ state, navigation, items, desktop, insetBottom, brand, right, badges }: {
+export function AppTabBar({ state, navigation, items, desktop, insetBottom, brand, right, badges, aliases }: {
   state: TabBarState; navigation: TabBarNav; items: TabItem[]; desktop: boolean; insetBottom: number
   brand?: ReactNode; right?: ReactNode; badges?: Record<string, number>
+  /** Screens outside the bar that belong to a tab, so it stays shown as chosen (a customer's folder → Customers). */
+  aliases?: Record<string, string>
 }) {
   useTheme()
-  const current = state.routes[state.index]?.name
-  const go = (name: string, key: string) => {
+  const routeName = state.routes[state.index]?.name
+  const current = aliases?.[routeName] ?? routeName
+  const go = async (name: string, key: string) => {
+    if (routeName !== name && !(await confirmLeave())) return
     const event = navigation.emit?.({ type: 'tabPress', target: key, canPreventDefault: true })
-    if (current !== name && !event?.defaultPrevented) navigation.navigate(name)
+    if (routeName !== name && !event?.defaultPrevented) navigation.navigate(name)
   }
   const routes = items
     .map((it) => ({ it, route: state.routes.find((r) => r.name === it.name) }))
@@ -1186,7 +1345,10 @@ const useToasts = create<{ items: ToastItem[] }>()(() => ({ items: [] }))
 let toastId = 0
 export function toast(text: string, opts: { tone?: ToastTone; title?: string; action?: ToastItem['action']; ms?: number } = {}) {
   const id = ++toastId
-  useToasts.setState((s) => ({ items: [...s.items.slice(-2), { id, text, title: opts.title, tone: opts.tone ?? 'success', action: opts.action }] }))
+  // The same message again (e.g. "Store ID copied." twice) replaces the one on
+  // screen and restarts its time, rather than stacking a copy above it.
+  const same = (t: ToastItem) => t.text === text && t.title === opts.title
+  useToasts.setState((s) => ({ items: [...s.items.filter((t) => !same(t)).slice(-2), { id, text, title: opts.title, tone: opts.tone ?? 'success', action: opts.action }] }))
   setTimeout(() => useToasts.setState((s) => ({ items: s.items.filter((t) => t.id !== id) })), opts.ms ?? 6000)
 }
 const dropToast = (id: number) => useToasts.setState((s) => ({ items: s.items.filter((x) => x.id !== id) }))

@@ -1,7 +1,25 @@
-import { Platform } from 'react-native'
+import { Platform, Linking } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { captureFromWebcam, webcamPreferred } from './webCamera'
+import { confirmDialog } from './ui'
+
+/**
+ * The camera or photos were refused (now, or earlier in the device's
+ * Settings): say so in a window, with the way to turn access on.
+ */
+async function explainPermission(source: 'camera' | 'library') {
+  const camera = source === 'camera'
+  const open = await confirmDialog({
+    title: camera ? 'Camera Access Is Off' : 'Photo Access Is Off',
+    body: camera
+      ? 'Atelier needs the camera to take a photo. Turn on camera access for Atelier in Settings, or choose a photo from the gallery instead.'
+      : 'Atelier needs access to your photos to pick one. Turn on photo access for Atelier in Settings.',
+    confirmLabel: 'Open Settings',
+    cancelLabel: 'Not now',
+  })
+  if (open) Linking.openSettings().catch(() => {})
+}
 
 // Camera or photo-library pick, returned as a data URI (what the API and the
 // Storage upload both take). Works on native and web. On a phone or tablet's
@@ -20,7 +38,10 @@ export async function pickImageDataUri(
     const perm = source === 'camera'
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!perm.granted) throw new Error(source === 'camera' ? 'Allow camera access to take a photo.' : 'Allow photo library access.')
+    if (!perm.granted) {
+      await explainPermission(source)
+      return null
+    }
   }
 
   const options: ImagePicker.ImagePickerOptions = {

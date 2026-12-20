@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '../../../lib/api'
 import { INDIAN_STATES, ownerErrorText } from '../../../lib/owner'
 import { Colors, Typography, Space, themed, useTheme } from '../../../lib/theme'
-import { PageHeader } from '../../../lib/ui'
+import { Notice, PageHeader, useUnsavedChanges } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
 
@@ -49,13 +49,23 @@ export default function AddStore() {
   const [problem, setProblem] = useState<string | null>(null)
   const [pendingStore, setPendingStore] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
+  // The invite just sent: said by the button, with Resend, until the next change.
+  const [sent, setSent] = useState<{ storeId: string; name: string; email: string; failed: boolean } | null>(null)
+  const [resending, setResending] = useState(false)
+
+  // A half-filled form: ask before leaving it.
+  const dirty = !busy && (Object.keys(EMPTY) as (keyof AddStoreInput)[]).some((k) => form[k] !== EMPTY[k])
+  useUnsavedChanges(dirty, {
+    title: 'Leave without inviting?',
+    body: 'The store details you entered haven’t been sent. If you leave now, they’re lost.',
+  })
 
   const update = (k: keyof AddStoreInput) => (v: string) => {
     const next = { ...form, [k]: v }
     setForm(next)
     if (tried) setErrors(check(next))
     else if (errors[k]) setErrors({ ...errors, [k]: undefined })
-    setProblem(null); setPendingStore(null)
+    setProblem(null); setPendingStore(null); setSent(null)
   }
 
   function clear() {
@@ -70,17 +80,8 @@ export default function AddStore() {
     setBusy(true); setProblem(null); setPendingStore(null)
     try {
       const r = await addOwnerStore({ ...form, managerEmail: form.managerEmail.trim() })
-      const email = r.store.managerEmail
       clear()
-      if (r.emailStatus === 'failed') {
-        toast(`${r.store.name} is on your dashboard, but the invite email to ${email} wasn’t delivered. Resend it from Home.`, {
-          tone: 'error', action: { label: 'View on dashboard', onPress: () => router.navigate('/owner/home') }, ms: 9000,
-        })
-      } else {
-        toast(`Invite sent to ${email}. ${r.store.name} is now on your dashboard.`, {
-          action: { label: 'View on dashboard', onPress: () => router.navigate('/owner/home') }, ms: 9000,
-        })
-      }
+      setSent({ storeId: r.store.id, name: r.store.name, email: r.store.managerEmail, failed: r.emailStatus === 'failed' })
     } catch (e) {
       if (e instanceof ApiError) {
         if (e.extra.fields) setErrors(e.extra.fields)
@@ -91,6 +92,22 @@ export default function AddStore() {
       }
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function resendSent() {
+    if (!sent) return
+    setResending(true)
+    try {
+      const r = await resendStoreInvite(sent.storeId)
+      const failed = r.emailStatus === 'failed'
+      setSent({ ...sent, email: r.store.managerEmail, failed })
+      toast(failed ? 'The invite email wasn’t delivered. Try again in a few minutes.' : `Invite sent again to ${r.store.managerEmail}.`,
+        { tone: failed ? 'error' : 'success' })
+    } catch (e) {
+      toast(ownerErrorText(e), { tone: 'error' })
+    } finally {
+      setResending(false)
     }
   }
 
@@ -159,6 +176,23 @@ export default function AddStore() {
             </View>
           )}
 
+          {sent && (
+            <View style={{ marginTop: Space.md, gap: Space.sm }}>
+              <Notice
+                tone={sent.failed ? 'error' : 'success'}
+                title={sent.failed ? 'Store added, invite not delivered' : 'Invite sent'}
+                text={sent.failed
+                  ? `${sent.name} is on your dashboard, but the invite email to ${sent.email} wasn’t delivered. Check the address, then resend it.`
+                  : `We emailed ${sent.email} an invite to set up ${sent.name}. It’s on your dashboard as Invited; the link works once and expires in 7 days.`}
+                onClose={() => setSent(null)}
+              />
+              <View style={s.sentActions}>
+                <Btn small kind="secondary" icon="mail" label="Resend invite" onPress={resendSent} loading={resending} />
+                <Btn small kind="ghost" label="View on dashboard" onPress={() => router.navigate('/owner/home')} />
+              </View>
+            </View>
+          )}
+
           <View style={s.actions}>
             <Btn kind="ghost" label="Clear" onPress={clear} disabled={busy} />
             <Btn icon="mail" label="Invite" onPress={invite} loading={busy} />
@@ -179,5 +213,6 @@ const s = themed(() => StyleSheet.create({
   two: { flexDirection: 'row', gap: Space.md },
   col: { flex: 1 },
   phone: { flexDirection: 'row', gap: Space.sm, alignItems: 'flex-start' },
+  sentActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Space.sm, marginTop: Space.lg },
 }))

@@ -141,6 +141,8 @@ export interface StyleReport {
   color: ColorAnalysisResult
   style: StyleResult
   createdAt: string
+  /** Which photo it was read from (photoKeyOf); absent on older reports. */
+  photoKey?: string
 }
 
 export interface VerdictResult extends AiFallbackFlags {

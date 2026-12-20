@@ -9,19 +9,20 @@ import { displayProps } from '../lib/ui'
 const LETTERING_RATIO = 988 / 160 // assets/logo-nexo-quasar.png
 
 export function BrandLockup({ size = 'md', tone = 'ink', align = 'left' }: {
-  size?: 'sm' | 'md'
+  /** xs: in the owner portal's sidebar. */
+  size?: 'xs' | 'sm' | 'md'
   /** ink: the page's text colour · light: linen, on a dark photograph. */
   tone?: 'ink' | 'light'
   align?: 'left' | 'center'
 }) {
   useTheme()
-  const q = size === 'md' ? 40 : 34
+  const q = size === 'md' ? 40 : size === 'sm' ? 34 : 28
   const letters = Math.round(q * 0.8)
-  const mark = size === 'md' ? 44 : 34
+  const mark = size === 'md' ? 44 : size === 'sm' ? 34 : 26
   const ink = tone === 'light' ? Colors.textOnDark : Colors.text
   return (
     <View
-      style={{ alignItems: align === 'center' ? 'center' : 'flex-start', gap: size === 'md' ? 10 : 8 }}
+      style={{ alignItems: align === 'center' ? 'center' : 'flex-start', gap: size === 'md' ? 10 : size === 'sm' ? 8 : 6 }}
       accessibilityRole="header" accessibilityLabel="Nexo Quasar Atelier"
     >
       <View style={s.row}>

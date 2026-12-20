@@ -5,9 +5,9 @@ import {
   fetchOwnerStores, fetchOwnerSummary, pauseAllOwnerStores,
   type OwnerSortKey, type OwnerStorePage, type OwnerStoreRow, type OwnerSummary,
 } from '../../../lib/api'
-import { fmtDate, num, ownerErrorText, preActive, STATUS_META, STATUS_ORDER, useOwnerStore } from '../../../lib/owner'
+import { fmtDate, num, ownerErrorText, preActive, STATUS_META, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, Layout, Shadow, themed, useTheme } from '../../../lib/theme'
-import { Card, EmptyState, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName, hoverProps } from '../../../lib/ui'
+import { Card, EmptyState, FilterChips, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName, hoverProps } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { DataTermsCard } from '../../../components/owner/DataTermsCard'
 import type { MenuItem } from '../../../components/owner/kit'
@@ -15,7 +15,7 @@ import type { MenuItem } from '../../../components/owner/kit'
 /** Every row menu starts with View details, so the drawer is reachable from the keyboard. */
 const withDetails = (items: MenuItem[], open: () => void): MenuItem[] =>
   items.some((i) => i.label === 'View details') ? items : [{ label: 'View details', icon: 'info', onPress: open }, ...items]
-import { Banner, Btn, Chip, Pill, RowMenu, Skeleton, StatusPill, WIDE, confirmDialog, toast } from '../../../components/owner/kit'
+import { Banner, Btn, Pill, RowMenu, Skeleton, StatusPill, WIDE, confirmDialog, toast } from '../../../components/owner/kit'
 import { StoreDrawer, type DrawerSection } from '../../../components/owner/StoreDrawer'
 import { storeMenu, storeActions } from '../../../components/owner/storeActions'
 
@@ -31,15 +31,23 @@ const COLUMNS: { key: OwnerSortKey | null; label: string; flex: number; align?: 
   { key: 'manager', label: 'Manager email', flex: 1.6 },
   { key: 'status', label: 'Status', flex: 1.1 },
   { key: 'devices', label: 'Devices', flex: 0.7, align: 'right' },
-  { key: 'package', label: 'Package', flex: 0.9 },
+  { key: 'package', label: 'Plan', flex: 0.9 },
   { key: 'credits', label: 'Credits used / total', flex: 1.4 },
   { key: 'lastPayment', label: 'Last payment', flex: 1 },
 ]
 const TEXT_SORTS: OwnerSortKey[] = ['name', 'location', 'manager', 'status', 'package']
 const SORT_LABEL: Record<OwnerSortKey, string> = {
   name: 'Store name', location: 'Location', manager: 'Manager email', status: 'Status', devices: 'Devices',
-  package: 'Package', credits: 'Credits used', lastPayment: 'Last payment', created: 'Newest',
+  package: 'Plan', credits: 'Credits used', lastPayment: 'Last payment', created: 'Newest',
 }
+
+// The status filters most owners use, then the rest under More.
+const STATUS_FILTERS = [
+  { id: 'attention', label: 'Needs attention', icon: 'alert' as IconName },
+  ...(['active', 'low_credits', 'expired', 'invited', 'pending', 'invite_expired', 'deactivated'] as const)
+    .map((s) => ({ id: s, label: STATUS_META[s].label })),
+]
+const PRIMARY_STATUS_FILTERS = 5 // Needs attention, Active, Low credits, Expired, Invited
 
 function breakdown(s: OwnerSummary): string {
   const parts: [number, string][] = [
@@ -67,8 +75,11 @@ function SummaryCard({ icon, label, value, sub, active, onPress, tone }: {
         <Text style={h.cardLabel}>{label.toUpperCase()}</Text>
         <Icon name={icon} size={18} color={tone === 'warning' ? Colors.warning : Colors.primary} />
       </View>
-      <Text style={[h.cardValue, tone === 'warning' && { color: Colors.warning }]}>{value}</Text>
-      <Text style={h.cardSub} numberOfLines={2}>{sub}</Text>
+      {/* The number with its note beside it, not below: a short card, no blank band. */}
+      <View style={h.cardBody}>
+        <Text style={[h.cardValue, tone === 'warning' && { color: Colors.warning }]}>{value}</Text>
+        <Text style={h.cardSub} numberOfLines={2}>{sub}</Text>
+      </View>
     </TouchableOpacity>
   )
 }
@@ -83,6 +94,19 @@ function CreditsBar({ used, total }: { used: number; total: number }) {
         <View style={[h.fill, { width: `${pct}%` }, pct >= 90 && { backgroundColor: Colors.warning }]} />
       </View>
     </View>
+  )
+}
+
+function PageArrow({ dir, disabled, onPress }: { dir: 'prev' | 'next'; disabled: boolean; onPress: () => void }) {
+  useTheme()
+  const label = dir === 'prev' ? 'Previous page' : 'Next page'
+  return (
+    <TouchableOpacity
+      style={[h.pageBtn, disabled && { opacity: 0.4 }]} onPress={onPress} disabled={disabled} {...hoverProps('icon', label, 'above')}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+    >
+      <Icon name={dir === 'prev' ? 'chevronLeft' : 'chevronRight'} size={18} color={Colors.secondary} />
+    </TouchableOpacity>
   )
 }
 
@@ -181,7 +205,6 @@ export default function OwnerHome() {
   }
   const set = (patch: Partial<Query>) => setQuery((q) => ({ ...q, page: 1, ...patch }))
   const clearAll = () => { setSearchText(''); setQuery(EMPTY) }
-  const toggleStatus = (s: string) => set({ status: query.status.includes(s) ? query.status.filter((x) => x !== s) : [...query.status, s] })
   const sortBy = (key: OwnerSortKey) => {
     if (query.sort === key) set({ dir: query.dir === 'asc' ? 'desc' : 'asc' })
     else set({ sort: key, dir: TEXT_SORTS.includes(key) ? 'asc' : 'desc' })
@@ -231,7 +254,7 @@ export default function OwnerHome() {
         <View style={[h.cards, wide && { flexWrap: 'nowrap' }]}>
           {!summary ? Array.from({ length: 4 }, (_, i) => (
             <View key={i} style={[h.card, { gap: Space.sm }]}>
-              <Skeleton width="50%" height={10} /><Skeleton width="40%" height={28} /><Skeleton width="80%" height={10} />
+              <Skeleton width="50%" height={10} /><Skeleton width="70%" height={22} />
             </View>
           )) : (
             <>
@@ -274,13 +297,10 @@ export default function OwnerHome() {
               </View>
               {!wide && <RowMenu items={sortItems} label="Sort stores" triggerLabel={`Sort: ${query.sort ? SORT_LABEL[query.sort] : 'Needs attention'}`} />}
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={h.chips}>
-              <Chip label="Needs attention" icon="alert" selected={query.status.includes('attention')} onPress={() => toggleStatus('attention')} />
-              {STATUS_ORDER.map((s) => (
-                <Chip key={s} label={STATUS_META[s].label} selected={query.status.includes(s)} onPress={() => toggleStatus(s)} />
-              ))}
-              {filtered && <Chip label="Clear filters" icon="close" onPress={clearAll} />}
-            </ScrollView>
+            <FilterChips
+              options={STATUS_FILTERS} primary={PRIMARY_STATUS_FILTERS} allLabel="All stores"
+              selected={query.status} onChange={(status) => set({ status })} style={h.chips}
+            />
 
             <Text style={h.count}>
               {page ? `${num(page.total)} store${page.total === 1 ? '' : 's'}${filtered ? ' match' : ''}` : ' '}
@@ -355,7 +375,7 @@ export default function OwnerHome() {
                       <Text style={h.cellMuted} numberOfLines={1}>{r.managerEmail}</Text>
                       <View style={h.mStats}>
                         <View style={h.mStat}><Text style={h.mLabel}>DEVICES</Text><Text style={h.cell}>{early ? '—' : num(r.devices)}</Text></View>
-                        <View style={h.mStat}><Text style={h.mLabel}>PACKAGE</Text><Text style={h.cell} numberOfLines={1}>{early || !r.packageName ? '—' : r.packageName}</Text></View>
+                        <View style={h.mStat}><Text style={h.mLabel}>PLAN</Text><Text style={h.cell} numberOfLines={1}>{early || !r.packageName ? '—' : r.packageName}</Text></View>
                         <View style={h.mStat}><Text style={h.mLabel}>LAST PAYMENT</Text><Text style={h.cell}>{early || !r.lastPaymentAt ? '—' : fmtDate(r.lastPaymentAt)}</Text></View>
                       </View>
                       {!early && !!r.packageName && <CreditsBar used={r.creditsUsed} total={r.creditsTotal} />}
@@ -365,16 +385,16 @@ export default function OwnerHome() {
               </View>
             ) : null}
 
-            {page && page.total > 0 && (
+            {/* Pages only when there's more than one. */}
+            {page && page.pages > 1 && (
               <View style={h.pager}>
                 <Text style={h.cellMuted}>
                   Showing {num((page.page - 1) * page.pageSize + 1)}–{num(Math.min(page.page * page.pageSize, page.total))} of {num(page.total)}
                 </Text>
-                <View style={{ flexDirection: 'row', gap: Space.sm }}>
-                  <Btn small kind="secondary" icon="chevronLeft" label="Previous" disabled={page.page <= 1}
-                    onPress={() => setQuery((q) => ({ ...q, page: q.page - 1 }))} />
-                  <Btn small kind="secondary" label="Next" disabled={page.page >= page.pages}
-                    onPress={() => setQuery((q) => ({ ...q, page: q.page + 1 }))} />
+                <View style={h.pageNav}>
+                  <PageArrow dir="prev" disabled={page.page <= 1} onPress={() => setQuery((q) => ({ ...q, page: q.page - 1 }))} />
+                  <Text style={h.pageOf}>{num(page.page)} / {num(page.pages)}</Text>
+                  <PageArrow dir="next" disabled={page.page >= page.pages} onPress={() => setQuery((q) => ({ ...q, page: q.page + 1 }))} />
                 </View>
               </View>
             )}
@@ -396,14 +416,16 @@ const h = themed(() => StyleSheet.create({
 
   cards: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },
   card: {
-    flexGrow: 1, flexBasis: 160, minWidth: 150, backgroundColor: Colors.bgCard, borderRadius: Radius.lg, padding: Space.lg,
-    borderWidth: 1.5, borderColor: Colors.borderSubtle, gap: 2,
+    flexGrow: 1, flexBasis: 200, minWidth: 180, backgroundColor: Colors.bgCard, borderRadius: Radius.lg,
+    paddingHorizontal: Space.base, paddingVertical: Space.md,
+    borderWidth: 1.5, borderColor: Colors.borderSubtle, gap: Space.xs,
   },
   cardOn: { borderColor: Colors.secondary, ...Shadow.card },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Space.sm },
   cardLabel: { ...Typography.label, flex: 1 },
-  cardValue: { ...Typography.numeral, fontSize: 36, lineHeight: 44, marginTop: Space.sm },
-  cardSub: { ...Typography.caption },
+  cardBody: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  cardValue: { ...Typography.numeral, fontSize: 28, lineHeight: 32 },
+  cardSub: { ...Typography.caption, flex: 1, minWidth: 0 },
 
   tableCard: { backgroundColor: Colors.bgCard, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.borderSubtle, overflow: 'hidden' },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, padding: Space.base, paddingBottom: Space.sm, flexWrap: 'wrap' },
@@ -412,14 +434,14 @@ const h = themed(() => StyleSheet.create({
     borderRadius: Radius.full, paddingHorizontal: Space.base, borderWidth: 1.5, borderColor: Colors.border,
   },
   searchInput: { flex: 1, paddingVertical: 10, ...Typography.bodySmall, color: Colors.text },
-  chips: { gap: Space.sm, paddingHorizontal: Space.base, paddingBottom: Space.sm },
-  count: { ...Typography.caption, color: Colors.textMuted, paddingHorizontal: Space.base, paddingBottom: Space.sm },
+  chips: { paddingHorizontal: Space.base, paddingBottom: Space.sm, flexGrow: 0 },
+  count: { ...Typography.bodySmall, ...Weight.medium, color: Colors.textMuted, paddingHorizontal: Space.base, paddingBottom: Space.sm },
 
   tr: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Space.lg, paddingVertical: Space.md, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, gap: Space.sm },
   trHover: { backgroundColor: Colors.bg },
   thead: { paddingVertical: Space.sm, backgroundColor: Colors.bgSubtle },
   th: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  thText: { ...Typography.label },
+  thText: { ...Typography.label, fontSize: 12, lineHeight: 16, color: Colors.text },
   td: { justifyContent: 'center' },
   cell: { ...Typography.bodySmall },
   cellStrong: { ...Typography.bodySmall, ...Weight.semibold },
@@ -435,6 +457,12 @@ const h = themed(() => StyleSheet.create({
   mStat: { flex: 1, gap: 2 },
   mLabel: { ...Typography.label },
 
+  pageNav: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  pageOf: { ...Typography.caption, minWidth: 44, textAlign: 'center' },
+  pageBtn: {
+    width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard,
+  },
   pager: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: Space.sm,
     padding: Space.base, borderTopWidth: 1, borderTopColor: Colors.borderSubtle,

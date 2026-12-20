@@ -278,10 +278,10 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
                       onPress={() => composeEmail({ to: st.managerEmail, subject: `Atelier — ${st.name}` })} />
                   )}
                   {['active', 'pending', 'low_credits', 'expired'].includes(st.status) && (
-                    <Btn small kind="ghost" label="Deactivate store" onPress={() => storeActions.deactivate(st, changed)} />
+                    <Btn small kind="danger" label="Deactivate store" onPress={() => storeActions.deactivate(st, changed)} />
                   )}
                   {st.status === 'deactivated' && (
-                    <Btn small kind="ghost" label="Remove store" onPress={() => storeActions.removeDeactivated(st, () => { onChanged(); close() })} />
+                    <Btn small kind="danger" label="Remove store" onPress={() => storeActions.removeDeactivated(st, () => { onChanged(); close() })} />
                   )}
                 </View>
 
@@ -304,15 +304,15 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
 
                 <Section title="Credits" onLayout={(y) => { ys.current.credits = y }}>
                   {!detail.credits.packageName ? (
-                    <Text style={d.muted}>{early ? 'No credit package yet — the store buys one from its Plan & Credits page.' : 'No current package.'}</Text>
+                    <Text style={d.muted}>{early ? 'No plan yet — the store buys one from its Plan & Credits page.' : 'No current plan.'}</Text>
                   ) : (
                     <View style={d.card}>
-                      <Row label="Package" value={detail.credits.packageName} />
-                      <Row label="Credits in package" value={num(detail.credits.packageCredits)} />
+                      <Row label="Plan" value={detail.credits.packageName} />
+                      <Row label="Credits in plan" value={num(detail.credits.packageCredits)} />
                       <Row label="Credits used" value={num(detail.credits.used)} />
                       <Row label="Credits remaining" value={num(detail.credits.remaining)} />
                       {detail.credits.topup > 0 && <Row label="Of which top-up" value={`${num(detail.credits.topup)} (never expire)`} />}
-                      <Row label="Package dates" value={`${fmtDate(detail.credits.startsAt)} – ${fmtDate(detail.credits.endsAt)}`} />
+                      <Row label="Plan dates" value={`${fmtDate(detail.credits.startsAt)} – ${fmtDate(detail.credits.endsAt)}`} />
                     </View>
                   )}
                   {!early && <UsageChart data={detail.usage} />}
@@ -332,7 +332,7 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
                     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                       <View>
                         <View style={[d.payRow, d.payHead]}>
-                          {['Date', 'Package', 'Amount', 'Method', 'Status', 'Invoice'].map((h, i) => (
+                          {['Date', 'Plan', 'Amount', 'Method', 'Status', 'Invoice'].map((h, i) => (
                             <Text key={h} style={[d.payCell, d.payHeadText, { width: PAY_W[i] }]}>{h}</Text>
                           ))}
                         </View>

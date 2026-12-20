@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  View, Text, SectionList, ScrollView, TouchableOpacity, Pressable, Modal, StyleSheet, Animated, PanResponder,
+  View, Text, SectionList, TouchableOpacity, Pressable, Modal, StyleSheet, Animated, PanResponder,
   ActivityIndicator, useWindowDimensions,
 } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
@@ -10,15 +10,15 @@ import {
 } from '../../../lib/api'
 import { CATEGORY_META, fmtDate, fmtDateTime, inr, ownerErrorText, relativeTime, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
-import { Icon, Title, hoverProps } from '../../../lib/ui'
+import { EmptyState, FilterChips, Icon, PageHeader, Title, hoverProps } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
-import { Banner, Btn, Chip, RowMenu, Skeleton, toast, WIDE } from '../../../components/owner/kit'
+import { Banner, Btn, RowMenu, Skeleton, toast, WIDE } from '../../../components/owner/kit'
 
 // ─── Notifications: one feed of everything across the owner's stores ──────────
 
-type Filter = 'all' | 'unread' | OwnerNotificationCategory
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' },
+// Several can be chosen at once (as on the store's Notifications). The most
+// used first; the rest under More. "Unread" narrows the chosen categories.
+const FILTERS: { id: 'unread' | OwnerNotificationCategory; label: string }[] = [
   { id: 'unread', label: 'Unread' },
   { id: 'purchases', label: 'Purchases & credits' },
   { id: 'payments', label: 'Payments' },
@@ -27,6 +27,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'gift_cards', label: 'Gift cards' },
   { id: 'account', label: 'Account' },
 ]
+const PRIMARY_FILTERS = 4 // Unread, Purchases & credits, Payments, Store activity
 
 function groupOf(iso: string): string {
   const d = new Date(iso)
@@ -101,7 +102,9 @@ export default function OwnerNotifications() {
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
   const refreshUnread = useOwnerStore((s) => s.refreshUnread)
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filters, setFilters] = useState<string[]>([])
+  const unreadOnly = filters.includes('unread')
+  const cats = filters.filter((f) => f !== 'unread') as OwnerNotificationCategory[]
   const [items, setItems] = useState<OwnerNotification[] | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -109,9 +112,10 @@ export default function OwnerNotifications() {
   const [detail, setDetail] = useState<OwnerNotification | null>(null)
   const seq = useRef(0)
 
+  const catKey = cats.join(',')
   const query = useCallback((c: string | null) => fetchOwnerNotifications({
-    category: filter === 'all' || filter === 'unread' ? null : filter, unreadOnly: filter === 'unread', cursor: c,
-  }), [filter])
+    categories: catKey ? catKey.split(',') as OwnerNotificationCategory[] : [], unreadOnly, cursor: c,
+  }), [catKey, unreadOnly])
 
   const loadFirst = useCallback(async (quiet = false) => {
     const mine = ++seq.current
@@ -239,13 +243,12 @@ export default function OwnerNotifications() {
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
       <View style={[x.head, wide && x.headWide]}>
-        <View style={x.titleRow}>
-          <Title>Notifications</Title>
-          <Btn small kind="secondary" icon="check" label="Mark all as read" onPress={readAll} disabled={!items?.some((i) => !i.read)} />
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Space.sm }}>
-          {FILTERS.map((f) => <Chip key={f.id} label={f.label} selected={filter === f.id} onPress={() => setFilter(f.id)} />)}
-        </ScrollView>
+        <PageHeader
+          title="Notifications"
+          subtitle="Purchases, payments and activity across your stores, plus offers from Atelier."
+          actions={<Btn small kind="secondary" icon="check" label="Mark all as read" onPress={readAll} disabled={!items?.some((i) => !i.read)} />}
+        />
+        <FilterChips options={FILTERS} primary={PRIMARY_FILTERS} selected={filters} onChange={setFilters} />
         {error && <Banner text={error} actionLabel="Retry" onAction={() => loadFirst()} />}
       </View>
 
@@ -266,14 +269,14 @@ export default function OwnerNotifications() {
           onEndReached={more}
           onEndReachedThreshold={0.4}
           ListEmptyComponent={(
-            <View style={x.empty}>
-              <Icon name="bell" size={32} color={Colors.primary} />
-              <Text style={x.emptyText}>
-                {filter === 'all'
-                  ? 'You’re all caught up. Store purchases, offers and updates will show up here.'
-                  : 'Nothing here for this filter.'}
-              </Text>
-            </View>
+            <EmptyState
+              icon="bell"
+              title={filters.length === 0 ? 'No notifications yet' : unreadOnly && cats.length === 0 ? 'You’re all caught up' : 'Nothing here'}
+              body={filters.length === 0
+                ? 'Store purchases, payments, offers and updates will show up here.'
+                : unreadOnly && cats.length === 0 ? 'Everything has been read.' : 'No notifications match these filters.'}
+              action={filters.length > 0 ? { label: 'Clear filters', onPress: () => setFilters([]) } : undefined}
+            />
           )}
           ListFooterComponent={(
             <>

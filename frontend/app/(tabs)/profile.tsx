@@ -16,6 +16,7 @@ import { AppearanceCard } from '../../components/AppearanceCard'
 import { FIT_LABELS, type Measurements } from '../../lib/types'
 import { DateOfBirthField, parseAdultDob, dobFromIso, type DobValue } from '../../components/DateOfBirthField'
 import { ChangePassword } from '../../components/ChangePassword'
+import { HelpButton, PhotoGuide } from '../../components/PhotoGuide'
 
 // Profile tab (spec §3.2): Your photo · Your size · Fit preference · Account,
 // with the three set-up steps on top. Guests can fill photo / size / fit for
@@ -30,7 +31,7 @@ const FRAMING_TIPS = [
   'Fitted clothes show your shape best',
 ]
 
-const STEPS = ['Your photo', 'Your size', 'Fit preference'] as const
+const STEPS = ['Upload your photo', 'Your size', 'Fit preference'] as const
 
 export default function ProfileScreen() {
   useTheme()
@@ -137,9 +138,12 @@ function PhotoSection({ session }: { session: Session }) {
 
   return (
     <Card>
-      <View style={{ gap: Space.xs }}>
-        <Text style={s.cardTitle}>Your photo</Text>
-        <Text style={s.muted}>Used for every try-on and for your Style report.</Text>
+      <View style={s.rowBetween}>
+        <View style={{ gap: Space.xs, flex: 1 }}>
+          <Text style={s.cardTitle}>Upload your photo</Text>
+          <Text style={s.muted}>Used for every try-on and for your Style report.</Text>
+        </View>
+        <HelpButton title="The ideal photo"><PhotoGuide who="you" /></HelpButton>
       </View>
       <View style={s.photoRow}>
         <View style={s.photoBox}>
@@ -231,7 +235,7 @@ function SizeSection({ session }: { session: Session }) {
       <View style={s.rowBetween}>
         <View style={{ gap: Space.xs, flex: 1 }}>
           <Text style={s.cardTitle}>Your size</Text>
-          <Text style={s.muted}>Body measurements, not garment sizes.</Text>
+          <Text style={s.muted}>Body measurements, not garment sizes. The more measurements you give, the more accurate your results.</Text>
         </View>
         {!editing && saved && (
           <TextLink label="Edit" icon="edit" onPress={() => { setEditing(true); setMsg(null) }} />
@@ -371,6 +375,15 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
     }
   }
 
+  async function signOut() {
+    const ok = await confirmDialog({
+      title: 'Sign out?',
+      body: 'You can sign back in any time with your email.',
+      confirmLabel: 'Sign out',
+    })
+    if (ok) await supabase.auth.signOut()
+  }
+
   async function removeAccount() {
     const ok = await confirmDialog({
       title: 'Delete your account?',
@@ -456,7 +469,7 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
 
       <Divider />
       <View style={s.dangerRow}>
-        <PillButton label="Sign out" icon="logout" variant="outline" size="sm" onPress={() => supabase.auth.signOut()} />
+        <PillButton label="Sign out" icon="logout" variant="outline" size="sm" onPress={signOut} />
         <TouchableOpacity style={s.deleteLink} {...hoverProps('linkline')} onPress={removeAccount} disabled={deleting} accessibilityRole="button">
           {deleting ? <ActivityIndicator color={Colors.error} /> : <Icon name="trash" size={16} color={Colors.error} />}
           <Text style={s.deleteText}>Delete account</Text>

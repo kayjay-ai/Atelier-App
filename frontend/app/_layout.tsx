@@ -7,6 +7,7 @@ import { Colors, NATIVE_FONTS, loadSavedColorScheme, setColorScheme, useTheme } 
 import { DialogHost, ToastHost } from '../lib/ui'
 import { EmailChooserHost } from '../lib/emailChooser'
 import { WebCameraHost } from '../lib/webCamera'
+import { OfflineHost } from '../lib/offline'
 import { ThemeVeil } from '../lib/themeTransition'
 import { supabase } from '../lib/supabaseClient'
 import { useAccountStore } from '../lib/account'
@@ -87,6 +88,7 @@ export default function RootLayout() {
       <DialogHost />
       <EmailChooserHost />
       <WebCameraHost />
+      <OfflineHost />
       {/* Eases the change between light and dark (lib/themeTransition). */}
       <ThemeVeil />
     </View>

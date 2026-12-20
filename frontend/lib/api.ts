@@ -1,8 +1,21 @@
 import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, VerdictResult, ColorAnalysisResult, StyleResult, Membership, MembershipAction, SafetyResult, PurchaseType, PricingOption } from './types'
 import { supabase } from './supabaseClient'
 import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } from './device'
+import { reportNetworkFailure, reportNetworkOk } from './offline'
 
 const BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787'
+
+/** fetch, telling the offline window (lib/offline) whether the request got through at all. */
+async function netFetch(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    const res = await fetch(input, init)
+    reportNetworkOk()
+    return res
+  } catch (e) {
+    reportNetworkFailure()
+    throw e
+  }
+}
 
 async function authHeaders(): Promise<Record<string, string>> {
   try {
@@ -20,7 +33,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 export async function checkHealth(): Promise<boolean> {
   try {
-    const res = await fetch(`${BASE}/api/health`, { method: 'GET' })
+    const res = await netFetch(`${BASE}/api/health`, { method: 'GET' })
     return res.ok
   } catch {
     return false
@@ -43,14 +56,14 @@ function errorText(body: any): string {
 async function post<T>(path: string, body: unknown): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await netFetch(`${BASE}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify(body),
     })
   } catch (e: any) {
     console.error(`[Atelier] Network error calling ${BASE}${path}:`, e?.message)
-    throw new Error(`Cannot reach the Atelier server at ${BASE}. Make sure the API server is running on port 8787.`)
+    throw new Error('Couldn’t reach Atelier. Check your internet connection and try again.')
   }
   if (!res.ok && res.status !== 402) {
     let detail = ''
@@ -68,8 +81,14 @@ async function post<T>(path: string, body: unknown): Promise<T> {
         if (p.ownerId) p.hydrate(p.ownerId, true)
       }).catch(() => {})
     }
-    console.error(`[Atelier] ${path} returned ${res.status}`, detail)
-    throw new Error(detail || `Server error ${res.status} on ${path}`)
+    // A refusal (4xx: plan ended, paused, rate limited…) is an answer the screen
+    // shows, not a fault: a warning, so the dev overlay doesn't treat it as a crash.
+    if (res.status >= 500) console.error(`[Atelier] ${path} returned ${res.status}`, detail)
+    else console.warn(`[Atelier] ${path} returned ${res.status}`, detail)
+    throw Object.assign(new Error(detail || `Server error ${res.status} on ${path}`), {
+      status: res.status,
+      reason: typeof reason === 'string' ? reason : undefined,
+    })
   }
   return res.json() as Promise<T>
 }
@@ -145,7 +164,7 @@ export function setMembershipControl(action: MembershipAction): Promise<Membersh
 
 export async function fetchMembership(): Promise<Membership | null> {
   try {
-    const res = await fetch(`${BASE}/api/membership`, {
+    const res = await netFetch(`${BASE}/api/membership`, {
       method: 'GET',
       headers: { ...(await authHeaders()) },
     })
@@ -182,7 +201,7 @@ export interface PricingPayload {
 
 export async function fetchPricing(): Promise<PricingPayload | null> {
   try {
-    const res = await fetch(`${BASE}/api/payments/pricing`, { method: 'GET' })
+    const res = await netFetch(`${BASE}/api/payments/pricing`, { method: 'GET' })
     if (!res.ok) return null
     return (await res.json()) as PricingPayload
   } catch {
@@ -192,7 +211,7 @@ export async function fetchPricing(): Promise<PricingPayload | null> {
 
 /** Ask the server to create a Cashfree order for a purchase type. Secrets stay server-side. */
 export async function createPayment(type: PurchaseType, phone?: string, platform: 'web' | 'native' = 'web'): Promise<CreatePaymentResult> {
-  const res = await fetch(`${BASE}/api/payments/create`, {
+  const res = await netFetch(`${BASE}/api/payments/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify({ type, phone, platform }),
@@ -213,7 +232,7 @@ export interface PaymentStatus {
 }
 
 export async function getPaymentStatus(orderId: string): Promise<PaymentStatus> {
-  const res = await fetch(`${BASE}/api/payments/status/${encodeURIComponent(orderId)}`, {
+  const res = await netFetch(`${BASE}/api/payments/status/${encodeURIComponent(orderId)}`, {
     method: 'GET',
     headers: { ...(await authHeaders()) },
   })
@@ -253,7 +272,7 @@ export interface StoreSession {
 export async function startStoreSession(heartbeat = false): Promise<StoreSession | null> {
   try {
     const deviceKey = await getDeviceKey()
-    const res = await fetch(`${BASE}/api/b2b/session`, {
+    const res = await netFetch(`${BASE}/api/b2b/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ deviceKey, deviceName: deviceName(), platform: devicePlatform(), appVersion: appVersion(), heartbeat }),
@@ -284,7 +303,7 @@ export interface StoreNotification {
 async function storeCall<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await netFetch(`${BASE}${path}`, {
       method,
       headers: { ...(await authHeaders()), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -315,7 +334,7 @@ export const markAllStoreNotificationsRead = () => storeCall<{ ok: true }>('POST
 
 export async function dismissStoreNotice(id: string): Promise<void> {
   try {
-    await fetch(`${BASE}/api/b2b/notice/${encodeURIComponent(id)}/dismiss`, {
+    await netFetch(`${BASE}/api/b2b/notice/${encodeURIComponent(id)}/dismiss`, {
       method: 'POST',
       headers: { ...(await authHeaders()) },
     })
@@ -330,7 +349,7 @@ export type AppEvent =
 export function postEvent(event: AppEvent, data: { folderId?: string; metadata?: Record<string, unknown> } = {}): void {
   void (async () => {
     try {
-      await fetch(`${BASE}/api/events`, {
+      await netFetch(`${BASE}/api/events`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({ event, ...data }),
@@ -346,7 +365,7 @@ export function postEvent(event: AppEvent, data: { folderId?: string; metadata?:
  * saved fitting with its images. The account, credits, size and style stay.
  */
 export async function deleteMyPhotos(): Promise<void> {
-  const res = await fetch(`${BASE}/api/account/photos/delete`, {
+  const res = await netFetch(`${BASE}/api/account/photos/delete`, {
     method: 'POST',
     headers: { ...(await authHeaders()) },
   })
@@ -363,7 +382,7 @@ export async function deleteMyPhotos(): Promise<void> {
  * The server records the time. Deleting photos withdraws it.
  */
 export async function giveConsent(): Promise<{ consentAt: string; version: string }> {
-  const res = await fetch(`${BASE}/api/account/consent`, {
+  const res = await netFetch(`${BASE}/api/account/consent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify({ adult: true, accept: true }),
@@ -376,7 +395,7 @@ export async function giveConsent(): Promise<{ consentAt: string; version: strin
 
 /** Permanently delete the signed-in consumer account (server removes photos + data). */
 export async function deleteAccount(): Promise<void> {
-  const res = await fetch(`${BASE}/api/account/delete`, {
+  const res = await netFetch(`${BASE}/api/account/delete`, {
     method: 'POST',
     headers: { ...(await authHeaders()) },
   })
@@ -397,7 +416,7 @@ export async function deleteAccount(): Promise<void> {
 export async function requestPasswordReset(email: string, reason?: 'change'): Promise<{ sent: true; resendInSec: number }> {
   let res: Response
   try {
-    res = await fetch(`${BASE}/api/auth/password-reset`, {
+    res = await netFetch(`${BASE}/api/auth/password-reset`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reason ? { email, reason } : { email }),
     })
   } catch {
@@ -589,7 +608,7 @@ export type B2BPaymentStatus = { status: 'paid' | 'pending' | 'failed' | 'review
 async function getJson<T>(path: string): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, { headers: await authHeaders() })
+    res = await netFetch(`${BASE}${path}`, { headers: await authHeaders() })
   } catch {
     throw new Error(`Cannot reach the Atelier server at ${BASE}.`)
   }
@@ -649,7 +668,7 @@ export class ApiError extends Error {
 async function ownerCall<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, auth = true): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await netFetch(`${BASE}${path}`, {
       method,
       headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(auth ? await authHeaders() : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -847,9 +866,15 @@ export interface OwnerNotification {
   read: boolean
   createdAt: string
 }
-export function fetchOwnerNotifications(q: { category?: OwnerNotificationCategory | null; unreadOnly?: boolean; cursor?: string | null }) {
+export function fetchOwnerNotifications(q: {
+  category?: OwnerNotificationCategory | null
+  /** Any of these categories (sent comma-separated). */
+  categories?: OwnerNotificationCategory[]
+  unreadOnly?: boolean; cursor?: string | null
+}) {
   const params = new URLSearchParams()
-  if (q.category) params.set('category', q.category)
+  const cats = q.categories?.length ? q.categories : q.category ? [q.category] : []
+  if (cats.length) params.set('category', cats.join(','))
   if (q.unreadOnly) params.set('unread_only', 'true')
   if (q.cursor) params.set('cursor', q.cursor)
   const qs = params.toString()

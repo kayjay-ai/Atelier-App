@@ -343,7 +343,7 @@ export default function HistoryScreen() {
               secondary={{ label: 'Show all fittings', onPress: () => setFilter('all') }} />
           ) : (
             <EmptyState icon="tryOn" title="No try-ons yet"
-              body={userId ? 'Add a piece on Home and try it on. Every try-on is kept here.' : 'Sign in to keep your try-ons on every device.'}
+              body={userId ? 'Add a piece on Try On and try it on. Every try-on is kept here.' : 'Sign in to keep your try-ons on every device.'}
               action={userId ? { label: 'Add a piece', icon: 'upload', onPress: () => router.navigate('/(tabs)') } : { label: 'Sign in', onPress: () => router.push('/auth') }} />
           )
         }

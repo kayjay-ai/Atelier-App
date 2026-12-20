@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import {
   fetchStoreNotifications, markAllStoreNotificationsRead, setStoreNotificationRead,
@@ -8,7 +8,7 @@ import {
 import { useStoreUnread } from '../../lib/b2b'
 import { fmtDateTime, relativeTime } from '../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
-import { Chip, EmptyState, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName, hoverProps } from '../../lib/ui'
+import { EmptyState, FilterChips, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { RowMenu } from '../../components/owner/kit'
 
@@ -17,8 +17,6 @@ import { RowMenu } from '../../components/owner/kit'
 // plan, customer folders about to be deleted, new devices, and messages from
 // Atelier. Tapping an item marks it read and opens what it is about.
 // The server builds the feed (backend lib/storeNotify.mjs).
-
-type Filter = 'all' | 'unread' | StoreNotificationCategory
 
 const STORE_CATEGORY_META: Record<StoreNotificationCategory, { label: string; icon: IconName }> = {
   credits:   { label: 'Credits',      icon: 'credits' },
@@ -29,11 +27,14 @@ const STORE_CATEGORY_META: Record<StoreNotificationCategory, { label: string; ic
   messages:  { label: 'From Atelier', icon: 'mail' },
 }
 
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' },
+// Several can be chosen at once. The most used first; the rest under More.
+// "Unread" narrows whatever categories are chosen (none chosen = every category).
+const FILTERS: { id: 'unread' | StoreNotificationCategory; label: string }[] = [
   { id: 'unread', label: 'Unread' },
-  ...(Object.keys(STORE_CATEGORY_META) as StoreNotificationCategory[]).map((c) => ({ id: c, label: STORE_CATEGORY_META[c].label })),
+  ...(['credits', 'plan', 'payments', 'customers', 'devices', 'messages'] as StoreNotificationCategory[])
+    .map((c) => ({ id: c, label: STORE_CATEGORY_META[c].label })),
 ]
+const PRIMARY_FILTERS = 4 // Unread, Credits, Plan, Payments
 
 function groupOf(iso: string): string {
   const start = new Date(); start.setHours(0, 0, 0, 0)
@@ -47,28 +48,27 @@ function groupOf(iso: string): string {
 export default function StoreNotifications() {
   useTheme()
   const setUnread = useStoreUnread((s) => s.set)
-  const [filter, setFilter] = useState<Filter>('all')
-  const [items, setItems] = useState<StoreNotification[] | null>(null)
+  const [filters, setFilters] = useState<string[]>([])
+  const [all, setAll] = useState<StoreNotification[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
 
   const load = useCallback(async (quiet = false) => {
     const mine = ++seq.current
-    if (!quiet) setItems(null)
+    if (!quiet) setAll(null)
     try {
-      const r = await fetchStoreNotifications({
-        category: filter === 'all' || filter === 'unread' ? null : filter, unreadOnly: filter === 'unread',
-      })
+      // The whole feed, filtered here, so filters can be combined.
+      const r = await fetchStoreNotifications({ category: null, unreadOnly: false })
       if (mine !== seq.current) return
-      setItems(r.items)
+      setAll(r.items)
       setUnread(r.unread)
       setError(null)
     } catch (e: any) {
       if (mine !== seq.current) return
       setError(e?.message ?? 'Couldn’t load notifications.')
-      if (!quiet) setItems([])
+      if (!quiet) setAll([])
     }
-  }, [filter, setUnread])
+  }, [setUnread])
 
   useFocusEffect(useCallback(() => {
     load()
@@ -77,7 +77,14 @@ export default function StoreNotifications() {
     return () => clearInterval(t)
   }, [load]))
 
-  const patch = (id: string, read: boolean) => setItems((prev) => (prev ?? []).map((i) => (i.id === id ? { ...i, read } : i)))
+  const unreadOnly = filters.includes('unread')
+  const cats = filters.filter((f) => f !== 'unread')
+  const items = useMemo(
+    () => all && all.filter((n) => (!unreadOnly || !n.read) && (cats.length === 0 || cats.includes(n.category))),
+    [all, filters], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+
+  const patch = (id: string, read: boolean) => setAll((prev) => (prev ?? []).map((i) => (i.id === id ? { ...i, read } : i)))
 
   async function setRead(n: StoreNotification, read: boolean) {
     patch(n.id, read)
@@ -92,7 +99,7 @@ export default function StoreNotifications() {
   }
 
   async function readAll() {
-    setItems((prev) => (prev ?? []).map((i) => ({ ...i, read: true })))
+    setAll((prev) => (prev ?? []).map((i) => ({ ...i, read: true })))
     setUnread(0)
     try {
       await markAllStoreNotificationsRead()
@@ -124,7 +131,7 @@ export default function StoreNotifications() {
     return out
   }, [items])
 
-  const anyUnread = !!items?.some((i) => !i.read)
+  const anyUnread = !!all?.some((i) => !i.read)
 
   return (
     <Page width="reading" gap={Space.base} footer={<LegalFooter business />}>
@@ -134,9 +141,7 @@ export default function StoreNotifications() {
         actions={<PillButton label="Mark all as read" icon="check" variant="outline" size="sm" onPress={readAll} disabled={!anyUnread} />}
       />
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Space.sm }}>
-        {FILTERS.map((f) => <Chip key={f.id} label={f.label} selected={filter === f.id} onPress={() => setFilter(f.id)} />)}
-      </ScrollView>
+      <FilterChips options={FILTERS} primary={PRIMARY_FILTERS} selected={filters} onChange={setFilters} />
 
       {error && <Notice tone="error" text={error} actionLabel="Retry" onAction={() => load()} />}
 
@@ -147,10 +152,11 @@ export default function StoreNotifications() {
       ) : items.length === 0 ? (
         <EmptyState
           icon="bell"
-          title={filter === 'all' ? 'You’re all caught up' : 'Nothing here'}
-          body={filter === 'all'
+          title={filters.length === 0 ? 'No notifications yet' : unreadOnly && cats.length === 0 ? 'You’re all caught up' : 'Nothing here'}
+          body={filters.length === 0
             ? 'Payments, credit and plan reminders, customer folders about to be deleted and new devices will show up here.'
-            : 'No notifications for this filter.'}
+            : unreadOnly && cats.length === 0 ? 'Everything has been read.' : 'No notifications match these filters.'}
+          action={filters.length > 0 ? { label: 'Clear filters', onPress: () => setFilters([]) } : undefined}
         />
       ) : (
         sections.map((sec) => (
