@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
-import { View, Animated, Easing, Platform, StyleSheet, type LayoutChangeEvent } from 'react-native'
+import { View, Text, Animated, Easing, Platform, StyleSheet, type LayoutChangeEvent } from 'react-native'
 import Svg, { Path, Circle, Ellipse, Rect, Line, Defs, RadialGradient, Stop, type PathProps } from 'react-native-svg'
-import { Colors, useTheme } from '../lib/theme'
+import { Colors, Typography, Weight, themed, useTheme } from '../lib/theme'
 import { useReducedMotion } from '../lib/ui'
 import { STAGE_ART, type ArtScene, type ArtShape } from './stageArt'
 
@@ -12,8 +12,10 @@ import { STAGE_ART, type ArtScene, type ArtShape } from './stageArt'
 //   owner     one hub (the Q's star) linked to every store, with credits and
 //             news flowing out along the lines: every store in one view
 // The drawings are the designer's (docs/design/stage/*.svg), split into the
-// parts that move by scripts/stage-art.mjs (components/stageArt.ts). They sit
-// in the middle of the stage. Layers move by different amounts (depth) and a
+// parts that move by scripts/stage-art.mjs (components/stageArt.ts). Small
+// labels around each one (NOTES) point at its parts, and the drawing with its
+// labels sits towards the form, so the middle of the page isn't empty; on a
+// stage too narrow for them, the drawing is alone in the middle. Layers move by different amounts (depth) and a
 // soft light follows the mouse, but only while the mouse is over the stage:
 // over the form the drawing eases back to the middle and waits. It only
 // draws: it never takes a click or a key.
@@ -159,7 +161,7 @@ function useGlow() {
 // ─── Stage ───────────────────────────────────────────────────────────────────
 type ViewBox = [number, number, number, number]
 /** Where the drawing sits on the stage (px) and its scale from SVG units. */
-type Art = { left: number; top: number; w: number; h: number; k: number; vb: ViewBox }
+type Art = { left: number; top: number; w: number; h: number; k: number; vb: ViewBox; notes: boolean }
 
 const SCENE_OF: Record<StageAudience, keyof typeof STAGE_ART> = { personal: 'personal', company: 'store', owner: 'owner' }
 
@@ -168,12 +170,69 @@ const BAND_TOP = 150
 const BAND_BOTTOM = 200
 const MAX_HEIGHT = 780 // past this the drawing gets heavy on very tall screens
 
-function fit(box: { w: number; h: number }, vb: ViewBox): Art {
+// ─── Notes ───────────────────────────────────────────────────────────────────
+// A tailor's notes around each drawing: a dot on a part of it, a fine line out
+// to the side, and a small label at `to` (SVG units, the label's near edge). A
+// note with `part` rides with that part (it leans, swings or floats with it).
+// They fill the stage between the drawing and the form.
+type Note = { part?: string; x: number; y: number; to: number; text: string }
+
+const NOTES: Record<StageAudience, Note[]> = {
+  personal: [
+    { x: 1120, y: 1300, to: 420, text: 'In your palette' },
+    { x: 2475, y: 1000, to: 3700, text: 'Shoulder · 42 cm' },
+    { x: 1185, y: 2700, to: 420, text: 'Worth buying' },
+    { x: 2450, y: 2520, to: 3700, text: 'Size M · a good fit' },
+  ],
+  company: [
+    { part: 'garment1', x: 745, y: 1480, to: 350, text: 'Try on · 1 credit' },
+    { part: 'garment5', x: 3505, y: 1300, to: 4050, text: 'Size M · a good fit' },
+    { part: 'garment2', x: 1300, y: 2800, to: 350, text: 'Saved for Priya' },
+    { part: 'garment5', x: 3690, y: 2650, to: 4050, text: 'Sent on WhatsApp' },
+  ],
+  owner: [
+    { part: 'storeTop', x: 1401, y: 1380, to: 650, text: 'Payment received' },
+    { part: 'storeTop', x: 2589, y: 1380, to: 3300, text: 'Bandra · Active' },
+    { part: 'storeLeft', x: 355, y: 3260, to: -50, text: 'Low credits' },
+    { part: 'storeRight', x: 3634, y: 3260, to: 4050, text: '4 devices online' },
+  ],
+}
+const NOTE_W = 180 // the most a label may take (px)
+/** About how wide a label is (px), to place the drawing: 12px Outfit plus its padding. */
+const noteWidth = (n: Note) => Math.min(NOTE_W, Math.ceil(n.text.length * 5.9) + 26)
+const NOTE_H = 26
+const NOTE_MARGIN = 32 // the least space left at either side of the stage
+
+function fit(box: { w: number; h: number }, kind: StageAudience, overhang = 0): Art {
+  const vb = STAGE_ART[SCENE_OF[kind]].viewBox
   const band = Math.max(220, box.h - BAND_TOP - BAND_BOTTOM)
-  const k = Math.min(band / vb[3], (box.w - 64) / vb[2], MAX_HEIGHT / vb[3])
+  const full = Math.min(band / vb[3], (box.w - 64) / vb[2], MAX_HEIGHT / vb[3])
+  // The drawing and its notes together at scale k, as far out as the labels reach (px).
+  const reach = (k: number) => {
+    let from = 0, to = vb[2] * k
+    for (const n of NOTES[kind]) {
+      const edge = (n.to - vb[0]) * k
+      if (n.to < n.x) from = Math.min(from, edge - noteWidth(n))
+      else to = Math.max(to, edge + noteWidth(n))
+    }
+    return { from, to }
+  }
+  // Smaller, so the notes fit beside it, but never below 70% of its size.
+  // `overhang`: the empty edge of the form's half, past the stage's right edge.
+  const room = box.w + overhang - NOTE_MARGIN * 2
+  let k = full
+  for (let i = 0; i < 12 && reach(k).to - reach(k).from > room && k > full * 0.7; i++) k *= 0.97
+  const { from, to } = reach(k)
+  const notes = to - from <= room
+  if (!notes) k = full
   const w = vb[2] * k, h = vb[3] * k
-  // In the middle of the stage, and of the band.
-  return { left: (box.w - w) / 2, top: BAND_TOP + (band - h) / 2, w, h, k, vb }
+  const top = BAND_TOP + (band - h) / 2
+  // Too narrow for the notes: the drawing alone, in the middle of the stage.
+  if (!notes) return { left: (box.w - w) / 2, top, w, h, k, vb, notes }
+  // With them: nearer the form than the lockup, so the middle isn't empty.
+  const spare = box.w + overhang - (to - from)
+  const before = Math.min(spare - NOTE_MARGIN, Math.max(NOTE_MARGIN, spare * 0.8))
+  return { left: before - from, top, w, h, k, vb, notes }
 }
 
 /** A point of the drawing as a transform origin ("x% y%") on its board. */
@@ -183,7 +242,11 @@ const origin = (art: Art, x: number, y: number) =>
 /** A point of the drawing in px on its board. */
 const at = (art: Art, x: number, y: number) => ({ x: (x - art.vb[0]) * art.k, y: (y - art.vb[1]) * art.k })
 
-export function AuthStage({ audience }: { audience: StageAudience }) {
+/**
+ * `overhang`: how far past its right edge the drawing and its notes may reach
+ * (px), into the empty side of the form's half, so the middle isn't left bare.
+ */
+export function AuthStage({ audience, overhang = 0 }: { audience: StageAudience; overhang?: number }) {
   const ref = useRef<View>(null)
   const reduced = useReducedMotion()
   const { px, py } = usePointer(ref, !reduced)
@@ -206,15 +269,15 @@ export function AuthStage({ audience }: { audience: StageAudience }) {
     setBox({ w: width, h: height })
   }
 
-  const art = box ? fit(box, STAGE_ART[SCENE_OF[current]].viewBox) : null
+  const art = box ? fit(box, current, overhang) : null
   return (
     <View ref={ref} onLayout={onLayout} pointerEvents="none" style={StyleSheet.absoluteFill}
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {box && art && (
         <>
           <Light px={px} py={py} w={box.w} h={box.h} color={glow.light} cx={art.left + art.w / 2} cy={art.top + art.h / 2} />
-          {leaving && <Scene key={`out-${leaving}`} kind={leaving} box={box} px={px} py={py} reduced={reduced} leaving />}
-          <Scene key={current} kind={current} box={box} px={px} py={py} reduced={reduced} />
+          {leaving && <Scene key={`out-${leaving}`} kind={leaving} box={box} overhang={overhang} px={px} py={py} reduced={reduced} leaving />}
+          <Scene key={current} kind={current} box={box} overhang={overhang} px={px} py={py} reduced={reduced} />
         </>
       )}
     </View>
@@ -257,8 +320,8 @@ type DrawingProps = {
 }
 
 /** One drawing: comes in layer by layer, or fades out when it is replaced. */
-function Scene({ kind, box, px, py, reduced, leaving }: {
-  kind: StageAudience; box: { w: number; h: number }; px: Animated.Value; py: Animated.Value; reduced: boolean; leaving?: boolean
+function Scene({ kind, box, overhang, px, py, reduced, leaving }: {
+  kind: StageAudience; box: { w: number; h: number }; overhang: number; px: Animated.Value; py: Animated.Value; reduced: boolean; leaving?: boolean
 }) {
   const enter = useRef(new Animated.Value(leaving ? 1 : 0)).current
   const out = useRef(new Animated.Value(1)).current
@@ -271,7 +334,7 @@ function Scene({ kind, box, px, py, reduced, leaving }: {
   }, [leaving]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const scene = STAGE_ART[SCENE_OF[kind]]
-  const art = fit(box, scene.viewBox)
+  const art = fit(box, kind, overhang)
   // A layer moves with the mouse by `depth` px (the nearer, the more) and
   // comes in (fades up) while `enter` runs from `from` to `to`.
   const layer: LayerStyle = (depth, from, to) => ({
@@ -320,6 +383,63 @@ function Piece({ art, shapes, style }: { art: Art; shapes: ArtShape[] | undefine
   )
 }
 
+/**
+ * A drawing's notes on a board the size of the drawing (so it can take a
+ * part's style and move with it). `part` picks the notes that ride with that
+ * part; none, the ones that ride with nothing. They come in one by one, after
+ * the drawing. `upright` turns the labels back so a leaning part keeps its
+ * words level.
+ */
+function Notes({ art, kind, part, enter, style, upright }: {
+  art: Art; kind: StageAudience; part?: string; enter: Animated.Value; style?: any
+  upright?: Animated.AnimatedInterpolation<string>
+}) {
+  useTheme()
+  const tint = useTint()
+  if (!art.notes) return null
+  const all = NOTES[kind]
+  const mine = all.filter((n) => n.part === part)
+  if (!mine.length) return null
+  const ink = tint('#564439')
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, style]}>
+      {mine.map((n) => {
+        const i = all.indexOf(n)
+        const ax = (n.x - art.vb[0]) * art.k, ay = (n.y - art.vb[1]) * art.k
+        const tx = (n.to - art.vb[0]) * art.k
+        const right = tx > ax
+        const start = 0.6 + i * 0.08
+        const on = between(enter, start, start + 0.12, 0, 1)
+        return (
+          <Animated.View key={n.text} style={[StyleSheet.absoluteFill, { opacity: on }]}>
+            <View style={[st.line, { left: Math.min(ax, tx), width: Math.abs(tx - ax), top: ay - 0.5, backgroundColor: ink }]} />
+            <View style={[st.dot, { left: ax - 3.5, top: ay - 3.5, backgroundColor: ink, borderColor: Colors.bgCard }]} />
+            <Animated.View style={[
+              st.slot, right ? { left: tx, alignItems: 'flex-start' } : { right: art.w - tx, alignItems: 'flex-end' },
+              { top: ay - NOTE_H / 2, transform: [{ translateX: on.interpolate({ inputRange: [0, 1], outputRange: [right ? -8 : 8, 0] }) }] },
+            ]}>
+              <Animated.View style={[st.note, upright && { transform: [{ rotate: upright }] }]}>
+                <Text style={st.noteText} numberOfLines={1}>{n.text}</Text>
+              </Animated.View>
+            </Animated.View>
+          </Animated.View>
+        )
+      })}
+    </Animated.View>
+  )
+}
+
+const st = themed(() => StyleSheet.create({
+  line: { position: 'absolute', height: 1, opacity: 0.45 },
+  dot: { position: 'absolute', width: 7, height: 7, borderRadius: 4, borderWidth: 1.5 },
+  slot: { position: 'absolute', width: NOTE_W, height: NOTE_H, justifyContent: 'center' },
+  note: {
+    height: NOTE_H, paddingHorizontal: 11, borderRadius: NOTE_H / 2, justifyContent: 'center',
+    backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.borderSubtle,
+  },
+  noteText: { ...Typography.caption, ...Weight.medium, color: Colors.text },
+}))
+
 /** The middle of a four-point star path (its points are all x,y pairs). */
 function starCentre(d: string): [number, number] {
   const n = (d.match(/-?\d*\.?\d+/g) ?? []).map(Number)
@@ -349,15 +469,19 @@ function Twinkle({ art, shape, phase, reduced }: { art: Art; shape: ArtShape; ph
 // It leans about its base (between the wheels).
 const FORM_BASE = { x: 1834, y: 4500 }
 
-function Personal({ art, scene, px, layer, reduced }: DrawingProps) {
+function Personal({ art, scene, px, layer, reduced, enter }: DrawingProps) {
   const idle = useLoop(7000, !reduced)
-  const lean = deg(mix(px, 2.6, wave(idle), reduced ? 0 : 0.8))
+  const tilt = mix(px, 2.6, wave(idle), reduced ? 0 : 0.8)
+  const lean = deg(tilt)
+  const leanStyle = { transformOrigin: origin(art, FORM_BASE.x, FORM_BASE.y), transform: [{ rotate: lean }] }
   const { ground, form, sparkles } = scene.parts
   return (
     <>
       <Animated.View style={layer(6, 0, 0.5)}><Piece art={art} shapes={ground} /></Animated.View>
       <Animated.View style={layer(18, 0.1, 0.7)}>
-        <Piece art={art} shapes={form} style={{ transformOrigin: origin(art, FORM_BASE.x, FORM_BASE.y), transform: [{ rotate: lean }] }} />
+        <Piece art={art} shapes={form} style={leanStyle} />
+        {/* The notes lean with the form; their words stay level. */}
+        <Notes art={art} kind="personal" enter={enter} style={leanStyle} upright={deg(Animated.multiply(tilt, -1))} />
       </Animated.View>
       <Animated.View style={layer(34, 0.45, 1)}><Sparkles art={art} shapes={sparkles} reduced={reduced} /></Animated.View>
     </>
@@ -378,22 +502,25 @@ const GARMENTS = [
 function Store({ art, scene, px, layer, reduced, enter }: DrawingProps) {
   const idle = useLoop(5200, !reduced)
   const { ground, rail, sparkles } = scene.parts
+  const swings = GARMENTS.map((g, i) => {
+    const swing = deg(mix(px, g.amp, wave(idle, g.phase), reduced ? 0 : 1.0))
+    // Hung on the rail one after another as the scene comes in.
+    const on = between(enter, 0.3 + i * 0.08, 0.5 + i * 0.08, 0, 1)
+    return {
+      opacity: on, transformOrigin: origin(art, g.x, RAIL_Y),
+      transform: [{ translateY: on.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }, { rotate: swing }],
+    }
+  })
   return (
     <>
       <Animated.View style={layer(6, 0, 0.5)}><Piece art={art} shapes={ground} /></Animated.View>
       <Animated.View style={layer(18, 0.1, 0.7)}>
         <Piece art={art} shapes={rail} />
-        {GARMENTS.map((g, i) => {
-          const swing = deg(mix(px, g.amp, wave(idle, g.phase), reduced ? 0 : 1.0))
-          // Hung on the rail one after another as the scene comes in.
-          const on = between(enter, 0.3 + i * 0.08, 0.5 + i * 0.08, 0, 1)
-          return (
-            <Piece key={g.part} art={art} shapes={scene.parts[g.part]} style={{
-              opacity: on, transformOrigin: origin(art, g.x, RAIL_Y),
-              transform: [{ translateY: on.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }, { rotate: swing }],
-            }} />
-          )
-        })}
+        {GARMENTS.map((g, i) => (
+          <Piece key={g.part} art={art} shapes={scene.parts[g.part]} style={swings[i]} />
+        ))}
+        {/* Each note hangs from its garment like a tag and swings with it. */}
+        {GARMENTS.map((g, i) => <Notes key={g.part} art={art} kind="company" part={g.part} enter={enter} style={swings[i]} />)}
       </Animated.View>
       <Animated.View style={layer(34, 0.5, 1)}><Sparkles art={art} shapes={sparkles} reduced={reduced} /></Animated.View>
     </>
@@ -452,6 +579,17 @@ function Owner({ art, scene, layer, reduced, enter }: DrawingProps) {
   const { ground, links, hub, sparkles } = scene.parts
   const hubC = at(art, HUB.x, HUB.y)
   const hubR = HUB.r * art.k
+  const floats = STORES.map((st, i) => {
+    const on = between(enter, 0.35 + i * 0.1, 0.6 + i * 0.1, 0, 1)
+    return {
+      opacity: on, transformOrigin: origin(art, st.x, st.y),
+      transform: [
+        { scale: on.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
+        // Each store floats gently, in its own time.
+        { translateY: reduced ? 0 : wave(bob, i * 0.33).interpolate({ inputRange: [-1, 1], outputRange: [-5, 5] }) },
+      ],
+    }
+  })
   return (
     <>
       <Animated.View style={layer(6, 0, 0.5)}><Piece art={art} shapes={ground} /></Animated.View>
@@ -464,19 +602,7 @@ function Owner({ art, scene, layer, reduced, enter }: DrawingProps) {
             ))}
           </Svg>
         </View>
-        {STORES.map((st, i) => {
-          const on = between(enter, 0.35 + i * 0.1, 0.6 + i * 0.1, 0, 1)
-          return (
-            <Piece key={st.part} art={art} shapes={scene.parts[st.part]} style={{
-              opacity: on, transformOrigin: origin(art, st.x, st.y),
-              transform: [
-                { scale: on.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
-                // Each store floats gently, in its own time.
-                { translateY: reduced ? 0 : wave(bob, i * 0.33).interpolate({ inputRange: [-1, 1], outputRange: [-5, 5] }) },
-              ],
-            }} />
-          )
-        })}
+        {STORES.map((st, i) => <Piece key={st.part} art={art} shapes={scene.parts[st.part]} style={floats[i]} />)}
         {!reduced && (
           <Animated.View style={[StyleSheet.absoluteFill, { opacity: between(enter, 0.8, 1, 0, 1) }]}>
             {/* A ring that breathes out from the hub */}
@@ -499,6 +625,8 @@ function Owner({ art, scene, layer, reduced, enter }: DrawingProps) {
           transformOrigin: origin(art, HUB.x, HUB.y),
           transform: [{ scale: between(enter, 0.15, 0.45, 0.85, 1) }],
         }} />
+        {/* Each store's notes float with it. */}
+        {STORES.map((st, i) => <Notes key={st.part} art={art} kind="owner" part={st.part} enter={enter} style={floats[i]} />)}
       </Animated.View>
       <Animated.View style={layer(34, 0.5, 1)}><Sparkles art={art} shapes={sparkles} reduced={reduced} /></Animated.View>
     </>

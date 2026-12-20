@@ -5,6 +5,7 @@ import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '
 import { INDIAN_STATES, ownerErrorText } from '../../../lib/owner'
 import { Colors, Typography, Space, themed, useTheme } from '../../../lib/theme'
 import { Notice, PageHeader, useUnsavedChanges } from '../../../lib/ui'
+import { OwnerHelpButton } from '../../../components/owner/OwnerHelp'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
 
@@ -127,7 +128,8 @@ export default function AddStore() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: Colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
-        <PageHeader title="Add Store" subtitle="Create the store and invite its manager in one step. The invite link works once and expires in 7 days." />
+        <PageHeader title="Add Store" subtitle="Create the store and invite its manager in one step. The invite link works once and expires in 7 days."
+          actions={<OwnerHelpButton topic="invites" />} />
 
         <Card style={{ gap: Space.xs }}>
           <Text style={s.section}>Store</Text>

@@ -88,6 +88,10 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
   if (!desktop) return <SafeAreaView style={s.safe}>{scroller}</SafeAreaView>
 
   const stage = STAGE[audience]
+  // The form's half (s.formSide) and the empty band between its edge and the
+  // centred form: the drawing's notes may reach into it.
+  const formSide = Math.max(FORM_SIDE_MIN, width / 2)
+  const overhang = Math.max(0, (formSide - Math.min(FORM_W, formSide - gutter * 2)) / 2 - 56)
   return (
     <View style={s.split}>
       {/* One backdrop under both halves: the drawing's side shades softly
@@ -98,7 +102,7 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
         style={StyleSheet.absoluteFill} pointerEvents="none"
       />
       <View style={s.stage}>
-        <AuthStage audience={audience} />
+        <AuthStage audience={audience} overhang={overhang} />
         <View style={s.stageInner} pointerEvents="box-none">
           <BrandLockup tone={dark ? 'light' : 'ink'} />
           <StageCopy title={stage.title} line={stage.line} dark={dark} />
@@ -112,10 +116,13 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
   )
 }
 
+const FORM_W = 420
+const FORM_SIDE_MIN = 460
+
 const s = themed(() => StyleSheet.create({
   safe:   { flex: 1, backgroundColor: Colors.bg },
   scroll: { flexGrow: 1, paddingTop: Space.xl, paddingBottom: Space.lg },
-  column: { width: '100%', maxWidth: 420, alignSelf: 'center' },
+  column: { width: '100%', maxWidth: FORM_W, alignSelf: 'center' },
   // Computers: the form centred in the window, the footer at its bottom edge.
   columnCentred: { marginVertical: 'auto' },
   footer: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingTop: Space.xxl },
@@ -133,6 +140,6 @@ const s = themed(() => StyleSheet.create({
   stageInner: { flex: 1, justifyContent: 'space-between', padding: Space.xxl },
   stageCopy: { gap: Space.base, maxWidth: 460 },
   stageLine: { ...Typography.body },
-  formSide: { flex: 1, minWidth: 460, zIndex: 1 },
+  formSide: { flex: 1, minWidth: FORM_SIDE_MIN, zIndex: 1 },
   themeButton: { position: 'absolute', top: Space.lg, right: Space.lg },
 }))

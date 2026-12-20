@@ -10,6 +10,7 @@ import { Colors, Typography, Space, Radius, Weight, Layout, Shadow, themed, useT
 import { Card, EmptyState, FilterChips, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName, hoverProps } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { DataTermsCard } from '../../../components/owner/DataTermsCard'
+import { OwnerHelpButton } from '../../../components/owner/OwnerHelp'
 import type { MenuItem } from '../../../components/owner/kit'
 
 /** Every row menu starts with View details, so the drawer is reachable from the keyboard. */
@@ -241,6 +242,7 @@ export default function OwnerHome() {
               {pausedCount > 0 && <Btn kind="secondary" label="Resume all stores" disabled={pausingAll} onPress={() => pauseAll(false)} />}
               {pausable > pausedCount && <Btn kind="secondary" label="Pause all stores" disabled={pausingAll} onPress={() => pauseAll(true)} />}
               <Btn icon="storePlus" label="Add store" onPress={() => router.navigate('/owner/add-store')} />
+              <OwnerHelpButton />
             </View>
           )}
         />
