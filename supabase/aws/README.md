@@ -31,7 +31,6 @@ Marked **admin** where they touch a table or function the admin portal writes or
 | 10 | `b2b-autopay.sql` | `b2b_autopay` | `b2b_payments` columns |
 | 11 | `member-credit-expiry.sql` | `member_credit_lots` | **admin**: triggers on `memberships` and `purchases`, `refund_tryon` |
 | 12 | `store-pause-plan-credits.sql` | | view `b2b_store_credits`, `consume_store_credit` |
-| 13 | `store-trial-credits-expire.sql` | | view `b2b_store_credits` |
 
 The new tables all have row security on; `after-migrations.sql` gives them the
 `atelier_api_all` policy.
