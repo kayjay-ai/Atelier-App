@@ -5,7 +5,7 @@ import { useAccountStore } from '../../lib/account'
 import { createFolder, saveFolderPhoto, useStoreSession, FOLDER_LIFETIME_DAYS } from '../../lib/b2b'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
-import { Card, Checkbox, Field, Icon, Notice, Page, PageHeader, PillButton } from '../../lib/ui'
+import { Card, Checkbox, Field, Icon, Notice, Page, PageHeader, PillButton, confirmLeave, useUnsavedChanges } from '../../lib/ui'
 import {
   MeasurementsFields, emptyMeasurementValues, parseMeasurements, type MeasurementValues,
 } from '../../components/store/MeasurementsFields'
@@ -45,6 +45,22 @@ export default function NewCustomerScreen() {
     setName(''); setPhone(''); setConsent(false); setMeas(emptyMeasurementValues())
     setFolder(null); setPhoto(null); setBusy(false); setError(null)
   }, []))
+
+  // Leaving with details typed in (step 1), or with a photo taken but not saved
+  // (step 2), asks first: the tabs, the logo and the back link all check.
+  const emptyMeas = emptyMeasurementValues()
+  const detailsTyped = !!name.trim() || !!phone.trim() || consent
+    || (Object.keys(emptyMeas) as (keyof MeasurementValues)[]).some((k) => meas[k] !== emptyMeas[k])
+  const dirty = !busy && (folder ? !!photo : detailsTyped)
+  useUnsavedChanges(dirty, folder ? {
+    title: 'Leave without saving the photo?',
+    body: `${folder.customerName}’s folder is created, but this photo isn’t saved. You can add a photo later from their folder.`,
+    confirmLabel: 'Leave without the photo',
+  } : {
+    title: 'Leave this new customer?',
+    body: 'The customer’s details aren’t saved yet: their folder is made only when you choose Create folder. If you leave now, what you entered is lost.',
+    confirmLabel: 'Leave without saving',
+  })
 
   if (account?.type !== 'b2b_company') return null
   const clientId = account.client.id
@@ -147,7 +163,7 @@ export default function NewCustomerScreen() {
   // ── Step 1: folder details ──
   return (
     <Page width="reading">
-      <PageHeader title="New Customer" back={{ label: 'Try On', onPress: () => router.navigate('/store') }}
+      <PageHeader title="New Customer" back={{ label: 'Customers', onPress: async () => { if (await confirmLeave()) router.navigate('/store/customers') } }}
         subtitle="Their folder, with their photo and every try-on, is deleted 15 days after you create it." />
       {stepper(1)}
 

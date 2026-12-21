@@ -63,26 +63,36 @@ function breakdown(s: OwnerSummary): string {
   return shown.length ? shown.join(' · ') : 'No stores yet'
 }
 
-function SummaryCard({ icon, label, value, sub, active, onPress, tone }: {
+function SummaryCard({ icon, label, short, value, sub, active, onPress, tone, compact }: {
   icon: IconName; label: string; value: string; sub: string; active?: boolean; onPress: () => void; tone?: 'warning'
+  /** The label on a phone, where the cards sit two by two. */
+  short?: string
+  /** A phone: two cards a row, the note under the number. */
+  compact?: boolean
 }) {
   useTheme()
   return (
     <TouchableOpacity
-      style={[h.card, active && h.cardOn]} onPress={onPress} {...hoverProps('card')} accessibilityRole="button"
+      style={[h.card, compact && h.cardCompact, active && h.cardOn]} onPress={onPress} {...hoverProps('card')} accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}. ${sub}`} accessibilityState={{ selected: !!active }}
     >
       <View style={h.cardHead}>
-        <Text style={h.cardLabel}>{label.toUpperCase()}</Text>
-        <Icon name={icon} size={18} color={tone === 'warning' ? Colors.warning : Colors.primary} />
+        <Text style={h.cardLabel} numberOfLines={compact ? 2 : undefined}>{(compact && short ? short : label).toUpperCase()}</Text>
+        <Icon name={icon} size={compact ? 16 : 18} color={tone === 'warning' ? Colors.warning : Colors.primary} />
       </View>
       {/* The number with its note beside it, not below: a short card, no blank band. */}
-      <View style={h.cardBody}>
+      <View style={[h.cardBody, compact && h.cardBodyCompact]}>
         <Text style={[h.cardValue, tone === 'warning' && { color: Colors.warning }]}>{value}</Text>
-        <Text style={h.cardSub} numberOfLines={2}>{sub}</Text>
+        <Text style={[h.cardSub, compact && { flex: 0 }]} numberOfLines={compact ? 3 : 2}>{sub}</Text>
       </View>
     </TouchableOpacity>
   )
+}
+
+/** "1 Dec": the start of this month in India, for "none used since…". */
+const monthStart = () => {
+  const ist = new Date(Date.now() + 5.5 * 3_600_000)
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 }
 
 function CreditsBar({ used, total }: { used: number; total: number }) {
@@ -135,6 +145,8 @@ export default function OwnerHome() {
   useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
+  // A phone: the four summary cards two by two.
+  const compact = width < 600
   const params = useLocalSearchParams<{ store?: string; section?: string }>()
   const orgName = useOwnerStore((s) => s.me?.organization.name ?? '')
   const [query, setQuery] = useState<Query>(EMPTY)
@@ -255,19 +267,23 @@ export default function OwnerHome() {
         {/* Summary cards */}
         <View style={[h.cards, wide && { flexWrap: 'nowrap' }]}>
           {!summary ? Array.from({ length: 4 }, (_, i) => (
-            <View key={i} style={[h.card, { gap: Space.sm }]}>
+            <View key={i} style={[h.card, compact && h.cardCompact, { gap: Space.sm }]}>
               <Skeleton width="50%" height={10} /><Skeleton width="70%" height={22} />
             </View>
           )) : (
             <>
-              <SummaryCard icon="company" label="Total stores" value={num(summary.totalStores)} sub={breakdown(summary)}
+              <SummaryCard compact={compact} icon="company" label="Total stores" short="Stores" value={num(summary.totalStores)} sub={breakdown(summary)}
                 active={selectedCard === 'all'} onPress={clearAll} />
-              <SummaryCard icon="devices" label="Connected devices" value={num(summary.connectedDevices)} sub="Across active stores"
+              <SummaryCard compact={compact} icon="devices" label="Connected devices" short="Devices" value={num(summary.connectedDevices)} sub="Across active stores"
                 active={selectedCard === 'devices'} onPress={() => showCard({ status: LIVE })} />
-              <SummaryCard icon="credits" label="Credits used this month" value={num(summary.creditsUsedThisMonth)}
-                sub={`${summary.creditsUsedPct}% of purchased credits`} active={selectedCard === 'credits'}
+              {/* The share is of what the stores had this month: used, plus what's left (trial credits too). */}
+              <SummaryCard compact={compact} icon="credits" label="Credits used this month" short="Credits used" value={num(summary.creditsUsedThisMonth)}
+                sub={summary.creditsUsedThisMonth > 0
+                  ? `Since ${monthStart()}: ${summary.creditsUsedPct}% of your stores’ credits`
+                  : `None used yet since ${monthStart()}`}
+                active={selectedCard === 'credits'}
                 onPress={() => showCard({ sort: 'credits', dir: 'desc' })} />
-              <SummaryCard icon="alert" label="Needs attention" value={num(summary.needsAttention)}
+              <SummaryCard compact={compact} icon="alert" label="Needs attention" short="Attention" value={num(summary.needsAttention)}
                 sub="Low credits, expired invites or overdue renewals" tone={summary.needsAttention > 0 ? 'warning' : undefined}
                 active={selectedCard === 'attention'} onPress={() => showCard({ status: ['attention'] })} />
             </>
@@ -326,7 +342,7 @@ export default function OwnerHome() {
                           key={c.label} style={[h.th, { flex: c.flex }]} {...hoverProps('link')} disabled={!c.key} onPress={() => c.key && sortBy(c.key)}
                           accessibilityRole="button" accessibilityLabel={`Sort by ${c.label}`}
                         >
-                          <Text style={[h.thText, on && { color: Colors.secondary }, c.align === 'right' && { textAlign: 'right', flex: 1 }]}>{c.label.toUpperCase()}</Text>
+                          <Text style={[h.thText, on && { color: Colors.secondary }, c.align === 'right' && h.thRight]}>{c.label.toUpperCase()}</Text>
                           {on && <Icon name={query.dir === 'asc' ? 'arrowUp' : 'arrowDown'} size={12} color={Colors.secondary} />}
                         </TouchableOpacity>
                       )
@@ -347,7 +363,7 @@ export default function OwnerHome() {
                         <View style={[h.td, { flex: 1.1 }]}><Text style={h.cell} numberOfLines={2}>{r.location || '—'}</Text></View>
                         <View style={[h.td, { flex: 1.6 }]}><Text style={h.cell} numberOfLines={1}>{r.managerEmail || '—'}</Text></View>
                         <View style={[h.td, { flex: 1.1 }]}><StatusCell row={r} onResend={() => storeActions.resend(r, reload)} /></View>
-                        <View style={[h.td, { flex: 0.7, alignItems: 'flex-end' }]}>{early ? <Dash /> : <Text style={h.cell}>{num(r.devices)}</Text>}</View>
+                        <View style={[h.td, h.tdRight, { flex: 0.7 }]}>{early ? <Dash /> : <Text style={h.cell}>{num(r.devices)}</Text>}</View>
                         <View style={[h.td, { flex: 0.9 }]}>{early || !r.packageName ? <Dash /> : <Text style={h.cell}>{r.packageName}</Text>}</View>
                         <View style={[h.td, { flex: 1.4 }]}>{early || !r.packageName ? <Dash /> : <CreditsBar used={r.creditsUsed} total={r.creditsTotal} />}</View>
                         <View style={[h.td, { flex: 1 }]}>{early || !r.lastPaymentAt ? <Dash /> : <Text style={h.cell}>{fmtDate(r.lastPaymentAt)}</Text>}</View>
@@ -411,7 +427,7 @@ export default function OwnerHome() {
 }
 
 const h = themed(() => StyleSheet.create({
-  headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end' },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end', alignItems: 'center' },
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: Layout.wide + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
@@ -422,12 +438,15 @@ const h = themed(() => StyleSheet.create({
     paddingHorizontal: Space.base, paddingVertical: Space.md,
     borderWidth: 1.5, borderColor: Colors.borderSubtle, gap: Space.xs,
   },
+  // Two a row: half the row less half the gap.
+  cardCompact: { flexBasis: '46%', minWidth: 0, paddingHorizontal: Space.md, paddingVertical: Space.sm + 2 },
   cardOn: { borderColor: Colors.secondary, ...Shadow.card },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Space.sm },
   cardLabel: { ...Typography.label, flex: 1 },
   cardBody: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   cardValue: { ...Typography.numeral, fontSize: 28, lineHeight: 32 },
   cardSub: { ...Typography.caption, flex: 1, minWidth: 0 },
+  cardBodyCompact: { flexDirection: 'column', alignItems: 'flex-start', gap: 0 },
 
   tableCard: { backgroundColor: Colors.bgCard, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.borderSubtle, overflow: 'hidden' },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, padding: Space.base, paddingBottom: Space.sm, flexWrap: 'wrap' },
@@ -443,6 +462,9 @@ const h = themed(() => StyleSheet.create({
   trHover: { backgroundColor: Colors.bg },
   thead: { paddingVertical: Space.sm, backgroundColor: Colors.bgSubtle },
   th: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  // A number column set to the right keeps a gap before the next column's words.
+  thRight: { textAlign: 'right', flex: 1, paddingRight: Space.lg },
+  tdRight: { alignItems: 'flex-end', paddingRight: Space.lg },
   thText: { ...Typography.label, fontSize: 12, lineHeight: 16, color: Colors.text },
   td: { justifyContent: 'center' },
   cell: { ...Typography.bodySmall },

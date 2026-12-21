@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, ActivityIndicator, Animated, Platform, Modal,
-  useWindowDimensions,
+  useWindowDimensions, type StyleProp, type ViewStyle,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useFocusEffect } from 'expo-router'
@@ -61,6 +61,7 @@ export default function StoreHomeScreen() {
   const [sizeError, setSizeError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [presenting, setPresenting] = useState(false)
+  const { width } = useWindowDimensions()
 
   const loadFolders = useCallback(async () => {
     setFoldersError(null)
@@ -257,6 +258,8 @@ export default function StoreHomeScreen() {
     uploadGarment() // same customer stays selected
   }
 
+  // A phone held upright: the garment and customer are stacked (see narrowStack).
+  const narrow = width < 600
   // While a try-on runs, the garment and customer can't be swapped.
   const generating = phase === 'generating'
   const resultName = customer ? `atelier-${customer.customerName.replace(/\s+/g, '-').toLowerCase()}.jpg` : 'atelier-tryon.jpg'
@@ -289,75 +292,150 @@ export default function StoreHomeScreen() {
             to choose someone else. Each can be emptied on its own. */}
         {(garment || customer) && (
           <Card variant="raised" style={s.work}>
-            <View style={s.workRow}>
-              <View style={s.workCol}>
-                <Text style={s.colLabel}>GARMENT</Text>
-                {garment ? (
-                  <View>
-                    <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
-                      accessibilityRole="button" accessibilityLabel="Change the garment" accessibilityHint="Pick another garment from this device">
-                      <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
+            {narrow ? (
+              // A phone: garment, then customer, each across the card: the
+              // picture small on the left, its name and buttons beside it, so
+              // nothing sits on top of the picture and the fields have room.
+              <View style={s.narrowStack}>
+                <View style={s.workCol}>
+                  <Text style={[s.colLabel, s.colLabelNarrow]}>GARMENT</Text>
+                  {garment ? (
+                    <View style={s.narrowRow}>
+                      <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85}
+                        accessibilityRole="button" accessibilityLabel="Change the garment">
+                        <Image source={{ uri: garment.dataUri }} style={s.narrowImg} resizeMode="contain" accessibilityLabel="The garment" />
+                      </TouchableOpacity>
+                      <View style={s.narrowSide}>
+                        <Field
+                          value={garment.name ?? ''}
+                          onChangeText={(t) => setGarment({ ...garment, name: t })}
+                          label="Product or brand" optional placeholder="e.g. Linen shirt"
+                          containerStyle={{ marginTop: 0 }}
+                        />
+                        {!generating && (
+                          <View style={s.narrowBtns}>
+                            <PillButton variant="outline" size="sm" icon="swap" label="Change" onPress={uploadGarment} accessibilityLabel="Change garment" />
+                            <PillButton variant="outline" size="sm" icon="trash" label="Remove" onPress={removeGarment} accessibilityLabel="Remove garment" />
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  ) : (
+                    <TouchableOpacity style={[s.workEmpty, s.choose, s.narrowEmpty]} onPress={uploadGarment} accessibilityRole="button" accessibilityLabel="Upload garment">
+                      <Icon name="gallery" size={28} color={Colors.primaryDark} />
+                      <Text style={s.chooseText}>Upload garment</Text>
                     </TouchableOpacity>
-                    {!generating && (
-                      <ImageActions actions={[
-                        { icon: 'swap', label: 'Change garment', onPress: uploadGarment },
-                        { icon: 'trash', label: 'Remove garment', onPress: removeGarment },
-                      ]} />
-                    )}
-                  </View>
-                ) : (
-                  <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={uploadGarment} {...hoverProps('card')} accessibilityRole="button" accessibilityLabel="Upload garment">
-                    <Icon name="gallery" size={32} color={Colors.primaryDark} />
-                    <Text style={s.chooseText}>Upload garment</Text>
-                  </TouchableOpacity>
-                )}
-                {garment && (
-                  <Field
-                    value={garment.name ?? ''}
-                    onChangeText={(t) => setGarment({ ...garment, name: t })}
-                    placeholder="Product or brand (optional)"
-                    containerStyle={{ marginTop: 0 }}
-                    accessibilityLabel="Product or brand"
-                  />
-                )}
-              </View>
-              <View style={s.workCol}>
-                <View style={s.colHead}>
-                  <Text style={[s.colLabel, { flexShrink: 1 }]} numberOfLines={1}>{customer ? customer.customerName.toUpperCase() : 'CHOOSE CUSTOMER'}</Text>
-                  <StoreHelp />
+                  )}
                 </View>
-                {customer ? (
-                  <View>
-                    <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
-                      accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
-                      {customer.photoUrl
-                        ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
-                        : <View style={[s.workImg, s.workEmpty]}><Initials name={customer.customerName} size={44} /><Text style={s.muted}>No photo yet</Text></View>}
-                    </TouchableOpacity>
-                    {!generating && (
-                      <ImageActions actions={[
-                        { icon: 'swap', label: 'Change customer', onPress: () => setPickerOpen(true) },
-                        { icon: 'close', label: 'Clear customer', onPress: clearCustomer },
-                      ]} />
-                    )}
+                <View style={s.workCol}>
+                  <View style={s.colHead}>
+                    <Text style={[s.colLabel, s.colLabelNarrow, { flex: 1 }]}>{customer ? 'CUSTOMER' : 'CHOOSE CUSTOMER'}</Text>
+                    <StoreHelp />
                   </View>
-                ) : foldersError && folders.length === 0 ? (
-                  <View style={[s.workImg, s.workEmpty, { padding: Space.base }]}>
+                  {customer ? (
+                    <View style={s.narrowRow}>
+                      <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85}
+                        accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
+                        {customer.photoUrl
+                          ? <Image source={{ uri: customer.photoUrl }} style={s.narrowImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
+                          : <View style={[s.narrowImg, s.workEmpty]}><Initials name={customer.customerName} size={30} /></View>}
+                      </TouchableOpacity>
+                      <View style={s.narrowSide}>
+                        <Text style={s.narrowName} numberOfLines={2}>{customer.customerName}</Text>
+                        {!customer.photoUrl && <Text style={s.muted}>No photo yet</Text>}
+                        {!generating && (
+                          <View style={s.narrowBtns}>
+                            <PillButton variant="outline" size="sm" icon="swap" label="Change" onPress={() => setPickerOpen(true)} accessibilityLabel="Change customer" />
+                            <PillButton variant="outline" size="sm" icon="close" label="Clear" onPress={clearCustomer} accessibilityLabel="Clear customer" />
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  ) : foldersError && folders.length === 0 ? (
                     <Notice tone="error" text="Couldn’t load customers. Check the connection." actionLabel="Retry" onAction={loadFolders} />
-                  </View>
-                ) : (
-                  // With a garment up and no customer yet, the customers are listed
-                  // right here: one tap picks one, no sheet to open first.
-                  <CustomerListInline
-                    folders={folders}
-                    loading={foldersLoading}
-                    onPick={onPick}
-                    onNewCustomer={() => router.push('/store/new-customer')}
-                    disabled={generating}
-                  />
-                )}
+                  ) : (
+                    <CustomerListInline
+                      folders={folders}
+                      loading={foldersLoading}
+                      onPick={onPick}
+                      onNewCustomer={() => router.push('/store/new-customer')}
+                      disabled={generating}
+                      style={s.narrowList}
+                    />
+                  )}
+                </View>
               </View>
-            </View>
+            ) : (
+              <View style={s.workRow}>
+                <View style={s.workCol}>
+                  <Text style={s.colLabel}>GARMENT</Text>
+                  {garment ? (
+                    <View>
+                      <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
+                        accessibilityRole="button" accessibilityLabel="Change the garment" accessibilityHint="Pick another garment from this device">
+                        <Image source={{ uri: garment.dataUri }} style={s.workImg} resizeMode="contain" accessibilityLabel="The garment" />
+                      </TouchableOpacity>
+                      {!generating && (
+                        <ImageActions actions={[
+                          { icon: 'swap', label: 'Change garment', onPress: uploadGarment },
+                          { icon: 'trash', label: 'Remove garment', onPress: removeGarment },
+                        ]} />
+                      )}
+                    </View>
+                  ) : (
+                    <TouchableOpacity style={[s.workImg, s.workEmpty, s.choose]} onPress={uploadGarment} {...hoverProps('card')} accessibilityRole="button" accessibilityLabel="Upload garment">
+                      <Icon name="gallery" size={32} color={Colors.primaryDark} />
+                      <Text style={s.chooseText}>Upload garment</Text>
+                    </TouchableOpacity>
+                  )}
+                  {garment && (
+                    <Field
+                      value={garment.name ?? ''}
+                      onChangeText={(t) => setGarment({ ...garment, name: t })}
+                      placeholder="Product or brand (optional)"
+                      containerStyle={{ marginTop: 0 }}
+                      accessibilityLabel="Product or brand"
+                    />
+                  )}
+                </View>
+                <View style={s.workCol}>
+                  <View style={s.colHead}>
+                    <Text style={[s.colLabel, { flexShrink: 1 }]} numberOfLines={1}>{customer ? customer.customerName.toUpperCase() : 'CHOOSE CUSTOMER'}</Text>
+                    <StoreHelp />
+                  </View>
+                  {customer ? (
+                    <View>
+                      <TouchableOpacity onPress={() => setPickerOpen(true)} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
+                        accessibilityRole="button" accessibilityLabel={`Change customer (now ${customer.customerName})`}>
+                        {customer.photoUrl
+                          ? <Image source={{ uri: customer.photoUrl }} style={s.workImg} resizeMode="contain" accessibilityLabel={customer.customerName} />
+                          : <View style={[s.workImg, s.workEmpty]}><Initials name={customer.customerName} size={44} /><Text style={s.muted}>No photo yet</Text></View>}
+                      </TouchableOpacity>
+                      {!generating && (
+                        <ImageActions actions={[
+                          { icon: 'swap', label: 'Change customer', onPress: () => setPickerOpen(true) },
+                          { icon: 'close', label: 'Clear customer', onPress: clearCustomer },
+                        ]} />
+                      )}
+                    </View>
+                  ) : foldersError && folders.length === 0 ? (
+                    <View style={[s.workImg, s.workEmpty, { padding: Space.base }]}>
+                      <Notice tone="error" text="Couldn’t load customers. Check the connection." actionLabel="Retry" onAction={loadFolders} />
+                    </View>
+                  ) : (
+                    // With a garment up and no customer yet, the customers are listed
+                    // right here: one tap picks one, no sheet to open first.
+                    <CustomerListInline
+                      folders={folders}
+                      loading={foldersLoading}
+                      onPick={onPick}
+                      onNewCustomer={() => router.push('/store/new-customer')}
+                      disabled={generating}
+                    />
+                  )}
+                </View>
+              </View>
+            )}
 
             {phase === 'idle' && customer && !garment && (
               <View style={s.stack}>
@@ -537,9 +615,10 @@ export default function StoreHomeScreen() {
               <View key={title} style={s.step}>
                 <Text style={s.stepNum}>{i + 1}</Text>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <View style={s.colHead}>
+                  <View style={[s.colHead, s.stepHead]}>
                     <Text style={s.stepTitle}>{title}</Text>
-                    {i === 0 && <StoreHelp />}
+                    {/* Overhangs the line rather than making this step taller than the others. */}
+                    {i === 0 && <StoreHelp style={{ marginVertical: -6 }} />}
                   </View>
                   <Text style={s.muted}>{body}</Text>
                 </View>
@@ -582,9 +661,9 @@ const HELP_STEPS: [string, string][] = [
 ]
 
 /** The "?" on this page: the steps, and what makes a good customer photo. */
-function StoreHelp() {
+function StoreHelp({ style }: { style?: StyleProp<ViewStyle> }) {
   return (
-    <HelpButton title="How a try-on works" label="How it works">
+    <HelpButton title="How a try-on works" label="How it works" style={style}>
       <HelpSteps steps={HELP_STEPS} />
       <PhotoGuide who="customer" />
     </HelpButton>
@@ -721,6 +800,15 @@ const s = themed(() => StyleSheet.create({
   chipName: { ...Typography.caption, ...Weight.medium, color: Colors.text, textAlign: 'center' },
 
   work: { padding: Space.lg, gap: Space.lg },
+  narrowStack: { gap: Space.lg },
+  narrowRow: { flexDirection: 'row', gap: Space.base, alignItems: 'flex-start' },
+  narrowImg: { width: 112, aspectRatio: 3 / 4, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
+  narrowSide: { flex: 1, minWidth: 0, gap: Space.sm },
+  narrowBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
+  narrowName: { ...Typography.h3 },
+  narrowEmpty: { height: 112, borderRadius: Radius.lg },
+  narrowList: { aspectRatio: undefined, height: 320 },
+  colLabelNarrow: { fontSize: 13, lineHeight: 18 },
   workRow: { flexDirection: 'row', gap: Space.base },
   workCol: { flex: 1, minWidth: 0, gap: Space.sm },
   colLabel: { ...Typography.label },
@@ -756,8 +844,9 @@ const s = themed(() => StyleSheet.create({
   sizeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.lg },
   sizeBig: { ...Typography.numeral, fontSize: 64, lineHeight: 70 },
 
-  steps: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.lg },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: Space.lg, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.lg },
   step: { flexBasis: 240, flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
+  stepHead: { minHeight: 20 },
   stepNum: {
     width: 30, height: 30, borderRadius: 15, textAlign: 'center', lineHeight: 30, overflow: 'hidden',
     backgroundColor: Colors.secondary, color: Colors.onSecondary, ...Weight.semibold, fontSize: 13,

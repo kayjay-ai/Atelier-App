@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { LinearGradient } from 'expo-linear-gradient'
+import Svg, { Path } from 'react-native-svg'
 import { create } from 'zustand'
 import { router, usePathname, useFocusEffect } from 'expo-router'
 import { Colors, Typography, Space, Radius, Gradient, Shadow, Layout, Weight, FONT_DISPLAY, themed, useTheme, currentScheme } from './theme'
@@ -52,6 +53,14 @@ export function hoverProps(kind: HoverKind, tip?: string, at: 'below' | 'above' 
   if (!web) return {}
   // data-tipat (one word: no camelCase-to-dash guesswork in the CSS selector).
   return { dataSet: tip ? { hover: kind, tip, tipat: at } : { hover: kind } }
+}
+
+/**
+ * A paragraph's last two words joined by a no-break space, so a line never ends
+ * with one word alone on it (on the web, in the apps, at any width).
+ */
+export function noWidow(text: string): string {
+  return text.replace(/\s+(\S+)\s*$/, '\u00A0$1')
 }
 
 // ─── Leaving with unsaved changes ─────────────────────────────────────────────
@@ -105,7 +114,7 @@ export function useReducedMotion(): boolean {
 // Thin-line MaterialCommunityIcons matching the reference. Reference semantic
 // names here — never the raw glyph — so the icon set stays swappable in one place.
 const ICON = {
-  tryOn:    'tshirt-crew-outline', // a garment: the Try On tab and "Try it on"
+  tryOn:    'tshirt-crew-outline', // drawn by TryOnGlyph (a T-shirt in corner brackets); the font's glyph is the fallback name
   style:    'hanger',
   premium:  'diamond-stone',
   profile:  'account',
@@ -191,34 +200,29 @@ export function Icon({
   name, size = 22, color = Colors.text, style,
 }: { name: IconName; size?: number; color?: string; style?: StyleProp<TextStyle> }) {
   useTheme()
+  if (name === 'tryOn') return <TryOnGlyph size={size} color={color} style={style} />
   return <MaterialCommunityIcons name={ICON[name] as any} size={size} color={color} style={style} />
 }
 
-// ─── Wordmark ────────────────────────────────────────────────────────────────
-// QUASAR'S over ATELIER. One component, so every header and sign-in page sets
-// it identically.
-export function Wordmark({ size = 'md', tone = 'dark', align = 'center', suffix }: {
-  size?: 'sm' | 'md' | 'lg'; tone?: 'dark' | 'light'; align?: 'left' | 'center'; suffix?: string
-}) {
-  useTheme()
-  const mark = size === 'lg' ? 40 : size === 'md' ? 30 : 22
+/**
+ * The try-on mark: a T-shirt in a camera's corner brackets, a pointer at its
+ * hem (the Try On tab, "Try it on"). Drawn here: the icon font has no such glyph.
+ */
+function TryOnGlyph({ size, color, style }: { size: number; color: string; style?: StyleProp<TextStyle> }) {
+  const line = { stroke: color, strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' }
   return (
-    <View style={{ alignItems: align === 'center' ? 'center' : 'flex-start' }} accessibilityRole="header" accessibilityLabel={`Quasar's Atelier${suffix ? `, ${suffix}` : ''}`}>
-      <Text style={[w.sub, { fontSize: size === 'sm' ? 9 : 10, color: tone === 'light' ? Colors.primaryLight : Colors.accentInk }]}>
-        QUASAR’S{suffix ? `  ·  ${suffix.toUpperCase()}` : ''}
-      </Text>
-      <Text {...displayProps(mark)} style={[w.mark, { fontSize: mark, lineHeight: mark * 1.1, letterSpacing: mark * 0.2, color: tone === 'light' ? Colors.textOnDark : Colors.text }]}>
-        ATELIER
-      </Text>
+    <View style={[{ width: size, height: size }, style as StyleProp<ViewStyle>]} accessibilityElementsHidden importantForAccessibility="no">
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        {/* The corner brackets. */}
+        <Path d="M2.75 7V2.75H7M17 2.75h4.25V7M2.75 17v4.25H7M21.25 17v4.25H18.6" {...line} />
+        {/* The T-shirt: shoulders, short sleeves, a round neck. */}
+        <Path d="M9.6 5.4 6.2 7.1 5 10.3l2.6.9v6.4h8.8v-6.4l2.6-.9-1.2-3.2-3.4-1.7c-.3 1.3-1.3 2.1-2.4 2.1S9.9 6.7 9.6 5.4Z" {...line} />
+        {/* The pointer, resting on the hem. */}
+        <Path d="m13.4 15.9 4 1.6-1.65.65 1.3 2.2-.8.5-1.3-2.2-1.1 1.3Z" fill={color} stroke={color} strokeWidth={0.6} strokeLinejoin="round" />
+      </Svg>
     </View>
   )
 }
-
-const w = themed(() => StyleSheet.create({
-  sub:  { ...Weight.semibold, letterSpacing: 3.5, lineHeight: 14 },
-  // letterSpacing adds space after the last letter too; pull it back so the mark centres.
-  mark: { fontFamily: FONT_DISPLAY, marginRight: -6 },
-}))
 
 /**
  * The logo at the top left of each app, made a link to that app's home page.
@@ -254,7 +258,18 @@ export function Title({ children, size = 'h1', tone = 'dark', align, style, numb
   useTheme()
   const base = Typography[size]
   const small = Math.round(base.fontSize * 0.8)
-  const words = children.split(/(\s+)/)
+  // The last two words are held together (noWidow), so a title that wraps never
+  // leaves one word alone on its last line; each still starts with a capital.
+  const words = noWidow(children).split(/( +)/)
+  const word = (w: string, key: number) => {
+    const rest = w.slice(1).toUpperCase()
+    return (
+      <Text key={key}>
+        {w[0]?.toUpperCase()}
+        {!!rest && <Text style={{ fontSize: small }}>{rest}</Text>}
+      </Text>
+    )
+  }
   return (
     <Text
       {...displayProps(base.fontSize)}
@@ -264,13 +279,9 @@ export function Title({ children, size = 'h1', tone = 'dark', align, style, numb
     >
       {words.map((part, i) => {
         if (!part.trim()) return part
-        const first = part[0].toUpperCase()
-        const rest = part.slice(1).toUpperCase()
-        return (
-          <Text key={i}>
-            {first}
-            {!!rest && <Text style={{ fontSize: small }}>{rest}</Text>}
-          </Text>
+        const pair = part.split('\u00A0')
+        return pair.length === 1 ? word(part, i) : (
+          <Text key={i}>{pair.flatMap((w, j) => (j ? ['\u00A0', word(w, j)] : [word(w, j)]))}</Text>
         )
       })}
     </Text>
@@ -655,8 +666,8 @@ export function Notice({ tone = 'error', title, text, actionLabel, onAction, onC
     <View style={[n.box, { backgroundColor: c.bg }, style]} accessibilityRole={tone === 'error' ? 'alert' : undefined} accessibilityLiveRegion="polite">
       <Icon name={c.icon} size={18} color={c.fg} style={{ marginTop: 1 }} />
       <View style={{ flex: 1, gap: 2 }}>
-        {!!title && <Text style={[n.title, { color: c.fg }]}>{title}</Text>}
-        <Text style={[n.text, { color: tone === 'info' ? Colors.text : c.fg }]}>{text}</Text>
+        {!!title && <Text style={[n.title, { color: c.fg }]}>{noWidow(title)}</Text>}
+        <Text style={[n.text, { color: tone === 'info' ? Colors.text : c.fg }]}>{noWidow(text)}</Text>
         {actionLabel && onAction && (
           <TouchableOpacity onPress={onAction} accessibilityRole="button" {...hoverProps('link')} style={{ alignSelf: 'flex-start', marginTop: Space.xs }}>
             <Text style={[n.action, { color: c.fg }]}>{actionLabel}</Text>
@@ -1059,7 +1070,7 @@ export function EmptyState({ icon, title, body, action, secondary, tone = 'light
         </View>
       )}
       <Text style={[es.title, dark && { color: Colors.textOnDark }]}>{title}</Text>
-      {!!body && <Text style={[es.body, dark && { color: Colors.textOnDarkMuted }]}>{body}</Text>}
+      {!!body && <Text style={[es.body, dark && { color: Colors.textOnDarkMuted }]}>{noWidow(body)}</Text>}
       {action && (
         <PillButton label={action.label} icon={action.icon} onPress={action.onPress} size="md"
           variant={dark ? 'gold' : 'secondary'} style={{ marginTop: Space.sm, minWidth: 200 }} />
@@ -1097,10 +1108,10 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
   const column = [{ width: '100%' as const, maxWidth: Layout[width] + gutter * 2, alignSelf: 'center' as const, paddingHorizontal: gutter, gap }, contentStyle]
   // In dark mode a dark page is simply the page: the stage colour is for cards.
   const bg = { backgroundColor: tone === 'dark' && currentScheme() === 'light' ? Colors.bgDark : Colors.bg }
-  if (!scroll) return <View style={[{ flex: 1 }, bg, style]}><View style={[column, { flex: 1, paddingTop: Space.lg }]}>{children}</View></View>
+  if (!scroll) return <View style={[{ flex: 1 }, bg, style]}><View style={[column, { flex: 1, paddingTop: Space.base }]}>{children}</View></View>
   return (
     <ScrollView style={[{ flex: 1 }, bg, style]}
-      contentContainerStyle={[{ paddingTop: Space.lg, paddingBottom: Space.xxl + Space.lg }, column, footer ? pg.withFooter : null]}
+      contentContainerStyle={[{ paddingTop: Space.base, paddingBottom: Space.xxl }, column, footer ? pg.withFooter : null]}
       keyboardShouldPersistTaps="handled" {...rest}>
       {footer ? (
         <>
@@ -1115,7 +1126,7 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
 
 const pg = themed(() => StyleSheet.create({
   withFooter: { flexGrow: 1, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
+  footer: { marginTop: 'auto', paddingTop: Space.lg },
 }))
 
 /** The top of a page: small-caps title, a line of context, actions on the right. */
@@ -1124,7 +1135,7 @@ export function PageHeader({ title, subtitle, actions, back, tone = 'dark', styl
   tone?: 'dark' | 'light'; style?: StyleProp<ViewStyle>
 }) {
   useTheme()
-  const sub = !!subtitle && <Text style={[ph.sub, tone === 'light' && { color: Colors.textOnDarkMuted }]}>{subtitle}</Text>
+  const sub = !!subtitle && <Text style={[ph.sub, tone === 'light' && { color: Colors.textOnDarkMuted }]}>{noWidow(subtitle)}</Text>
   return (
     <View style={[ph.wrap, style]}>
       {back && <TextLink label={back.label} icon="back" tone={tone === 'light' ? 'light' : 'muted'} onPress={back.onPress} style={{ alignSelf: 'flex-start' }} />}
@@ -1145,7 +1156,7 @@ export function PageHeader({ title, subtitle, actions, back, tone = 'dark', styl
 }
 
 const ph = themed(() => StyleSheet.create({
-  wrap:    { gap: Space.sm },
+  wrap:    { gap: Space.xs },
   row:     { flexDirection: 'row', alignItems: 'center', gap: Space.base, flexWrap: 'wrap' },
   grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 0 },
   sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620 },
@@ -1353,14 +1364,25 @@ export function toast(text: string, opts: { tone?: ToastTone; title?: string; ac
 }
 const dropToast = (id: number) => useToasts.setState((s) => ({ items: s.items.filter((x) => x.id !== id) }))
 
-export function ToastHost() {
+// A modal (a drawer, a sheet) covers the app and the root host under it, so it
+// carries its own <ToastHost inModal />: while one is open, toasts show there,
+// on top, and the root host stays empty (never twice, never under a shade).
+const useModalHosts = create<{ open: number }>()(() => ({ open: 0 }))
+
+export function ToastHost({ inModal = false }: { inModal?: boolean }) {
   useTheme()
   const items = useToasts((s) => s.items)
+  const modalHosts = useModalHosts((s) => s.open)
+  useEffect(() => {
+    if (!inModal) return
+    useModalHosts.setState((st) => ({ open: st.open + 1 }))
+    return () => useModalHosts.setState((st) => ({ open: Math.max(0, st.open - 1) }))
+  }, [inModal])
   // Above the bottom tab bar on phones and tablets.
   const desktop = useDesktopLayout()
-  if (!items.length) return null
+  if (!items.length || (!inModal && modalHosts > 0)) return null
   return (
-    <View style={[t.wrap, { bottom: desktop ? Space.xl : 104, pointerEvents: 'box-none' }]}>
+    <View style={[t.wrap, { bottom: desktop || inModal ? Space.xl : 104, pointerEvents: 'box-none' }]}>
       {items.map((it) => (
         <View key={it.id} style={t.toast} accessibilityLiveRegion="polite" accessibilityRole={it.tone === 'error' ? 'alert' : undefined}>
           <Icon name={it.tone === 'error' ? 'alert' : it.tone === 'info' ? 'info' : 'success'} size={18}
@@ -1430,7 +1452,7 @@ export function DialogHost() {
       <View style={dg.scrim}>
         <View style={dg.dialog} accessibilityRole="alert" accessibilityViewIsModal>
           <Title size="h2">{req.title}</Title>
-          {!!req.body && <Text style={dg.body}>{req.body}</Text>}
+          {!!req.body && <Text style={dg.body}>{noWidow(req.body)}</Text>}
           {req.input && (
             <Field
               label={req.input.label} value={value} onChangeText={(v) => { setValue(v); setErr(null) }}
@@ -1468,6 +1490,7 @@ export function Sheet({ visible, title, onClose, children, width = 520, closeDis
           {children}
         </View>
       </View>
+      <ToastHost inModal />
     </Modal>
   )
 }

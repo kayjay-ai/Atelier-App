@@ -1,12 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
 import type { OwnerStoreStatus } from '../../lib/api'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
-import { Icon, Sheet, UnderlineTabs, hoverProps } from '../../lib/ui'
+import { Icon, Sheet, UnderlineTabs, hoverProps, isTouchDevice } from '../../lib/ui'
 import { Pill, StatusPill } from './kit'
 
 // ─── The owner's "?" help: store statuses, invites and credits ────────────────
-// A round "?" button for a page header; it opens one sheet with three tabs. The
+// The round "?" every page uses (as HelpButton: filled ink, bigger for a finger)
+// in a page header; it opens one sheet with three tabs. The
 // words follow the rules they explain: the statuses come from the
 // b2b_owner_stores view (owner-portal.sql), the invite from b2b_store_invites
 // (single use, 7 days), the credits from GLOSSARY.md. Change them together.
@@ -34,14 +35,15 @@ export function OwnerHelpButton({ topic = 'statuses' }: { topic?: HelpTopic }) {
   useTheme()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<HelpTopic>(topic)
+  const touch = useMemo(isTouchDevice, [])
   return (
     <>
       <TouchableOpacity
-        style={x.button} onPress={() => { setTab(topic); setOpen(true) }}
+        style={[x.button, touch && x.buttonTouch]} onPress={() => { setTab(topic); setOpen(true) }} hitSlop={12}
         accessibilityRole="button" accessibilityLabel="Help: statuses, invites and credits"
         {...hoverProps('icon', 'Help', 'below')}
       >
-        <Icon name="helpCircle" size={20} color={Colors.secondary} />
+        <Icon name="help" size={touch ? 16 : 12} color={Colors.onSecondary} />
       </TouchableOpacity>
       <Sheet visible={open} title="How your stores work" onClose={() => setOpen(false)} width={560}>
         <UnderlineTabs options={TOPICS} value={tab} onChange={setTab} accessibilityLabel="Help topic" />
@@ -158,9 +160,10 @@ function Note({ children }: { children: ReactNode }) {
 
 const x = themed(() => StyleSheet.create({
   button: {
-    width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1.5, borderColor: Colors.border, backgroundColor: Colors.bgCard,
+    width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.secondary,
   },
+  buttonTouch: { width: 28, height: 28, borderRadius: 14 },
   body: { gap: Space.md, paddingTop: Space.sm, paddingBottom: Space.xs },
   lead: { ...Typography.bodySmall, color: Colors.textMuted },
   heading: { ...Typography.label, color: Colors.text, marginTop: Space.sm },

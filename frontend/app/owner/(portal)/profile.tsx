@@ -18,15 +18,22 @@ import { Banner, Btn, Card, Field, PasswordChecklist, PasswordField, Pill, Skele
 
 // ─── Profile: who the owner is, their organization, security, notifications ──
 
+/**
+ * A label (with an optional note) and its value. Side by side where there's
+ * room; on a phone the value goes under the label, full width, so a long email
+ * or ID never runs into the words beside it.
+ */
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: string }) {
   useTheme()
+  const { width } = useWindowDimensions()
+  const stacked = width < 600
   return (
-    <View style={p.row}>
-      <View style={{ flex: 1 }}>
+    <View style={[p.row, stacked && p.rowStacked]}>
+      <View style={stacked ? null : { flex: 1, minWidth: 0 }}>
         <Text style={p.rowLabel}>{label}</Text>
         {!!note && <Text style={p.note}>{note}</Text>}
       </View>
-      <View style={p.rowValue}>{children}</View>
+      <View style={[p.rowValue, stacked && p.rowValueStacked]}>{children}</View>
     </View>
   )
 }
@@ -555,7 +562,9 @@ const p = themed(() => StyleSheet.create({
     borderTopWidth: 1, borderTopColor: Colors.borderSubtle,
   },
   rowLabel: { ...Typography.bodySmall, color: Colors.textMuted },
-  rowValue: { flexShrink: 1, alignItems: 'flex-end', maxWidth: '60%' },
+  rowValue: { flexShrink: 1, minWidth: 0, alignItems: 'flex-end', maxWidth: '60%' },
+  rowStacked: { flexDirection: 'column', alignItems: 'stretch', gap: Space.xs },
+  rowValueStacked: { alignItems: 'flex-start', maxWidth: '100%' },
   value: { ...Typography.bodySmall, ...Weight.semibold, textAlign: 'right' },
   note: { ...Typography.caption },
   mono: { ...Typography.bodySmall, ...Weight.semibold, letterSpacing: 0.5 },

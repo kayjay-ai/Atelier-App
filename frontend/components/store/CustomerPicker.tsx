@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { View, Text, FlatList, Image, Pressable, ScrollView, StyleSheet } from 'react-native'
+import { View, Text, FlatList, Image, Pressable, ScrollView, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import { EmptyState, Icon, Initials, PillButton, SearchField, Sheet, Skeleton, hoverProps } from '../../lib/ui'
 import { timeAgo, phoneMatches, SEARCH_INPUT_PROPS } from '../../lib/b2b'
@@ -77,12 +77,14 @@ const SEARCH_FROM = 6
  * try-on card once a garment is up: one tap picks the customer, no sheet to
  * open first. Newest first, with search when the list is long.
  */
-export function CustomerListInline({ folders, loading, onPick, onNewCustomer, disabled }: {
+export function CustomerListInline({ folders, loading, onPick, onNewCustomer, disabled, style }: {
   folders: CustomerFolder[]
   loading: boolean
   onPick: (folder: CustomerFolder) => void
   onNewCustomer: () => void
   disabled?: boolean
+  /** Replaces the picture-sized box (3:4) with another size, e.g. a fixed height on a phone. */
+  style?: StyleProp<ViewStyle>
 }) {
   useTheme()
   const [query, setQuery] = useState('')
@@ -90,14 +92,14 @@ export function CustomerListInline({ folders, loading, onPick, onNewCustomer, di
 
   if (loading) {
     return (
-      <View style={[s.inline, { padding: Space.sm, gap: Space.sm }]}>
+      <View style={[s.inline, style, { padding: Space.sm, gap: Space.sm }]}>
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={56} radius={Radius.md} />)}
       </View>
     )
   }
   if (folders.length === 0) {
     return (
-      <View style={[s.inline, s.inlineEmpty]}>
+      <View style={[s.inline, style, s.inlineEmpty]}>
         <Icon name="newCustomer" size={28} color={Colors.primaryDark} />
         <Text style={s.emptyText}>No customers yet. Every try-on is saved into a customer’s folder.</Text>
         <PillButton label="New customer" icon="plus" size="sm" onPress={onNewCustomer} />
@@ -105,7 +107,7 @@ export function CustomerListInline({ folders, loading, onPick, onNewCustomer, di
     )
   }
   return (
-    <View style={s.inline}>
+    <View style={[s.inline, style]}>
       {folders.length >= SEARCH_FROM && (
         <View style={s.inlineSearch}>
           <SearchField value={query} onChangeText={setQuery} placeholder="Search name or phone" tone="light" {...SEARCH_INPUT_PROPS} />
@@ -157,8 +159,8 @@ const s = themed(() => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingVertical: Space.xs, paddingHorizontal: Space.sm,
     borderRadius: Radius.md,
   },
-  inlineThumb: { width: 36, height: 48, borderRadius: Radius.sm, backgroundColor: Colors.bgSubtle },
-  inlineName: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.text },
+  inlineThumb: { width: 40, height: 54, borderRadius: Radius.sm, backgroundColor: Colors.bgSubtle },
+  inlineName: { ...Typography.body, ...Weight.semibold, color: Colors.text },
   inlineNew: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space.xs,
     paddingVertical: Space.md, borderTopWidth: 1, borderTopColor: Colors.borderSubtle,

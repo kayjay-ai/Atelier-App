@@ -50,7 +50,15 @@ export function AccountGate() {
 const muted = () => [Typography.bodySmall, { color: Colors.textMuted }]
 
 function SignOut() {
-  return <TextLink label="Sign out" onPress={() => { auth.signOut() }} style={{ alignSelf: 'center' }} />
+  async function signOut() {
+    const ok = await confirmDialog({
+      title: 'Sign out?',
+      body: 'You can sign back in any time with your email.',
+      confirmLabel: 'Sign out',
+    })
+    if (ok) await auth.signOut()
+  }
+  return <TextLink label="Sign out" onPress={signOut} style={{ alignSelf: 'center' }} />
 }
 
 // ─── Date of birth (missing, or under 18) ─────────────────────────────────────

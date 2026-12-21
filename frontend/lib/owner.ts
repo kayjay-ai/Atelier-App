@@ -1,9 +1,11 @@
 import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Platform, Share } from 'react-native'
 import { auth } from './auth'
 import {
   ApiError, fetchOwnerMe, fetchOwnerUnread, ownerLogout,
-  type OwnerProfile, type OwnerSessionTokens, type OwnerStoreStatus, type OwnerNotificationCategory,
+  type AddStoreInput, type OwnerProfile, type OwnerSessionTokens, type OwnerStoreStatus, type OwnerNotificationCategory,
 } from './api'
 import { Colors } from './theme'
 import type { IconName } from './ui'
@@ -70,10 +72,31 @@ export async function adoptOwnerSession(s: OwnerSessionTokens) {
   useOwnerStore.setState({ status: 'idle' })
 }
 
+// The Add Store form as the owner left it, kept on this device per owner, so
+// leaving the page (or closing the browser) doesn't lose it. Sending the
+// invite, Clear, or logging out drops it.
+interface AddStoreDraftState {
+  drafts: Record<string, AddStoreInput>
+  save: (ownerId: string, form: AddStoreInput | null) => void
+}
+
+export const useAddStoreDraft = create<AddStoreDraftState>()(persist((set) => ({
+  drafts: {},
+  save: (ownerId, form) => set(({ drafts }) => {
+    const { [ownerId]: _old, ...rest } = drafts
+    return { drafts: form ? { ...rest, [ownerId]: form } : rest }
+  }),
+}), {
+  name: 'atelier.owner.addStoreDraft',
+  storage: createJSONStorage(() => AsyncStorage),
+}))
+
 /** Log out: the API ends the session, then this device forgets it. */
 export async function signOutOwner() {
+  const ownerId = useOwnerStore.getState().me?.owner.id
   try { await ownerLogout() } catch {}
   await auth.signOut({ scope: 'local' })
+  if (ownerId) useAddStoreDraft.getState().save(ownerId, null)
   useOwnerStore.getState().clear()
 }
 

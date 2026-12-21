@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } from 'react-native'
+import { View, Text, StyleSheet, Animated, Easing, Platform } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useProfileStore, photoKeyOf } from '../../lib/store'
 import { fetchColorAnalysis, fetchStyleAnalysis } from '../../lib/api'
@@ -8,7 +8,7 @@ import { upsertProfile } from '../../lib/cloud'
 import { imageToDataUri } from '../../lib/dataUri'
 import { isFallback, isRetryable } from '../../lib/aiOutcome'
 import { Colors, Typography, Space, Radius, Weight, Shadow, themed, useTheme } from '../../lib/theme'
-import { EmptyState, Icon, Notice, Page, PillButton, Title, useReducedMotion } from '../../lib/ui'
+import { EmptyState, Icon, Notice, Page, PillButton, Title, noWidow, useReducedMotion } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { swatchHex } from '../../lib/swatch'
 import type { ColorSwatch, StyleReport } from '../../lib/types'
@@ -38,13 +38,22 @@ function useBreathingShimmer() {
   return anim
 }
 
-/** Colour circles with their names underneath (docs/design/5.svg). */
+/**
+ * Colour circles with their names underneath (docs/design/5.svg), on a grid:
+ * every cell is the same width, so the circles of each palette line up in the
+ * same columns, and a short last row starts at the left.
+ */
+const SWATCH_MIN = 84
+const SWATCH_GAP = Space.sm
 function SwatchList({ colors, faded }: { colors: ColorSwatch[]; faded?: boolean }) {
   useTheme()
+  const [width, setWidth] = useState(0)
+  const cols = Math.max(1, Math.floor((width + SWATCH_GAP) / (SWATCH_MIN + SWATCH_GAP)))
+  const cell = width ? Math.floor((width - SWATCH_GAP * (cols - 1)) / cols) : SWATCH_MIN
   return (
-    <View style={s.swatchGrid}>
+    <View style={s.swatchGrid} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {(colors ?? []).filter((c) => swatchHex(c?.hex)).map((c) => (
-        <View key={c.name} style={s.swatchItem} accessible accessibilityLabel={`${c.name}${c.why ? `. ${c.why}` : ''}`}>
+        <View key={c.name} style={[s.swatchItem, { width: cell }]} accessible accessibilityLabel={`${c.name}${c.why ? `. ${c.why}` : ''}`}>
           <View style={[s.swatchDot, { backgroundColor: swatchHex(c.hex) }, faded && s.swatchDotAvoid]} />
           <Text style={s.swatchName}>{c.name}</Text>
           {!!c.why && <Text style={s.swatchWhy}>{c.why}</Text>}
@@ -152,7 +161,7 @@ export default function StyleScreen() {
     <Page tone="dark" width="reading" gap={Space.lg} footer={<LegalFooter tone="dark" />}>
       <View style={{ gap: Space.md }}>
         <Title tone="light">Reveal Your Style</Title>
-        <Text style={s.pageSub}>Colours, cuts and looks that suit you — read from your photo.</Text>
+        <Text style={s.pageSub}>{noWidow('Colours, cuts and looks that suit you — read from your photo.')}</Text>
       </View>
 
       {!hasPhoto ? (
@@ -181,8 +190,8 @@ export default function StyleScreen() {
       ) : (
         <View style={s.refreshRow}>
           {photoChanged && !loading && (
-            <Notice tone="info" title="Your photo has changed"
-              text="This report was read from your earlier photo. Refresh your Style report to see what suits you in the new one."
+            <Notice tone="info" title="Refresh your Style report?"
+              text="Your photo has changed since this report was made. Refresh it to see what suits you in the new photo."
               style={s.notice0} />
           )}
           <PillButton label="Refresh my style" icon="style" variant="gold" size="md" loading={loading} onPress={styleMe} />
@@ -203,11 +212,11 @@ export default function StyleScreen() {
               <Icon name="check" size={16} color={Colors.success} />
               <Text style={[s.groupTitle, { color: Colors.success }]}>CHOOSE</Text>
             </View>
-            <Text style={s.subLabel}>YOUR PALETTE</Text>
+            <Text style={s.subLabel} accessibilityRole="header">Your palette</Text>
             <SwatchList colors={color.flatteringColors} />
             {!!style?.palettes?.length && style.palettes.map((p) => (
               <View key={p.name} style={{ gap: Space.sm }}>
-                <Text style={s.subLabel}>{p.name.toUpperCase()}</Text>
+                <Text style={s.subLabel} accessibilityRole="header">{p.name}</Text>
                 <SwatchList colors={p.colors} />
               </View>
             ))}
@@ -303,18 +312,19 @@ const s = themed(() => StyleSheet.create({
   subhead:   { ...Typography.bodySmall, ...Weight.medium, color: Colors.accentInk, textTransform: 'capitalize', marginTop: -Space.sm },
   body:      { ...Typography.body, flex: 1 },
   bodySmall: { ...Typography.bodySmall, color: Colors.textMuted },
-  sectionLabel:   { ...Typography.label, color: Colors.text, marginTop: Space.sm },
+  sectionLabel:   { ...Typography.label, fontSize: 13, lineHeight: 18, letterSpacing: 1.4, color: Colors.text, marginTop: Space.sm },
   // Colours to choose, then (set apart) colours to avoid.
   group:      { gap: Space.sm, marginTop: Space.sm },
   groupAvoid: { paddingTop: Space.base, borderTopWidth: 1, borderTopColor: Colors.border },
   groupHead:  { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
-  groupTitle: { ...Typography.label, fontSize: 13, letterSpacing: 1.4 },
-  subLabel:   { ...Typography.label, color: Colors.textMuted, marginTop: Space.xs },
+  // CHOOSE / AVOID, then each palette's name under it: clear steps down from the card's heading.
+  groupTitle: { ...Typography.label, fontSize: 14, lineHeight: 18, letterSpacing: 1.6 },
+  subLabel:   { ...Typography.h3, color: Colors.text, textTransform: 'capitalize', marginTop: Space.sm },
   narrativeLabel: { ...Typography.label, color: Colors.accentInk },
   divider:   { height: 1.5, backgroundColor: Colors.primary, opacity: 0.6, marginVertical: Space.xs },
 
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: Space.sm },
-  swatchItem: { flexBasis: 76, flexGrow: 1, maxWidth: 140, alignItems: 'center', gap: 6 },
+  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: SWATCH_GAP },
+  swatchItem: { alignItems: 'center', gap: 6 },
   swatchDot:  { width: 60, height: 60, borderRadius: 30, borderWidth: 1, borderColor: Colors.border },
   swatchDotAvoid: { opacity: 0.85 },
   swatchName: { ...Typography.bodySmall, textAlign: 'center' },

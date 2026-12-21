@@ -4,11 +4,12 @@ import { Tabs } from 'expo-router/js-tabs'
 import { View, StyleSheet } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors, Space, themed, useTheme } from '../../lib/theme'
-import { AppTabBar, CreditPill, Wordmark, tabScreenOptions, useDesktopLayout, type TabItem, HomeLink } from '../../lib/ui'
+import { AppTabBar, CreditPill, tabScreenOptions, useDesktopLayout, type TabItem, HomeLink } from '../../lib/ui'
 import { useAccountStore } from '../../lib/account'
 import { useMembershipStore, useProfileStore, isPremium, creditsLeft } from '../../lib/store'
 import { auth } from '../../lib/auth'
 import { AccountGate } from '../../components/AccountGate'
+import { BrandLockup } from '../../components/BrandLockup'
 
 // ─── B2C consumer app shell (spec §3) ─────────────────────────────────────────
 // Tabs: Try On · Style · Premium · History · Profile. Phones and tablets: the
@@ -47,7 +48,8 @@ function B2CHeader({ signedIn }: { signedIn: boolean }) {
   return (
     <SafeAreaView edges={['top']} style={h.safe}>
       <View style={h.row}>
-        <View style={{ flex: 1, alignItems: 'flex-start' }}><HomeLink home="/" to="/(tabs)" label="Atelier home"><Wordmark size="sm" align="left" /></HomeLink></View>
+        {/* A row, so the logo sits at the left edge, centred on the credits pill's line. */}
+        <View style={h.brand}><HomeLink home="/" to="/(tabs)" label="Atelier home"><BrandLockup size="bar" /></HomeLink></View>
         <CreditCounter signedIn={signedIn} />
       </View>
     </SafeAreaView>
@@ -100,7 +102,7 @@ export default function TabLayout() {
           tabBar={(props) => (
             <AppTabBar
               {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom}
-              brand={<HomeLink home="/" to="/(tabs)" label="Atelier home"><Wordmark size="sm" align="left" /></HomeLink>}
+              brand={<HomeLink home="/" to="/(tabs)" label="Atelier home"><BrandLockup size="bar" /></HomeLink>}
               right={<CreditCounter signedIn={!!userId} />}
             />
           )}
@@ -116,4 +118,5 @@ export default function TabLayout() {
 const h = themed(() => StyleSheet.create({
   safe: { backgroundColor: Colors.bg, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   row:  { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md },
+  brand: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
 }))

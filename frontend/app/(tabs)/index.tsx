@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet, Platform, useWindowDimensions } from 'react-native'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet, Platform, Modal, useWindowDimensions } from 'react-native'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { useProfileStore, useGarmentStore, useMembershipStore, useTryOnCacheStore, tryOnCacheKey, isPremium } from '../../lib/store'
@@ -14,7 +14,7 @@ import {
 } from '../../lib/api'
 import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/cloud'
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
-import { Card, Field, Icon, Notice, Page, PillButton, Tag, Title, hoverProps } from '../../lib/ui'
+import { Card, Field, Icon, Notice, Page, PillButton, Tag, Title, hoverProps, noWidow, isTouchDevice } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
 import { PhotoGuide } from '../../components/PhotoGuide'
@@ -64,60 +64,72 @@ const PANELS = [
   { src: '/catalog/oraline-midi-dress.jpg',  label: 'Your fitting', hint: 'Virtually on you' },
 ]
 
+// A real modal, so its shade covers the whole screen, the bottom tab bar too.
+// "Get started" sits under the scrolling part, always in view.
 function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: () => void }) {
   useTheme()
   if (!visible) return null
   return (
-    <View style={[StyleSheet.absoluteFill, m.overlay]} accessibilityViewIsModal>
-      <View style={m.card}>
-        <ScrollView style={{ width: '100%' }} contentContainerStyle={m.scroll} showsVerticalScrollIndicator={false}>
-          <Text style={m.tagline} accessibilityLabel="See. Try. Love.">SEE  ·  TRY  ·  LOVE</Text>
-          <Title size="h2" align="center">How It Works</Title>
-          <Text style={m.sub}>See any piece on yourself before you buy it.</Text>
+    <Modal transparent visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent>
+      <View style={m.overlay} accessibilityViewIsModal>
+        <View style={m.card}>
+          <ScrollView style={m.scrollBox} contentContainerStyle={m.scroll} showsVerticalScrollIndicator={false}>
+            <Text style={m.tagline} accessibilityLabel="See. Try. Love.">SEE  ·  TRY  ·  LOVE</Text>
+            <Title size="h2" align="center">How It Works</Title>
+            <Text style={m.sub}>See any piece on yourself before you buy it.</Text>
 
-          <View style={m.panelRow}>
-            {PANELS.flatMap((p, i) => {
-              const imgSrc = Platform.OS === 'web' ? { uri: p.src } : null
-              const panel = (
-                <View key={`panel-${i}`} style={m.panel}>
-                  {imgSrc
-                    ? <Image source={imgSrc} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
-                    : <View style={[m.panelImg, { backgroundColor: Colors.bgSubtle }]} />}
-                  <Text style={m.panelLabel}>{p.label}</Text>
-                  <Text style={m.panelHint}>{p.hint}</Text>
-                </View>
-              )
-              return i < PANELS.length - 1
-                ? [panel, <Icon key={`arrow-${i}`} name="chevron" size={18} color={Colors.primary} style={m.arrow} />]
-                : [panel]
-            })}
+            <View style={m.panelRow}>
+              {PANELS.flatMap((p, i) => {
+                const imgSrc = Platform.OS === 'web' ? { uri: p.src } : null
+                const panel = (
+                  <View key={`panel-${i}`} style={m.panel}>
+                    {imgSrc
+                      ? <Image source={imgSrc} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
+                      : <View style={[m.panelImg, { backgroundColor: Colors.bgSubtle }]} />}
+                    <Text style={m.panelLabel}>{p.label}</Text>
+                    <Text style={m.panelHint}>{p.hint}</Text>
+                  </View>
+                )
+                return i < PANELS.length - 1
+                  ? [panel, <Icon key={`arrow-${i}`} name="chevron" size={18} color={Colors.primary} style={m.arrow} />]
+                  : [panel]
+              })}
+            </View>
+
+            {/* What makes a good photo of you: the try-on is only as good as it. */}
+            <View style={m.guide}>
+              <Text style={m.guideTitle}>Your photo</Text>
+              <PhotoGuide who="you" />
+            </View>
+          </ScrollView>
+          <View style={m.foot}>
+            <PillButton label="Get started" onPress={onDismiss} size="md" style={{ alignSelf: 'stretch' }} />
           </View>
-
-          {/* What makes a good photo of you: the try-on is only as good as it. */}
-          <View style={m.guide}>
-            <Text style={m.guideTitle}>Your photo</Text>
-            <PhotoGuide who="you" />
-          </View>
-
-          <PillButton label="Get started" onPress={onDismiss} size="md" style={{ alignSelf: 'stretch', marginTop: Space.sm }} />
-        </ScrollView>
+        </View>
       </View>
-    </View>
+    </Modal>
   )
 }
 
 const m = themed(() => StyleSheet.create({
-  overlay: { backgroundColor: Colors.scrim, justifyContent: 'center', alignItems: 'center', padding: Space.base, zIndex: 100 },
+  overlay: { flex: 1, backgroundColor: Colors.scrim, justifyContent: 'center', alignItems: 'center', padding: Space.base },
   card: {
     backgroundColor: Colors.bgCard, borderRadius: Radius.xl, width: '100%', maxWidth: 520, maxHeight: '92%',
     overflow: 'hidden', ...Shadow.pop,
   },
-  scroll:     { padding: Space.lg, paddingTop: Space.xl, alignItems: 'center', gap: Space.sm },
-  tagline:    { ...Typography.label, color: Colors.accentInk, letterSpacing: 3, textAlign: 'center' },
+  // Shrinks to fit, so the pinned footer below always shows.
+  scrollBox:  { width: '100%', flexGrow: 0, flexShrink: 1 },
+  scroll:     { padding: Space.lg, paddingTop: Space.lg, paddingBottom: Space.base, alignItems: 'center', gap: Space.sm },
+  foot: {
+    paddingHorizontal: Space.lg, paddingTop: Space.md, paddingBottom: Space.lg,
+    borderTopWidth: 1, borderTopColor: Colors.borderSubtle, backgroundColor: Colors.bgCard,
+  },
+  // Close to the title it introduces.
+  tagline:    { ...Typography.label, color: Colors.accentInk, letterSpacing: 3, textAlign: 'center', marginBottom: -Space.xs },
   guide:      { alignSelf: 'stretch', gap: Space.md, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base },
   guideTitle: { ...Typography.bodySmall, ...Weight.semibold },
   sub:        { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center' },
-  panelRow:   { flexDirection: 'row', alignItems: 'flex-start', width: '100%', marginVertical: Space.base },
+  panelRow:   { flexDirection: 'row', alignItems: 'flex-start', width: '100%', marginVertical: Space.sm },
   panel:      { flex: 1, alignItems: 'center', gap: 2 },
   panelImg:   { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.md, overflow: 'hidden', backgroundColor: Colors.border, marginBottom: Space.xs },
   panelLabel: { ...Typography.bodySmall, ...Weight.semibold, textAlign: 'center' },
@@ -133,6 +145,7 @@ export default function HomeScreen() {
   const tryOnCache    = useTryOnCacheStore()
   const router        = useRouter()
   const { width }     = useWindowDimensions()
+  const touch         = useMemo(isTouchDevice, [])
 
   // Onboarding: in-memory only (cloud-only — no local persistence). Shown once per
   // app load; dismissed for the rest of the session.
@@ -672,23 +685,23 @@ export default function HomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
-      <Page width={garment ? 'app' : 'reading'} gap={Space.xl} footer={<LegalFooter />}>
+      <Page width={garment ? 'app' : 'reading'} gap={Space.lg} footer={<LegalFooter />}>
         {/* ── The question the app answers ── */}
         <View style={s.header}>
           <View style={s.headerTitleRow}>
             <Title style={{ flexShrink: 1 }}>Found Something You Love?</Title>
             <TouchableOpacity
-              style={s.helpBadge} {...hoverProps('icon')}
+              style={[s.helpBadge, touch && s.helpBadgeTouch]} {...hoverProps('icon', 'How it works')}
               onPress={() => setHasSeenOnboarding(false)}
-              hitSlop={10}
+              hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="How it works"
             >
-              <Icon name="help" size={12} color={Colors.onSecondary} />
+              <Icon name="help" size={touch ? 16 : 12} color={Colors.onSecondary} />
             </TouchableOpacity>
           </View>
           <Text style={s.heroSub}>
-            Show me a design and I’ll tell you how it looks on you, what size to get and whether it’s really yours.
+            {noWidow('Show me a design and I’ll tell you how it looks on you, what size to get and whether it’s really yours.')}
           </Text>
         </View>
 
@@ -707,7 +720,7 @@ export default function HomeScreen() {
         {!garment && (
           <View style={s.intake}>
             <View style={s.uploadCard}>
-              <Icon name="upload" size={44} color={Colors.textOnDark} />
+              <Icon name="upload" size={36} color={Colors.textOnDark} />
               <Text style={s.uploadLabel}>Upload product photo</Text>
               <Text style={s.uploadHint}>A screenshot from any shopping app works</Text>
               <View style={s.uploadBtns}>
@@ -751,7 +764,7 @@ export default function HomeScreen() {
           </View>
         )}
       </Page>
-      {/* ── ONBOARDING OVERLAY ── inline so React 19 event delegation reaches it */}
+      {/* ── How it works ── */}
       <OnboardingModal visible={!hasSeenOnboarding} onDismiss={dismissOnboarding} />
     </View>
   )
@@ -765,16 +778,18 @@ const s = themed(() => StyleSheet.create({
     width: 20, height: 20, borderRadius: 10, marginTop: 10,
     backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center',
   },
-  heroSub: { ...Typography.body, color: Colors.text, maxWidth: 600 },
+  // A finger needs a bigger target; still centred on the capitals.
+  helpBadgeTouch: { width: 28, height: 28, borderRadius: 14, marginTop: 6 },
+  heroSub: { ...Typography.body, color: Colors.text },
 
   intake: { gap: Space.base, width: '100%', maxWidth: 720 },
   uploadCard: {
-    backgroundColor: Colors.bgDark, borderRadius: Radius.xl, paddingVertical: Space.xxl, paddingHorizontal: Space.lg,
-    alignItems: 'center', gap: Space.sm,
+    backgroundColor: Colors.bgDark, borderRadius: Radius.xl, paddingVertical: Space.lg, paddingHorizontal: Space.lg,
+    alignItems: 'center', gap: Space.xs,
   },
-  uploadLabel: { ...Typography.h3, color: Colors.textOnDark, marginTop: Space.sm },
+  uploadLabel: { ...Typography.h3, color: Colors.textOnDark, marginTop: Space.xs },
   uploadHint:  { ...Typography.body, color: Colors.primaryLight, textAlign: 'center' },
-  uploadBtns:  { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Space.sm, marginTop: Space.base, width: '100%', maxWidth: 420 },
+  uploadBtns:  { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Space.sm, marginTop: Space.md, width: '100%', maxWidth: 420 },
   orText:   { ...Typography.body, color: Colors.text, textAlign: 'center', marginTop: Space.sm },
   urlRow:   { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   linkHint: { ...Typography.caption, textAlign: 'center' },

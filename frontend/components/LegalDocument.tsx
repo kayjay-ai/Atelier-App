@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Link, router } from 'expo-router'
 import Head from 'expo-router/head'
 import { Colors, Typography, Space, Radius, Layout, Weight, themed, useTheme } from '../lib/theme'
-import { Tag, TextLink, Title, Wordmark, hoverProps, HomeLink } from '../lib/ui'
+import { Tag, TextLink, Title, hoverProps, HomeLink } from '../lib/ui'
+import { BrandLockup } from './BrandLockup'
 import { composeEmail } from '../lib/emailChooser'
 import { COMPANY, LEGAL_PATHS, PRIVACY_POLICY, type LegalBlock, type LegalDoc } from '../lib/legal'
 import { LegalFooter } from './LegalFooter'
@@ -213,7 +214,7 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
       </Head>
 
       <View style={[s.bar, { paddingHorizontal: gutter }]}>
-        <HomeLink home="/auth" label="Open Atelier"><Wordmark size="sm" align="left" /></HomeLink>
+        <HomeLink home="/auth" label="Open Atelier"><BrandLockup size="bar" /></HomeLink>
         <TextLink
           label={canGoBack ? 'Back' : 'Open Atelier'} icon={canGoBack ? 'back' : undefined}
           onPress={() => (canGoBack ? router.back() : router.replace('/auth'))}

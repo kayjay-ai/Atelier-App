@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../lib/theme'
-import { Icon, Sheet, hoverProps } from '../lib/ui'
+import { Icon, Sheet, hoverProps, isTouchDevice } from '../lib/ui'
 
 // What makes a good try-on photo, said once and shown wherever a photo of a
 // person is taken or explained: the shopper's How it works and Profile, the
@@ -67,13 +67,15 @@ export function HelpButton({ title, label = 'Help', children, style }: {
 }) {
   useTheme()
   const [open, setOpen] = useState(false)
+  // A finger needs a bigger target than a mouse pointer.
+  const touch = useMemo(isTouchDevice, [])
   return (
     <>
       <TouchableOpacity
-        style={[s.badge, style]} {...hoverProps('icon', label)} onPress={() => setOpen(true)} hitSlop={10}
+        style={[s.badge, touch && s.badgeTouch, style]} {...hoverProps('icon', label)} onPress={() => setOpen(true)} hitSlop={12}
         accessibilityRole="button" accessibilityLabel={label}
       >
-        <Icon name="help" size={12} color={Colors.onSecondary} />
+        <Icon name="help" size={touch ? 16 : 12} color={Colors.onSecondary} />
       </TouchableOpacity>
       <Sheet visible={open} title={title} onClose={() => setOpen(false)} width={560}>
         <ScrollView contentContainerStyle={{ gap: Space.base }}>{children}</ScrollView>
@@ -112,6 +114,7 @@ const s = themed(() => StyleSheet.create({
     width: 20, height: 20, borderRadius: 10,
     backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center',
   },
+  badgeTouch: { width: 28, height: 28, borderRadius: 14 },
 
   step: { flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   stepNum: {

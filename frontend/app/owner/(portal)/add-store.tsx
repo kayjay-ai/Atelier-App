@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, useWindowDimensions } from 'react-native'
-import { router } from 'expo-router'
+import { router, useFocusEffect } from 'expo-router'
 import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '../../../lib/api'
-import { INDIAN_STATES, ownerErrorText } from '../../../lib/owner'
+import { INDIAN_STATES, ownerErrorText, useAddStoreDraft, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, themed, useTheme } from '../../../lib/theme'
-import { Notice, PageHeader, useUnsavedChanges } from '../../../lib/ui'
+import { Notice, PageHeader } from '../../../lib/ui'
 import { OwnerHelpButton } from '../../../components/owner/OwnerHelp'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
@@ -44,6 +44,7 @@ export default function AddStore() {
   useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
+  const ownerId = useOwnerStore((st) => st.me?.owner.id ?? null)
   const [form, setForm] = useState<AddStoreInput>(EMPTY)
   const [errors, setErrors] = useState<Errors>({})
   const [busy, setBusy] = useState(false)
@@ -54,12 +55,25 @@ export default function AddStore() {
   const [sent, setSent] = useState<{ storeId: string; name: string; email: string; failed: boolean } | null>(null)
   const [resending, setResending] = useState(false)
 
-  // A half-filled form: ask before leaving it.
-  const dirty = !busy && (Object.keys(EMPTY) as (keyof AddStoreInput)[]).some((k) => form[k] !== EMPTY[k])
-  useUnsavedChanges(dirty, {
-    title: 'Leave without inviting?',
-    body: 'The store details you entered haven’t been sent. If you leave now, they’re lost.',
-  })
+  // A half-filled form is kept as a draft on this device (lib/owner.ts): it comes
+  // back when the owner returns, and leaving the page says so instead of asking.
+  const typed = (Object.keys(EMPTY) as (keyof AddStoreInput)[]).some((k) => form[k] !== EMPTY[k])
+  const restored = useRef(false)
+  useEffect(() => {
+    if (restored.current || !ownerId) return
+    restored.current = true
+    const draft = useAddStoreDraft.getState().drafts[ownerId]
+    if (draft) setForm({ ...EMPTY, ...draft })
+  }, [ownerId])
+  useEffect(() => {
+    if (ownerId && restored.current) useAddStoreDraft.getState().save(ownerId, typed ? form : null)
+  }, [form, typed, ownerId])
+  const typedRef = useRef(typed)
+  typedRef.current = typed
+  useFocusEffect(useCallback(() => () => {
+    // Not after logging out: that drops the draft.
+    if (typedRef.current && useOwnerStore.getState().me) toast('Your progress on Add Store is saved. Come back any time to finish the invite.', { tone: 'info' })
+  }, []))
 
   const update = (k: keyof AddStoreInput) => (v: string) => {
     const next = { ...form, [k]: v }

@@ -356,9 +356,9 @@ export default function HistoryScreen() {
 
 const s = themed(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
-  list: { flexGrow: 1, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg, width: '100%', alignSelf: 'center' },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
-  headerWrap: { gap: Space.lg, marginBottom: Space.sm },
+  list: { flexGrow: 1, paddingTop: Space.base, gap: Space.base, paddingBottom: Space.lg, width: '100%', alignSelf: 'center' },
+  footer: { marginTop: 'auto', paddingTop: Space.lg },
+  headerWrap: { gap: Space.base },
   filters:    { gap: Space.sm },
 
   card: {

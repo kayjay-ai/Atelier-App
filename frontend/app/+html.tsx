@@ -84,6 +84,8 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
 [data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;z-index:1000;pointer-events:none;background:var(--tip-bg);color:var(--tip-ink);font:500 12px/16px "Outfit",-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.1px;padding:6px 10px;border-radius:8px;box-shadow:var(--lift-sm);}
 [data-tipat="above"]:hover::after{top:auto;bottom:calc(100% + 8px);}
 [data-tipat="right"]:hover::after{top:50%;left:calc(100% + 8px);transform:translateY(-50%);}
+/* Every react-native-web view is its own stacking layer (z-index 0), so a tip could be painted over by what comes after its header or card. While one shows, lift the layers it sits in above their neighbours. */
+:has([data-tip]:hover){z-index:1000 !important;}
 [role="link"]:not([data-hover]):not([aria-disabled="true"]):hover{text-decoration-line:underline;text-underline-offset:3px;}
 }
 /* Light <-> dark: the old page dissolves into the new (lib/themeTransition). */

@@ -5,7 +5,7 @@ import {
 import { changeOwnerStorePlan, fetchOwnerStore, type B2BPlanAction, type B2BPlanControls, type OwnerStoreDetail } from '../../lib/api'
 import { copyText, fmtDate, inr, num, ownerErrorText, preActive, relativeTime } from '../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
-import { HoverLine, Icon, Title, hoverProps } from '../../lib/ui'
+import { HoverLine, Icon, Title, ToastHost, hoverProps } from '../../lib/ui'
 import { composeEmail } from '../../lib/emailChooser'
 import { Banner, Btn, Pill, Skeleton, StatusPill, confirmDialog, promptDialog, toast } from './kit'
 import { storeActions } from './storeActions'
@@ -362,6 +362,8 @@ export function StoreDrawer({ storeId, section, onClose, onChanged }: {
           </ScrollView>
         </Animated.View>
       </View>
+      {/* "Store ID copied." and the like show on top of the drawer, not under its shade. */}
+      <ToastHost inModal />
     </Modal>
   )
 }

@@ -28,7 +28,7 @@ const TABS: TabItem[] = [
 ]
 
 // Pages outside the tabs light up the tab they belong to.
-const TAB_ALIASES: Record<string, string> = { 'customer/[id]': 'customers', 'new-customer': 'index' }
+const TAB_ALIASES: Record<string, string> = { 'customer/[id]': 'customers', 'new-customer': 'customers' }
 
 function StoreName() {
   useTheme()
@@ -81,7 +81,7 @@ function StoreHeader() {
   return (
     <SafeAreaView edges={['top']} style={h.safe}>
       <View style={h.row}>
-        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}><HomeLink home="/store" label="Store home"><StoreName /></HomeLink></View>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}><HomeLink home="/store" label="Store home"><StoreName /></HomeLink></View>
         <StoreCredits />
       </View>
     </SafeAreaView>
@@ -324,7 +324,7 @@ export default function StoreLayout() {
         <SafeAreaView edges={['top']} style={h.safe}>
           <View style={h.row}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={h.sub}>QUASAR’S ATELIER  ·  STORE PAUSED</Text>
+              <Text style={h.sub}>ATELIER  ·  STORE PAUSED</Text>
               <Title size="h2" numberOfLines={1}>{account.client.storeName || account.client.companyName}</Title>
             </View>
             <PillButton label="Close" variant="outline" size="sm" icon="close"

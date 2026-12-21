@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Colors, Typography, Space, Layout, themed, useTheme } from '../lib/theme'
-import { Title, useDesktopLayout } from '../lib/ui'
+import { Title, noWidow, useDesktopLayout } from '../lib/ui'
 import { LegalFooter } from './LegalFooter'
 import { BrandLockup } from './BrandLockup'
 import { ThemeButton } from './AppearanceCard'
@@ -45,7 +45,7 @@ function StageCopy({ title, line, dark }: { title: string; line: string; dark: b
   return (
     <Animated.View style={[s.stageCopy, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
       <Title tone={dark ? 'light' : 'dark'}>{title}</Title>
-      <Text style={[s.stageLine, { color: dark ? Colors.textOnDarkMuted : Colors.text }]}>{line}</Text>
+      <Text style={[s.stageLine, { color: dark ? Colors.textOnDarkMuted : Colors.text }]}>{noWidow(line)}</Text>
     </Animated.View>
   )
 }
@@ -68,7 +68,7 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
       )}
       {top}
       {!!title && <Title size="h1" style={s.title}>{title}</Title>}
-      {!!subtitle && <Text style={s.subtitle}>{subtitle}</Text>}
+      {!!subtitle && <Text style={s.subtitle}>{noWidow(subtitle)}</Text>}
       {children}
     </View>
   )
