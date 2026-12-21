@@ -17,19 +17,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.1.102:8787",
-        "EXPO_PUBLIC_SUPABASE_URL": "https://lrpwtartxkgiteuzlwan.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_NSk-GPnOND6REtWXcKhzxw_BLrmNCS3"
+        "EXPO_PUBLIC_API_URL": "http://192.168.1.102:8787"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
-      },
-      "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://lrpwtartxkgiteuzlwan.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_NSk-GPnOND6REtWXcKhzxw_BLrmNCS3"
       }
     },
     "android": {
@@ -38,9 +32,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.atelierbyquasar.in",
-        "EXPO_PUBLIC_SUPABASE_URL": "https://lrpwtartxkgiteuzlwan.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_NSk-GPnOND6REtWXcKhzxw_BLrmNCS3"
+        "EXPO_PUBLIC_API_URL": "https://api.atelierbyquasar.in"
       }
     },
     "ipad": {
@@ -49,9 +41,7 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.atelierbyquasar.in",
-        "EXPO_PUBLIC_SUPABASE_URL": "https://lrpwtartxkgiteuzlwan.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_NSk-GPnOND6REtWXcKhzxw_BLrmNCS3"
+        "EXPO_PUBLIC_API_URL": "https://api.atelierbyquasar.in"
       }
     }
   },

@@ -4,16 +4,15 @@ import crypto from 'crypto'
 // Owner portal secrets: one-time codes, activation/reset tokens and invite
 // links. All are keyed by a server-only key, so the database never holds a
 // usable code, token or link:
-//   OWNER_TOKEN_SECRET when set, otherwise a key derived from the service-role
-//   key (rotating that key then also voids open invite links and codes).
+//   OWNER_TOKEN_SECRET (rotating it voids open invite links and codes). Local
+//   development without it uses a fixed key; production refuses.
 // =============================================================================
 
 function serverKey() {
   const own = (process.env.OWNER_TOKEN_SECRET || '').trim()
   if (own) return own
-  const service = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
-  if (!service) return null
-  return crypto.createHmac('sha256', service).update('atelier-owner-portal-v1').digest('hex')
+  if (process.env.NODE_ENV === 'production') return null
+  return 'atelier-local-owner-portal'
 }
 
 const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -21,7 +20,7 @@ const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').
 /** Keyed hash of a value for one purpose ('otp', 'token', 'invite'). */
 export function keyedHash(purpose, value) {
   const key = serverKey()
-  if (!key) throw new Error('owner portal: no server key (set SUPABASE_SERVICE_ROLE_KEY or OWNER_TOKEN_SECRET)')
+  if (!key) throw new Error('owner portal: no server key (set OWNER_TOKEN_SECRET)')
   return crypto.createHmac('sha256', key).update(`${purpose}:${value}`).digest('hex')
 }
 

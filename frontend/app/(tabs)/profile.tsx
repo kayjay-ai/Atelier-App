@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Switch, Image, ActivityIndicator, useWindowDimensions } from 'react-native'
 import { Link, useRouter } from 'expo-router'
 import { useProfileStore, useMembershipStore, useGarmentStore, useTryOnCacheStore, isPremium, creditsLeft } from '../../lib/store'
-import { supabase } from '../../lib/supabaseClient'
-import { upsertProfile, uploadUserPhoto } from '../../lib/supabaseStorage'
+import { auth } from '../../lib/auth'
+import { upsertProfile, uploadUserPhoto } from '../../lib/cloud'
 import { postEvent, deleteAccount, deleteMyPhotos } from '../../lib/api'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { FREE_CREDITS } from '../../lib/pricing'
@@ -42,8 +42,8 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     const apply = (u: any) => setSession(u ? { id: u.id, email: u.email ?? '' } : null)
-    supabase.auth.getSession().then(({ data }) => { apply(data.session?.user); setChecked(true) })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => apply(s?.user))
+    auth.getSession().then(({ data }) => { apply(data.session?.user); setChecked(true) })
+    const { data: { subscription } } = auth.onAuthStateChange((_e, s) => apply(s?.user))
     return () => subscription.unsubscribe()
   }, [])
 
@@ -381,7 +381,7 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
       body: 'You can sign back in any time with your email.',
       confirmLabel: 'Sign out',
     })
-    if (ok) await supabase.auth.signOut()
+    if (ok) await auth.signOut()
   }
 
   async function removeAccount() {
@@ -395,7 +395,7 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
     setMsg(null)
     try {
       await deleteAccount()
-      await supabase.auth.signOut()
+      await auth.signOut()
       router.replace('/auth')
     } catch (e: any) {
       setMsg({ ok: false, text: e?.message ?? 'Could not delete your account.' })

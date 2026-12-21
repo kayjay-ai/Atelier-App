@@ -357,8 +357,11 @@ export async function ownerSweep() {
     db.from('b2b_owner_notifications').delete({ count: 'exact' }).lt('expires_at', now),
     db.from('b2b_owner_otps').delete({ count: 'exact' }).lt('created_at', dayAgo),
     db.from('b2b_owner_sessions').delete({ count: 'exact' }).lt('expires_at', monthAgo),
+    // Sign-up and password-reset codes (lib/auth.mjs) last an hour.
+    db.from('auth_email_codes').delete({ count: 'exact' }).lt('created_at', dayAgo),
   ])
   for (const c of cleanups) {
+    if (c.error && isMissingSchema(c.error)) continue
     if (c.error) console.warn('[Atelier] owner sweep cleanup failed:', c.error.message)
     else report.cleaned += c.count ?? 0
   }

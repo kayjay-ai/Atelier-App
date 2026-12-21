@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
-import { supabase } from '../../lib/supabaseClient'
+import { auth } from '../../lib/auth'
 import { useMembershipStore, isPremium, creditsLeft } from '../../lib/store'
 import { PurchaseOptions, claimConfirmation, confirmPurchase, reportPurchase, usePricingOptions } from '../../lib/purchaseOptions'
 import { showAlert } from '../../lib/notify'
-import { setMembershipControl } from '../../lib/api'
+import { apiCall, setMembershipControl } from '../../lib/api'
 import type { MembershipAction } from '../../lib/types'
 import { FREE_CREDITS, inr } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
@@ -40,20 +40,16 @@ export default function PremiumScreen() {
   const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'warning'; text: string } | null>(null)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { setUserId(data.session?.user?.id ?? null); setChecked(true) })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setUserId(s?.user?.id ?? null))
+    auth.getSession().then(({ data }) => { setUserId(data.session?.user?.id ?? null); setChecked(true) })
+    const { data: { subscription } } = auth.onAuthStateChange((_e, s) => setUserId(s?.user?.id ?? null))
     return () => subscription.unsubscribe()
   }, [])
 
   const load = useCallback(async () => {
     if (!userId) return
     refresh()
-    const { data } = await supabase
-      .from('purchases')
-      .select('id, type, amount_inr, credits_granted, paid_at, created_at')
-      .eq('user_id', userId).eq('status', 'paid')
-      .order('created_at', { ascending: false }).limit(10)
-    setPurchases((data ?? []) as Purchase[])
+    const { purchases: rows } = await apiCall<{ purchases: Purchase[] }>('GET', '/api/me/purchases').catch(() => ({ purchases: [] as Purchase[] }))
+    setPurchases(rows ?? [])
   }, [userId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useFocusEffect(useCallback(() => { load() }, [load]))

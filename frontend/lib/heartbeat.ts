@@ -1,6 +1,7 @@
 import { AppState, type AppStateStatus, type NativeEventSubscription } from 'react-native'
 import { create } from 'zustand'
-import { supabase } from './supabaseClient'
+import { auth } from './auth'
+import { apiCall } from './api'
 import { appVersion, ensureDeviceRegistered, reRegisterDevice } from './device'
 
 // ─── Tablet heartbeat (admin dashboard: Online / Unstable / Offline) ──────────
@@ -36,9 +37,10 @@ async function beat(signedOut = false): Promise<void> {
     if (!device) return // couldn't register (offline / not allowed) — try next tick
     useHeartbeat.setState({ deviceCode: device.code })
 
-    const call = (code: string, key: string) => supabase.rpc('device_heartbeat', {
-      p_device_code: code, p_device_key: key, p_app_version: appVersion(), p_signed_out: signedOut,
-    })
+    // POST /api/store/device/heartbeat → device_heartbeat(); { data, error } as before.
+    const call = (code: string, key: string) => apiCall<{ result: any }>('POST', '/api/store/device/heartbeat', {
+      deviceCode: code, deviceKey: key, appVersion: appVersion(), signedOut,
+    }).then((r) => ({ data: r.result, error: null }), (error) => ({ data: null as any, error }))
     let { data, error } = await call(device.code, device.key)
     if (error) return // network / server hiccup — next tick
     if (data?.ok === false && data?.error === 'unknown_device' && !signedOut) {
@@ -99,11 +101,11 @@ export function stopHeartbeat() {
 
 /**
  * Store logout: one last beat with p_signed_out so the dashboard shows Offline
- * immediately, then sign out. Use this instead of supabase.auth.signOut() in
+ * immediately, then sign out. Use this instead of auth.signOut() in
  * the store app.
  */
 export async function signOutStore(): Promise<void> {
   if (storeId) await beat(true)
   stopHeartbeat()
-  await supabase.auth.signOut()
+  await auth.signOut()
 }

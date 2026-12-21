@@ -12,7 +12,7 @@ import {
   fetchGarmentFromUrl, fetchTryOn, fetchSizeAssist,
   fetchVerdict, checkGarmentSafety, postEvent,
 } from '../../lib/api'
-import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/supabaseStorage'
+import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/cloud'
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
 import { Card, Field, Icon, Notice, Page, PillButton, Tag, Title, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
@@ -376,7 +376,7 @@ export default function HomeScreen() {
         garmentBrand: g.brand,
       }),
       applyBalance: (r) => { if (r.membership) membershipStore.setMembership(r.membership) },
-      // Saved to Supabase so it survives reloads, syncs across devices, and shows
+      // Saved on the server so it survives reloads, syncs across devices, and shows
       // in the admin dashboard. Guests (no account) keep it in-session only.
       save: async (image, r) => {
         const userId = await getCurrentUserId()

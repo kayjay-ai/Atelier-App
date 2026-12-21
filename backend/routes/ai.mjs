@@ -63,7 +63,7 @@ const refusal = (res, status, type, message, { retryable = false } = {}) => {
  *             only from a VERIFIED embed session; a companyId in the body must
  *             match it. (Without a database — local development — the body's
  *             companyId is used as before.)
- *   caller  — the Supabase caller (lib/identity.mjs) when not a partner
+ *   caller  — the signed-in caller (lib/identity.mjs) when not a partner
  *   key     — who the call limits count against
  */
 async function payerOf(req, res) {

@@ -10,7 +10,7 @@ import { serviceDb } from './db.mjs'
 // Source of truth is server-side ONLY (never the client bundle):
 //   • a built-in `demo` client for local testing, and
 //   • any clients supplied via the EMBED_CLIENTS_JSON env var (JSON array).
-// Swap this module for a Supabase `embed_clients` table read later if desired —
+// The `embed_clients` table (below) is read first, then this registry;
 // the rest of the code only calls getClient / originAllowed / clientForApiKey.
 // =============================================================================
 
@@ -112,7 +112,7 @@ export function enabledFeatures(client) {
   return out
 }
 
-// ── Supabase-backed registry (so the admin portal can register/edit clients) ──
+// ── Database-backed registry (so the admin portal can register/edit clients) ──
 // The DB row wins; the config client (demo) is the fallback. Cached briefly so a
 // generation path doesn't hit the DB every call.
 
@@ -134,7 +134,7 @@ function normalizeRow(row) {
   }
 }
 
-/** Resolve a client by id: Supabase embed_clients first, else the config registry. */
+/** Resolve a client by id: the embed_clients table first, else the config registry. */
 export async function resolveClient(clientId) {
   if (!clientId) return null
   const key = `id:${clientId}`
@@ -150,7 +150,7 @@ export async function resolveClient(clientId) {
   return putCache(key, getClient(clientId)) // config fallback (includes defaults → all features on)
 }
 
-/** Resolve the client owning a partner API key: Supabase first, else config. */
+/** Resolve the client owning a partner API key: the database first, else config. */
 export async function resolveClientByApiKey(apiKey) {
   if (!apiKey) return null
   const db = serviceDb()

@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import Constants from 'expo-constants'
 import * as Application from 'expo-application'
 import * as SecureStore from 'expo-secure-store'
-import { supabase } from './supabaseClient'
+import { apiCall } from './api'
 
 // ─── This tablet's identity (B2B device tracking) ─────────────────────────────
 // Every store sign-in (and app start) looks the tablet up in b2b_devices by its
@@ -151,30 +151,32 @@ export async function getDeviceKey(): Promise<string | null> {
   return (await getRegisteredDevice())?.key ?? null
 }
 
-const missingFunction = (error: { code?: string; message?: string } | null) =>
-  !!error && (error.code === 'PGRST202' || error.code === '42883' || /could not find the function/i.test(error.message ?? ''))
-
 /**
- * Ask the database for this tablet's row in this store: found by its
- * identifier (or its pre-update registration), else created. Returns
- * undefined when the function isn't installed yet, null on other failures.
+ * Ask the server for this tablet's row in this store: found by its
+ * identifier (or its pre-update registration), else created
+ * (POST /api/store/device/register → register_store_device). null on failure.
  */
-async function registerByIdentifier(storeId: string): Promise<RegisteredDevice | null | undefined> {
+async function registerByIdentifier(storeId: string): Promise<RegisteredDevice | null> {
   const { id, source } = await getHardwareId()
   const legacy = await legacyRegistration()
-  const { data, error } = await supabase.rpc('register_store_device', {
-    p_hardware_id: id,
-    p_id_source: source,
-    p_device_name: deviceName(),
-    p_device_type: deviceKind(),
-    p_platform: devicePlatform(),
-    p_app_version: appVersion(),
-    p_legacy_code: legacy?.storeId === storeId ? legacy.code : null,
-    p_legacy_key: legacy?.storeId === storeId ? legacy.key : null,
-  })
-  if (missingFunction(error)) return undefined
-  if (error || !data?.ok) {
-    console.warn('[Atelier] device registration failed:', error?.message ?? data?.error)
+  let data: any
+  try {
+    ({ result: data } = await apiCall<{ result: any }>('POST', '/api/store/device/register', {
+      hardwareId: id,
+      idSource: source,
+      deviceName: deviceName(),
+      deviceType: deviceKind(),
+      platform: devicePlatform(),
+      appVersion: appVersion(),
+      legacyCode: legacy?.storeId === storeId ? legacy.code : null,
+      legacyKey: legacy?.storeId === storeId ? legacy.key : null,
+    }))
+  } catch (e: any) {
+    console.warn('[Atelier] device registration failed:', e?.message)
+    return null
+  }
+  if (!data?.ok) {
+    console.warn('[Atelier] device registration failed:', data?.error)
     return null
   }
   const device = await save({ id: data.device_id, code: data.device_code, key: data.device_key, storeId: data.store_id ?? storeId })
@@ -184,46 +186,13 @@ async function registerByIdentifier(storeId: string): Promise<RegisteredDevice |
   return device
 }
 
-/**
- * Before supabase/migrations/device-identity.sql is applied: insert a row
- * directly with a code + key made here (the old registration). A code that is
- * already taken is drawn again.
- */
-async function registerDirectly(storeId: string): Promise<RegisteredDevice | null> {
-  const key = randomId(48)
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const b = randomBytes(4)
-    const code = String((((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0) % 1_000_000).padStart(6, '0')
-    const { error } = await supabase.from('b2b_devices').insert({
-      device_code: code,
-      device_key: key,
-      store_id: storeId,
-      device_name: deviceName(),
-      device_type: deviceKind(),
-      platform: devicePlatform(),
-      app_version: appVersion(),
-      first_seen_at: new Date().toISOString(),
-    })
-    if (!error) return save({ id: null, code, key, storeId })
-    // 23505 = unique violation; only a clashing code is worth another draw.
-    if (error.code === '23505' && /device_code/.test(`${error.message} ${error.details ?? ''}`)) continue
-    console.warn('[Atelier] device registration failed:', error.message)
-    return null
-  }
-  console.warn('[Atelier] device registration failed: no free device code after 5 tries')
-  return null
-}
-
 // One check with the database per store per app run; sign-in and the first
 // heartbeat share it.
 const confirmed = new Map<string, Promise<RegisteredDevice | null>>()
 
 async function register(storeId: string): Promise<RegisteredDevice | null> {
   try {
-    const found = await registerByIdentifier(storeId)
-    if (found !== undefined) return found
-    const saved = await getRegisteredDevice()
-    return saved?.storeId === storeId ? saved : await registerDirectly(storeId)
+    return await registerByIdentifier(storeId)
   } catch {
     return null
   }

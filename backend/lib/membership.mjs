@@ -1,10 +1,11 @@
 import { FREE_CREDITS, PRICING, purchaseFor } from './pricing.mjs'
 import { serviceDb, isMissingSchema } from './db.mjs'
+import { getUserFromToken } from './auth.mjs'
 
 /** One-time free credit allowance for a new account (see pricing.mjs). */
 export const FREE_TRYON_LIMIT = FREE_CREDITS
 
-/** True when Supabase is configured — otherwise gating is disabled (local dev). */
+/** True when the database is configured — otherwise gating is disabled (local dev). */
 export function membershipEnabled() {
   return !!serviceDb()
 }
@@ -19,7 +20,7 @@ function extractBearer(req) {
 // activity log) ask for the same user.
 const userCache = new WeakMap()
 
-/** Verify a Supabase access token and return the auth user (or null). */
+/** Verify a Cognito access token and return the account (or null): { id, email, phone, session_id }. */
 export function getUserFromRequest(req) {
   if (req && typeof req === 'object') {
     if (!userCache.has(req)) userCache.set(req, verifyUser(req))
@@ -31,13 +32,11 @@ export function getUserFromRequest(req) {
 async function verifyUser(req) {
   const token = extractBearer(req)
   if (!token) return null
-  const admin = serviceDb()
-  if (!admin) return null
+  if (!serviceDb()) return null
   try {
-    const { data, error } = await admin.auth.getUser(token)
-    if (error || !data?.user) return null
-    return data.user
-  } catch {
+    return await getUserFromToken(token)
+  } catch (err) {
+    console.warn('[Atelier] token check failed:', err?.message)
     return null
   }
 }

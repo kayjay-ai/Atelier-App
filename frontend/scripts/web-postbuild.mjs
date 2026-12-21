@@ -73,7 +73,7 @@ console.log(`web-postbuild: 404.html + ${rules.length} rewrite rule(s)`)
     }
   }
 
-  // The API and Supabase origins the app calls, from the same settings the build
+  // The API origin the app calls, from the same settings the build
   // used: the build environment first, then frontend/.env.production.
   const fileEnv = {}
   const prodEnv = path.resolve(dist, '..', '.env.production')
@@ -87,8 +87,6 @@ console.log(`web-postbuild: 404.html + ${rules.length} rewrite rule(s)`)
     try { return new URL(process.env[name] || fileEnv[name] || '').origin } catch { return null }
   }
   const api = origin('EXPO_PUBLIC_API_URL')
-  const supabase = origin('EXPO_PUBLIC_SUPABASE_URL')
-  const supabaseWs = supabase ? supabase.replace(/^https:/, 'wss:') : null
   const cashfree = 'https://*.cashfree.com'
 
   const csp = [
@@ -97,7 +95,7 @@ console.log(`web-postbuild: 404.html + ${rules.length} rewrite rule(s)`)
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    `connect-src 'self' ${[api, supabase, supabaseWs, cashfree].filter(Boolean).join(' ')}`,
+    `connect-src 'self' ${[api, cashfree].filter(Boolean).join(' ')}`,
     `frame-src ${cashfree}`,
     `form-action 'self' ${cashfree}`,
     "worker-src 'self' blob:",

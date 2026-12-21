@@ -5,7 +5,7 @@ import {
   ScrollView, Platform, Linking, Modal, useWindowDimensions,
 } from 'react-native'
 import { useGarmentStore, useMembershipStore, useProfileStore, isPremium } from '../../lib/store'
-import { getCurrentUserId, listTryOnsFromCloud, deleteTryOnFromCloud } from '../../lib/supabaseStorage'
+import { getCurrentUserId, listTryOnsFromCloud, deleteTryOnFromCloud } from '../../lib/cloud'
 import { downloadImage as nativeSave, shareImage } from '../../lib/shareImage'
 import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, themed, useTheme } from '../../lib/theme'
 import {
@@ -254,7 +254,7 @@ export default function HistoryScreen() {
   const [filter, setFilter] = useState<Filter>('all')
   const [openId, setOpenId] = useState<string | null>(null)
 
-  // Saved fittings live in Supabase so history survives reloads and devices.
+  // Saved fittings live on the server so history survives reloads and devices.
   const loadCloud = useCallback(async () => {
     const uid = await getCurrentUserId()
     setUserId(uid)

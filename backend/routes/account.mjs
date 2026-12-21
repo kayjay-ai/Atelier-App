@@ -8,6 +8,7 @@ import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { sendEmail } from '../lib/email.mjs'
 import { embedSessionOf } from '../lib/embedSession.mjs'
 import { ConsentError, grantConsent, withdrawConsent } from '../lib/consent.mjs'
+import { authAdmin } from '../lib/auth.mjs'
 
 // Accounts: embed-partner credit status, B2C membership, sign-in helpers,
 // account deletion, and lifecycle events the app reports.
@@ -42,7 +43,7 @@ router.get('/api/credits', async (req, res) => {
 })
 
 // ---------------------------------------------------------------------------
-// Membership (consumer free/premium tier) — requires a Supabase auth token
+// Membership (consumer free/premium tier) — requires a signed-in token
 // ---------------------------------------------------------------------------
 
 // GET /api/membership — current user's plan + remaining free try-ons
@@ -117,7 +118,7 @@ router.post('/api/account/consent', async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // POST /api/events — lifecycle events the server can't see itself (spec §6):
-// the app writes customer folders straight to Supabase, so it reports them here.
+// the app reports what shoppers and staff do on screen here.
 // ---------------------------------------------------------------------------
 const CLIENT_EVENTS = {
   b2b: new Set(['customer_captured', 'garment_selected', 'result_saved', 'result_shared']),
@@ -201,10 +202,10 @@ router.post('/api/auth/account-type', async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // POST /api/auth/password-reset  { email } → { sent: true, resendInSec }
-// "Forgot password" for shoppers and store logins. Supabase makes the one-time
-// code (admin generateLink, which sends nothing) and we email it ourselves
-// (lib/email.mjs); the app then calls supabase.auth.verifyOtp({ type:
-// 'recovery' }) and updateUser({ password }). The answer is the same whether
+// "Forgot password" for shoppers and store logins. lib/auth.mjs makes the
+// one-time code and we email it (lib/email.mjs); the app then checks it
+// (POST /api/auth/recovery/check) and sets the new password with it
+// (POST /api/auth/recovery/complete, routes/auth.mjs). The answer is the same whether
 // or not the email has an account. An organization owner's login is reset only
 // through the owner portal (its own codes, session rules and audit), so an
 // owner gets an email pointing there instead. Signed-in "Change password"
@@ -252,7 +253,7 @@ router.post('/api/auth/password-reset', async (req, res) => {
       return delivered(r) ? res.json(RESET_SENT) : failed(r.error)
     }
 
-    const { data, error } = await db.auth.admin.generateLink({ type: 'recovery', email })
+    const { data, error } = await authAdmin.generateLink({ type: 'recovery', email })
     if (error) {
       // No account for this email: answer as if a code went out.
       if (error.code === 'user_not_found' || error.status === 404 || /not found/i.test(error.message ?? '')) return res.json(RESET_SENT)
@@ -325,7 +326,7 @@ router.post('/api/account/delete', async (req, res) => {
   try {
     await removeUserFolder(db, 'user-photos', user.id)
     await removeUserFolder(db, 'try-on-results', user.id)
-    const { error } = await db.auth.admin.deleteUser(user.id)
+    const { error } = await authAdmin.deleteUser(user.id)
     if (error) throw error
     console.info(`[Atelier] account deleted: ${user.id}`)
     return res.json({ ok: true })

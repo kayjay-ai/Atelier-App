@@ -2,14 +2,14 @@ import { create } from 'zustand'
 import type { Measurements, ColorAnalysisResult, GarmentCheck, Membership, StyleReport } from './types'
 import { fetchMembership } from './api'
 import { FREE_CREDITS } from './pricing'
-import { fetchProfile, downloadUserPhoto } from './supabaseStorage'
+import { fetchProfile, downloadUserPhoto } from './cloud'
 
 // ─── Cloud-only ───────────────────────────────────────────────────────────────
 // None of these stores persist to localStorage / AsyncStorage / IndexedDB. They
 // hold transient in-memory state for the session only; the source of truth is
-// Supabase (profile, history, memberships), hydrated on load by each screen.
-// The only client-side persistence is the Supabase auth session (handled by the
-// Supabase client itself), which is expected.
+// the API (profile, history, memberships), hydrated on load by each screen.
+// The only client-side persistence is the sign-in session (lib/auth.ts), which
+// is expected.
 
 interface ProfileState {
   ownerId: string | null
@@ -35,7 +35,7 @@ interface ProfileState {
   setStyleReport: (r: StyleReport) => void
   setAccount: (a: Partial<Pick<ProfileState, 'name' | 'dateOfBirth' | 'consentAt' | 'notifyEmail' | 'notifyPush'>>) => void
   setOwner: (id: string | null) => void
-  /** Load the profile from Supabase for this user (no-op if already loaded). */
+  /** Load the profile from the API for this user (no-op if already loaded). */
   hydrate: (userId: string, force?: boolean) => Promise<void>
   reset: () => void
 }
@@ -88,7 +88,7 @@ interface GarmentHistoryState {
   clear: () => void
 }
 
-// In-memory session history. Persisted copies live in Supabase (try_ons) and are
+// In-memory session history. Persisted copies live on the server (try_ons) and are
 // hydrated by the History screen.
 export const useGarmentStore = create<GarmentHistoryState>()((set, get) => ({
   checks: [],

@@ -4,7 +4,8 @@
 // (A module that loads .env on import would put real keys back; jobs/daily.mjs
 // only does so when run as a script.)
 for (const k of [
-  'SUPABASE_URL', 'VITE_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY',
+  'DATABASE_URL', 'COGNITO_USER_POOL_ID', 'COGNITO_CLIENT_ID',
+  'S3_BUCKET_USER_PHOTOS', 'S3_BUCKET_TRYON_RESULTS', 'S3_BUCKET_CUSTOMER_PHOTOS',
   'GEMINI_API_KEY', 'GEMINI_TEXT_API_KEY',
   'CASHFREE_APP_ID', 'CASHFREE_SECRET_KEY', 'CASHFREE_WEBHOOK_SECRET',
   'DEBUG_TRYON', 'CORS_ALLOWED_ORIGINS',

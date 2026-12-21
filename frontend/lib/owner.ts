@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { Platform, Share } from 'react-native'
-import { supabase } from './supabaseClient'
+import { auth } from './auth'
 import {
   ApiError, fetchOwnerMe, fetchOwnerUnread, ownerLogout,
   type OwnerProfile, type OwnerSessionTokens, type OwnerStoreStatus, type OwnerNotificationCategory,
@@ -10,7 +10,7 @@ import type { IconName } from './ui'
 
 // ─── Owner portal state ───────────────────────────────────────────────────────
 // The owner signs in THROUGH the API (lockout, 24 h / 30-day sessions — see
-// backend/lib/ownerAuth.mjs), which hands back a Supabase session the app
+// backend/lib/ownerAuth.mjs), which hands back a session the app
 // adopts. Every owner call then sends that token as usual; the API turns it
 // down (401 session_expired) once the session has ended.
 
@@ -35,7 +35,7 @@ export const useOwnerStore = create<OwnerState>()((set, get) => ({
   error: null,
   load: async () => {
     set({ status: get().me ? 'ready' : 'loading', error: null })
-    const { data } = await supabase.auth.getSession()
+    const { data } = await auth.getSession()
     if (!data.session) { set({ me: null, status: 'signed_out' }); return }
     try {
       const me = await fetchOwnerMe()
@@ -65,7 +65,7 @@ export const isSignedOutError = (e: unknown) =>
 
 /** Use the session the API signed in. */
 export async function adoptOwnerSession(s: OwnerSessionTokens) {
-  const { error } = await supabase.auth.setSession({ access_token: s.accessToken, refresh_token: s.refreshToken })
+  const { error } = await auth.setSession({ access_token: s.accessToken, refresh_token: s.refreshToken })
   if (error) throw error
   useOwnerStore.setState({ status: 'idle' })
 }
@@ -73,13 +73,13 @@ export async function adoptOwnerSession(s: OwnerSessionTokens) {
 /** Log out: the API ends the session, then this device forgets it. */
 export async function signOutOwner() {
   try { await ownerLogout() } catch {}
-  await supabase.auth.signOut({ scope: 'local' })
+  await auth.signOut({ scope: 'local' })
   useOwnerStore.getState().clear()
 }
 
 /** After a 401: forget the dead session here (the server already ended it). */
 export async function dropOwnerSession() {
-  await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+  await auth.signOut({ scope: 'local' }).catch(() => {})
   useOwnerStore.getState().clear()
 }
 

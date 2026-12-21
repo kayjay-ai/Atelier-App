@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { purgeOldLogs, LOG_TABLES, LOG_RETENTION_DAYS } from '../lib/retention.mjs'
 
-// A stand-in for the Supabase client: records each delete and answers from `results`.
+// A stand-in for the database client: records each delete and answers from `results`.
 function fakeDb(results = {}) {
   const calls = []
   return {

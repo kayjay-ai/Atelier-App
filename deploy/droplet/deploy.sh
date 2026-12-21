@@ -4,7 +4,8 @@
 #   deploy/droplet/deploy.sh            # deploys HEAD
 #   deploy/droplet/deploy.sh <git-ref>  # deploys a branch, tag or commit
 # Only committed files are shipped (git archive); the server needs no GitHub
-# access or credentials. Override the target with ATELIER_HOST.
+# access or credentials. Override the target with ATELIER_HOST: root@<ip> on the
+# Droplet, or ubuntu@<host> on EC2 (that user needs sudo; see README.md).
 set -euo pipefail
 
 HOST="${ATELIER_HOST:-root@64.227.155.17}"
@@ -25,6 +26,6 @@ fi
 
 echo "== upload $RELEASE to $HOST"
 git archive --format=tar "$REF" "${PATHS[@]}" \
-  | ssh "$HOST" "mkdir -p /srv/atelier/releases/$RELEASE && tar -x -C /srv/atelier/releases/$RELEASE"
+  | ssh "$HOST" "sudo mkdir -p /srv/atelier/releases/$RELEASE && sudo tar -x -C /srv/atelier/releases/$RELEASE"
 
-ssh "$HOST" "bash /srv/atelier/releases/$RELEASE/deploy/droplet/activate.sh $RELEASE"
+ssh "$HOST" "sudo bash /srv/atelier/releases/$RELEASE/deploy/droplet/activate.sh $RELEASE"

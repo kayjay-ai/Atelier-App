@@ -1,5 +1,5 @@
 import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, VerdictResult, ColorAnalysisResult, StyleResult, Membership, MembershipAction, SafetyResult, PurchaseType, PricingOption } from './types'
-import { supabase } from './supabaseClient'
+import { auth } from './auth'
 import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } from './device'
 import { reportNetworkFailure, reportNetworkOk } from './offline'
 
@@ -19,7 +19,7 @@ async function netFetch(input: string, init?: RequestInit): Promise<Response> {
 
 async function authHeaders(): Promise<Record<string, string>> {
   try {
-    const { data } = await supabase.auth.getSession()
+    const { data } = await auth.getSession()
     const token = data.session?.access_token
     const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
     // Lets the server attribute B2B usage to this iPad (devices table).
@@ -409,7 +409,7 @@ export async function deleteAccount(): Promise<void> {
 /**
  * Forgot password (shoppers and store logins): emails a one-time code. The
  * reply is the same whether or not the email has an account. Then
- * supabase.auth.verifyOtp({ type: 'recovery' }) + updateUser({ password }).
+ * auth.verifyOtp({ type: 'recovery' }) + updateUser({ password }).
  * Throws ApiError (code 'cooldown' carries extra.retryInSec).
  */
 /** Emails a one-time password code. reason 'change' = signed in, changing it (only the email's wording differs). */
@@ -682,6 +682,11 @@ async function ownerCall<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: s
     throw new ApiError(res.status, errorText(json) || `Server error ${res.status}`, typeof code === 'string' ? code : null, extra)
   }
   return json as T
+}
+
+/** Any signed-in API call: JSON in and out; a refusal throws ApiError (status, code, message). */
+export function apiCall<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  return ownerCall<T>(method, path, body)
 }
 
 export type OwnerPurpose = 'activation' | 'reset'

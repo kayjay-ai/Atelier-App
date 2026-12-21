@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { View, Text, ScrollView, StyleSheet, Linking, useWindowDimensions, Platform } from 'react-native'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
-import { supabase } from '../../lib/supabaseClient'
 import { useAccountStore, usableCredits } from '../../lib/account'
 import { SUPPORT_EMAIL } from '../../lib/b2b'
 import { inr } from '../../lib/pricing'
 import {
-  fetchB2BBilling, createB2BOrder, setB2BPlanControl, startB2BAutopay,
+  apiCall, fetchB2BBilling, createB2BOrder, setB2BPlanControl, startB2BAutopay,
   type B2BAutopay, type B2BBilling, type B2BPlanAction, type B2BPlanControls, type B2BPlanOption, type B2BTopupPack, type B2BPaymentStatus,
 } from '../../lib/api'
 import { openB2BCheckout, openB2BAutopay, confirmB2BPayment } from '../../lib/b2bCheckout'
@@ -54,16 +53,13 @@ interface Invoice {
   invoice_url: string | null
 }
 
-// Billing periods (b2b_subscriptions; RLS → own store). Paid in-app plans add one too.
-async function loadInvoices(clientId: string): Promise<Invoice[]> {
-  const { data, error } = await supabase
-    .from('b2b_subscriptions')
-    .select('id, plan_id, started_at, renewal_at, amount_inr, payment_status, invoice_url')
-    .eq('store_id', clientId)
-    .order('started_at', { ascending: false })
-    .limit(24)
-  if (error) return [] // table not created yet → empty state
-  return (data ?? []) as Invoice[]
+// Billing periods (b2b_subscriptions, the signed-in store's own). Paid in-app plans add one too.
+async function loadInvoices(_clientId: string): Promise<Invoice[]> {
+  try {
+    return (await apiCall<{ invoices: Invoice[] }>('GET', '/api/store/invoices')).invoices ?? []
+  } catch {
+    return []
+  }
 }
 
 const STATUS_LABEL: Record<Invoice['payment_status'], string> = { paid: 'Paid', due: 'Due', overdue: 'Overdue', waived: 'Waived' }

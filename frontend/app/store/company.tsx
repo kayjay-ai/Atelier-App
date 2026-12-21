@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { View, Text, Image, StyleSheet } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
-import { supabase } from '../../lib/supabaseClient'
+import { auth } from '../../lib/auth'
 import { useAccountStore } from '../../lib/account'
 import { signOutStore, useHeartbeat } from '../../lib/heartbeat'
 import { Colors, Typography, Space, Radius, themed, useTheme } from '../../lib/theme'
@@ -32,7 +32,7 @@ export default function CompanyScreen() {
   const [email, setEmail] = useState('')
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user?.email ?? ''))
+    auth.getSession().then(({ data }) => setEmail(data.session?.user?.email ?? ''))
   }, [])
   useFocusEffect(useCallback(() => { refresh() }, [refresh]))
 

@@ -5,13 +5,13 @@ import assert from 'node:assert/strict'
 // The protections in front of the paid and sensitive routes. A database is
 // "configured" here (an address nothing listens on), so the server applies its
 // sign-in rules; no request reaches a real database, Gemini or Cashfree.
-const NO_DB = 'http://127.0.0.1:9'
+const NO_DB = 'postgres://atelier:x@127.0.0.1:9/atelier'
 const IMG = 'data:image/jpeg;base64,AAAA'
 const MEASUREMENTS = { heightCm: 170, weightKg: 65, chestIn: 36, waistIn: 30, hipIn: 38, fitPreference: 'true-to-size' }
 
 let app
-const withDb = () => { process.env.SUPABASE_URL = NO_DB; process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key' }
-const withoutDb = () => { process.env.SUPABASE_URL = ''; process.env.SUPABASE_SERVICE_ROLE_KEY = '' }
+const withDb = () => { process.env.DATABASE_URL = NO_DB; process.env.DATABASE_SSL = 'off' }
+const withoutDb = () => { process.env.DATABASE_URL = ''; process.env.DATABASE_SSL = '' }
 before(async () => { withDb(); app = await startApp() })
 after(async () => { withoutDb(); await app.close() })
 

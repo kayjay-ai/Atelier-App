@@ -3,8 +3,8 @@ import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } 
 import { useRouter } from 'expo-router'
 import { useProfileStore, photoKeyOf } from '../../lib/store'
 import { fetchColorAnalysis, fetchStyleAnalysis } from '../../lib/api'
-import { supabase } from '../../lib/supabaseClient'
-import { upsertProfile } from '../../lib/supabaseStorage'
+import { auth } from '../../lib/auth'
+import { upsertProfile } from '../../lib/cloud'
 import { imageToDataUri } from '../../lib/dataUri'
 import { isFallback, isRetryable } from '../../lib/aiOutcome'
 import { Colors, Typography, Space, Radius, Weight, Shadow, themed, useTheme } from '../../lib/theme'
@@ -130,7 +130,7 @@ export default function StyleScreen() {
       }
       const next: StyleReport = { color, style, createdAt: new Date().toISOString(), photoKey: photoKeyOf(photoBase64) ?? undefined }
       profile.setStyleReport(next)
-      const { data } = await supabase.auth.getSession()
+      const { data } = await auth.getSession()
       const user = data.session?.user
       if (user) {
         upsertProfile(user.id, user.email ?? '', { styleReport: next, colorAnalysis: color })

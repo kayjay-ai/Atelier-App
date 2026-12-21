@@ -6,7 +6,7 @@ import { tryOnOutcome, type TryOnOutcome } from './aiOutcome.ts'
 // (app/store/index.tsx) share: call the API, apply the balance the server
 // reports, work out what the answer means, and save a real image. Each app
 // plugs in its own pieces (ports): which balance to update and where results
-// are saved (shopper history in Supabase, or the customer's folder). Screens
+// are saved (shopper history on the server, or the customer's folder). Screens
 // keep their own UI state. Pure module (no React Native), so it is unit-tested.
 
 export interface TryOnPorts {

@@ -1,4 +1,5 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
+import { authAdmin, userByEmail } from './auth.mjs'
 import { renderQuasarEmail, sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { OwnerError, audit } from './ownerAuth.mjs'
@@ -710,13 +711,9 @@ function assertOpen(inv) {
  * unconfirmed account was never usable, so the invite treats it as new.
  */
 export async function authUserFor(email) {
-  const { data: id, error } = await db().rpc('owner_auth_user_for_email', { p_email: email })
-  check(error)
-  if (!id) return null
-  const { data, error: uErr } = await db().auth.admin.getUserById(id)
-  if (uErr) throw uErr
-  const user = data?.user
-  return { id, confirmed: !!(user?.email_confirmed_at || user?.confirmed_at) }
+  const user = await userByEmail(email)
+  if (!user) return null
+  return { id: user.id, confirmed: !!user.email_confirmed_at }
 }
 
 export async function readInvite(token, { ip }) {
@@ -776,10 +773,10 @@ export async function acceptInvite(token, { password }, { ip, user = null }) {
       // A confirmed account is signed in as itself (checked above) and keeps its
       // password. A never-confirmed one gets the password chosen here, so whoever
       // registered that email earlier without confirming it can't sign in.
-      const { error } = await supabase.auth.admin.updateUserById(existing, setPassword ? { email_confirm: true, password } : { email_confirm: true })
+      const { error } = await authAdmin.updateUserById(existing, setPassword ? { email_confirm: true, password } : { email_confirm: true })
       if (error) throw error
     } else {
-      const { error } = await supabase.auth.admin.createUser({
+      const { error } = await authAdmin.createUser({
         email, password, email_confirm: true, user_metadata: { name: inv.manager_name },
       })
       if (error) throw error

@@ -5,8 +5,8 @@ Virtual try-on and styling for shoppers (B2C) and in-store iPads (B2B).
 | Folder | What it is | Deploys to |
 |---|---|---|
 | [`frontend/`](frontend/) | Expo app (expo-router) for iOS, Android and web | web: Cloudflare · native: EAS |
-| [`backend/`](backend/) | Express API: Gemini AI, credits, Cashfree payments, embed SSO, daily job | DigitalOcean |
-| [`supabase/`](supabase/) | SQL migrations and schema snapshots (database + auth) | Supabase SQL editor |
+| [`backend/`](backend/) | Express API: sign-in, data, photos, Gemini AI, credits, Cashfree payments, embed SSO, daily job | DigitalOcean Droplet (data on AWS) |
+| [`supabase/`](supabase/) | SQL migrations and schema snapshots (the folder keeps its old name); `supabase/aws/` sets up RDS | psql / RDS query editor |
 | [`docs/design/`](docs/design/) | Design mockups the app's theme follows | not deployed |
 
 The repo is one npm workspace: a single `npm install` at the root installs both apps, and
@@ -19,11 +19,11 @@ Needs Node 22 or later.
 ```bash
 npm install
 cp frontend/.env.example frontend/.env    # public app settings (EXPO_PUBLIC_*)
-cp backend/.env.example backend/.env      # server secrets (Gemini, Supabase service role, Cashfree)
+cp backend/.env.example backend/.env      # server secrets (database, Cognito, S3, Gemini, Cashfree)
 ```
 
 Fill in both `.env` files. Every backend key is optional: missing keys switch features off
-instead of crashing (no Supabase means no credit gating, no Gemini means demo images).
+instead of crashing (no database means no sign-in or credit gating, no Gemini means demo images).
 
 **Why two `.env` files:** everything in `frontend/.env` is built into the public app bundle,
 so it may only hold `EXPO_PUBLIC_*` values. Secrets live only in `backend/.env`, on the server.
@@ -53,17 +53,21 @@ To add a package, name the workspace: `npm install <pkg> -w backend`, or
 
 ## Database
 
-Supabase holds the data and auth. There is no migration runner: paste a file from
-`supabase/migrations/` into the Supabase SQL editor. Every migration is idempotent (safe to
+The data is in Postgres on AWS RDS; accounts are in Amazon Cognito; photos are in three
+private S3 buckets (one per former Supabase bucket). There is no migration runner: run a file from `supabase/migrations/`
+against RDS (psql or the RDS query editor). A fresh database first needs
+`supabase/aws/rds-compat.sql` and `supabase/aws/app-login.sql` (instructions inside). Every migration is idempotent (safe to
 re-run), and the backend keeps working when a newer migration hasn't been applied yet. New
 migrations must keep both properties.
 
 ## How the pieces talk
 
-- The app calls the API at `EXPO_PUBLIC_API_URL` through `frontend/lib/api.ts`, and reads
-  its own rows straight from Supabase with the anon key (row-level security applies).
-- The API uses the Supabase service-role key, only through `backend/lib/db.mjs`. It is the
-  only writer of credits, payments and membership.
+- The app talks only to the API at `EXPO_PUBLIC_API_URL`: data through `frontend/lib/api.ts`,
+  sign-in through `frontend/lib/auth.ts` (`/api/auth/*`). It never reaches the database or S3.
+- The API reaches Postgres only through `backend/lib/db.mjs` (`lib/pg.mjs` speaks the
+  supabase-js query style over `pg`), Cognito through `lib/auth.mjs`, and S3 through
+  `lib/objectStore.mjs`. Photos go out as the API's own signed links (`/f/<token>`).
+  It is the only writer of credits, payments and membership.
 - Payments: the API creates Cashfree orders and verifies them server-to-server; the app never
   decides an amount. Cashfree calls `<API_PUBLIC_URL>/api/payments/webhook`.
 - The product catalog lives in `backend/data/products.json`.
@@ -86,11 +90,11 @@ Business terms (store, plan credits, top-up credits, stand-in, ...) are defined 
 
 ## Production
 
-**API (`backend/`)**: runs on a DigitalOcean Droplet behind Caddy; setup, deploy and
+**API (`backend/`)**: runs on the DigitalOcean Droplet (Ubuntu) behind Caddy, using RDS, Cognito and S3 in AWS Mumbai; setup, deploy and
 rollback are in [`deploy/droplet/README.md`](deploy/droplet/README.md) (`bash deploy/droplet/deploy.sh`).
 - Install `npm ci -w backend --omit=dev`, start `npm start` (listens on `0.0.0.0:$PORT`). Node 22.
-- Set the variables from `backend/.env.example` on the host, in particular `SUPABASE_URL`,
-  `SUPABASE_SERVICE_ROLE_KEY`, `CORS_ALLOWED_ORIGINS` (the web app's origin), `API_PUBLIC_URL`
+- Set the variables from `backend/.env.example` on the host, in particular `DATABASE_URL`,
+  `DATABASE_CA_FILE`, `COGNITO_*`, `S3_BUCKET_*`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `OWNER_TOKEN_SECRET`, `CORS_ALLOWED_ORIGINS` (the web app's origin), `API_PUBLIC_URL`
   and `APP_PUBLIC_URL`.
 - Register `<API_PUBLIC_URL>/api/payments/webhook` in the Cashfree dashboard.
 - Health check: `/health` or `/api/health`.

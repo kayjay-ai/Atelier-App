@@ -11,7 +11,7 @@ const INSUFFICIENT_COMPANY = 'This partner has used all their Atelier credits.'
 const INSUFFICIENT_USER = 'You have reached your try-on limit for this store.'
 const UNKNOWN_COMPANY = 'Unknown partner — credits could not be verified.'
 
-/** In-memory fallback when Supabase service role is not configured (local dev). */
+/** In-memory fallback when no database is configured (local dev). */
 const memoryCompanies = new Map([
   [
     'verve',

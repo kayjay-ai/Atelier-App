@@ -1,4 +1,5 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
+import { authAdmin } from './auth.mjs'
 import { sendEmail } from './email.mjs'
 import { OwnerError, audit, confirmDeleteAccountCode, endAllOwnerSessions } from './ownerAuth.mjs'
 import { authUserFor, deleteStoreFolders } from './ownerStores.mjs'
@@ -21,7 +22,7 @@ import { cancelAutopay } from './autopay.mjs'
 // for eight years). A failure part-way can be retried: every step is safe to repeat.
 // =============================================================================
 
-const BAN_FOREVER = '876000h' // 100 years: Supabase has no permanent ban
+const BAN_FOREVER = '876000h' // any value but 'none' switches the login off (lib/auth.mjs)
 
 const normName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
@@ -72,8 +73,8 @@ export async function deleteCompanyAccount(ctx, { code, confirmName, ip }) {
     try {
       const u = await authUserFor(s.store_email)
       if (u) {
-        await supabase.auth.admin.updateUserById(u.id, { ban_duration: BAN_FOREVER })
-        await supabase.rpc('owner_revoke_auth_sessions', { p_user_id: u.id, p_keep: null, p_only: null })
+        const { error: storeBanErr } = await authAdmin.updateUserById(u.id, { ban_duration: BAN_FOREVER }) // also ends its sign-ins
+        if (storeBanErr) throw storeBanErr
       }
     } catch (err) {
       console.warn(`[Atelier] blocking the login of store ${s.store_id} failed:`, err?.message)
@@ -83,7 +84,7 @@ export async function deleteCompanyAccount(ctx, { code, confirmName, ip }) {
     stores: res.stores, creditsRemoved: res.credits_removed, foldersDeleted: folders,
   })
   await endAllOwnerSessions(ctx)
-  const { error: banErr } = await supabase.auth.admin.updateUserById(ctx.user.id, { ban_duration: BAN_FOREVER })
+  const { error: banErr } = await authAdmin.updateUserById(ctx.user.id, { ban_duration: BAN_FOREVER })
   if (banErr) console.warn('[Atelier] blocking the owner login failed:', banErr.message)
 
   console.log(`[Atelier] company ${companyId} deleted by its owner: ${res.stores} stores, ${res.credits_removed} credits removed, ${folders} folders deleted`)

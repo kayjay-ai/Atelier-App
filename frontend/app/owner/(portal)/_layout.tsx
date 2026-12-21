@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, Pressable, Image, StyleSheet, AppState } 
 import { Redirect, usePathname, router } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { supabase } from '../../../lib/supabaseClient'
+import { auth } from '../../../lib/auth'
 import { signOutOwner, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
 import { AppTabBar, Badge, Icon, Initials, Loading, useDesktopLayout, type IconName, hoverProps, HomeLink, confirmDialog, confirmLeave } from '../../../lib/ui'
@@ -112,7 +112,7 @@ export default function OwnerPortalLayout() {
 
   useEffect(() => {
     useOwnerStore.getState().load()
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    const { data: { subscription } } = auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') useOwnerStore.getState().clear()
     })
     // The unread badge: every 60 seconds, and when the app comes back to the front.

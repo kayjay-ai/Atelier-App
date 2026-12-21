@@ -1,7 +1,7 @@
 import { getUserFromRequest } from './membership.mjs'
 import { serviceDb } from './db.mjs'
 
-/** True when Supabase is configured — otherwise logging is a no-op (local dev). */
+/** True when the database is configured — otherwise logging is a no-op (local dev). */
 export function usageLoggingEnabled() {
   return !!serviceDb()
 }

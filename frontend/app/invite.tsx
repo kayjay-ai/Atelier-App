@@ -3,7 +3,7 @@ import { View, Text, StyleSheet } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { ApiError, acceptStoreInvite, fetchStoreInvite, type StoreInvite } from '../lib/api'
 import { dropOwnerSession, passwordOk, usePrefill } from '../lib/owner'
-import { supabase } from '../lib/supabaseClient'
+import { auth } from '../lib/auth'
 import { useAccountStore } from '../lib/account'
 import { Colors, Typography, Space, Weight, themed, useTheme } from '../lib/theme'
 import { Loading } from '../lib/ui'
@@ -58,7 +58,7 @@ export default function AcceptInvite() {
     // This browser now belongs to the store manager: forget any other login on
     // it first (e.g. the owner who sent the invite, testing on the same computer).
     await dropOwnerSession()
-    const { error } = await supabase.auth.signInWithPassword({ email: invite.managerEmail, password: pw })
+    const { error } = await auth.signInWithPassword({ email: invite.managerEmail, password: pw })
     if (error) {
       setProblem({ text: 'That password isn’t right. If you signed up with Google or Apple, or forgot it, set one with “Forgot password?” on the sign-in page, then open this link again.', code: 'bad_password' })
       setBusy(false)
@@ -90,7 +90,7 @@ export default function AcceptInvite() {
     }
     // Forget any other login on this browser (see acceptSignedIn).
     await dropOwnerSession()
-    const { error } = await supabase.auth.signInWithPassword({ email: r.email, password: pw })
+    const { error } = await auth.signInWithPassword({ email: r.email, password: pw })
     if (error) { toSignIn(r.email, `You’re all set. Sign in with your new password to open ${r.storeName}.`); return }
     await openStoreApp(r.email, r.storeName)
   }

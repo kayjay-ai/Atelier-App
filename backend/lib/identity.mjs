@@ -5,7 +5,7 @@ import { findOwnerSession } from './ownerAuth.mjs'
 // =============================================================================
 // Who is calling, worked out at most once per request (routes, gates and the
 // usage log all ask). Never throws:
-//   user         — the Supabase auth user, or null (no token / bad token / no DB)
+//   user         — the signed-in account (lib/auth.mjs), or null (no token / bad token / no DB)
 //   tokenInvalid — a Bearer token was sent but didn't verify (with a DB configured)
 //   store        — the B2B store this user signs in for (getClientContext), or null
 //   storeError   — the store lookup failed (callers choose fail-open or 503)
@@ -44,8 +44,8 @@ async function resolve(req) {
 }
 
 // =============================================================================
-// Owner portal callers (lib/ownerAuth.mjs). A verified Supabase token is an
-// owner's only when its session (the JWT's session_id) was started by the
+// Owner portal callers (lib/ownerAuth.mjs). A verified Cognito token is an
+// owner's only when its sign-in (the token's origin_jti) was started by the
 // owner login and is still live. Never throws:
 //   ctx    — { user, owner, company, session } or null
 //   reason — null | 'signed_out' | 'not_owner' | 'error'
@@ -59,21 +59,11 @@ export function ownerOf(req) {
   return ownerCache.get(req)
 }
 
-function sessionIdOf(req) {
-  const m = /^Bearer\s+([^.\s]+)\.([^.\s]+)\./i.exec(req.headers?.authorization || '')
-  if (!m) return null
-  try {
-    return JSON.parse(Buffer.from(m[2], 'base64url').toString('utf8')).session_id ?? null
-  } catch {
-    return null
-  }
-}
-
 async function resolveOwner(req) {
   const { user } = await callerOf(req) // verifies the token's signature first
   if (!user) return { ctx: null, reason: 'signed_out' }
   try {
-    const found = await findOwnerSession(user.id, sessionIdOf(req))
+    const found = await findOwnerSession(user.id, user.session_id)
     return found ? { ctx: { user, ...found }, reason: null } : { ctx: null, reason: 'not_owner' }
   } catch (error) {
     return { ctx: null, reason: 'error', error }

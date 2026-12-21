@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, Text, StyleSheet, type TextInput } from 'react-native'
-import { supabase } from '../lib/supabaseClient'
+import { auth } from '../lib/auth'
 import { ApiError, requestPasswordReset } from '../lib/api'
 import { Colors, Typography, Space, themed, useTheme } from '../lib/theme'
 import { Field, Notice, PasswordField, PillButton, TextLink, focusInput, toast, wholeCodeArrived } from '../lib/ui'
@@ -8,8 +8,8 @@ import { Field, Notice, PasswordField, PillButton, TextLink, focusInput, toast, 
 // "Change password" for a signed-in shopper (Profile) or store login (Company).
 // Step 1: "Update password" emails a one-time code to the account's email
 // (POST /api/auth/password-reset, reason 'change'). Step 2: the code and the
-// new password; the app checks the code with Supabase (verifyOtp, type
-// 'recovery', which renews this session for the same account) and sets it.
+// new password; the app checks the code (auth.verifyOtp, type 'recovery', via
+// /api/auth/recovery/check) and sets it (/api/auth/recovery/complete).
 // Renders no card of its own: the screen puts it in one.
 
 export function ChangePassword({ email }: { email: string }) {
@@ -61,14 +61,14 @@ export function ChangePassword({ email }: { email: string }) {
     setBusy(true)
     try {
       if (!verified) {
-        const { error: otpErr } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: 'recovery' })
+        const { error: otpErr } = await auth.verifyOtp({ email, token: code.trim(), type: 'recovery' })
         if (otpErr) {
           throw new Error(/expired|invalid/i.test(otpErr.message)
             ? 'That code isn’t right or has expired. Check it, or send a new one.' : otpErr.message)
         }
         setVerified(true)
       }
-      const { error: upErr } = await supabase.auth.updateUser({ password })
+      const { error: upErr } = await auth.updateUser({ password })
       if (upErr) {
         throw new Error(upErr.code === 'same_password' || /different from the old/i.test(upErr.message)
           ? 'Choose a password you haven’t used for this account.' : upErr.message)

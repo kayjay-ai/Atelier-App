@@ -1,4 +1,7 @@
-import { serviceDb, passwordAuthClient, isMissingSchema } from './db.mjs'
+import { serviceDb, isMissingSchema } from './db.mjs'
+import {
+  AuthError, authAdmin, signInWithPassword, revoke, signOutEverywhere, sessionIdOf, userByEmail, authConfigured,
+} from './auth.mjs'
 import { sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { notifyOwner, prefsOf, cleanPrefs } from './ownerNotify.mjs'
@@ -12,12 +15,12 @@ import {
 //
 // An owner activates once: store code (b2b_companies.company_code) + the email
 // Atelier registered for them (b2b_companies.manager_email) → a 6-digit code by
-// email → a password. That creates (or reuses) a Supabase Auth user. After
+// email → a password. That creates (or reuses) a Cognito user. After
 // that they sign in with email + password, always THROUGH THIS API, which:
 //   • locks sign-in for 15 minutes after 5 wrong passwords and emails a notice;
-//   • records the Supabase session in b2b_owner_sessions with its lifetime
+//   • records the sign-in (its origin_jti) in b2b_owner_sessions with its lifetime
 //     (24 hours, or 30 days with "Keep me signed in").
-// The owner API only accepts a Supabase token whose session is recorded there
+// The owner API only accepts a token whose sign-in is recorded there
 // and not ended, so a session started any other way can't use it.
 // Forgot password = the same code steps with purpose 'reset'.
 // Profile → Edit (name / phone) = a code with purpose 'profile', emailed to the
@@ -323,58 +326,41 @@ export async function tokenStatus(token) {
   return { valid: true, purpose: row.purpose }
 }
 
-// ── Supabase sessions ────────────────────────────────────────────────────────
+// ── Cognito sign-ins (lib/auth.mjs) ──────────────────────────────────────────
 
-const claimsOf = (accessToken) => {
-  try {
-    return JSON.parse(Buffer.from(String(accessToken).split('.')[1], 'base64url').toString('utf8'))
-  } catch {
-    return {}
-  }
-}
-
-/** A Supabase session for this email + password, or null. */
+/** A sign-in for this email + password, or null. */
 async function passwordSession(email, password) {
-  const client = passwordAuthClient()
-  if (!client) throw new OwnerError(503, 'no_database', 'The owner portal is not available right now.')
-  const { data, error } = await client.auth.signInWithPassword({ email, password })
-  if (error) {
-    const status = Number(error.status) || 0
-    // Supabase itself failing (rate limit, outage, network) is not a wrong
+  if (!serviceDb() || !authConfigured()) throw new OwnerError(503, 'no_database', 'The owner portal is not available right now.')
+  try {
+    return await signInWithPassword(email, password)
+  } catch (err) {
+    // Sign-in itself failing (rate limit, outage, network) is not a wrong
     // password: say so, and don't count it toward the owner's lockout.
-    if (!status || status === 429 || status >= 500) {
-      console.error(`[Atelier] owner password check unavailable (${status || 'network'} ${error.code ?? ''}): ${error.message}`)
+    if (!(err instanceof AuthError) || err.status === 429 || err.status >= 500) {
+      console.error(`[Atelier] owner password check unavailable (${err?.code ?? 'error'}): ${err?.message}`)
       throw new OwnerError(503, 'auth_unavailable', 'Sign-in isn’t available right now. Try again in a few minutes.')
     }
     // A wrong password is routine; anything else (unconfirmed, banned) is worth a line in the log.
-    if (error.code !== 'invalid_credentials') console.warn(`[Atelier] owner password check refused (${status} ${error.code ?? ''}): ${error.message}`)
+    if (err.code !== 'invalid_credentials') console.warn(`[Atelier] owner password check refused (${err.code}): ${err.message}`)
     return null
   }
-  return data?.session ?? null
 }
 
-/** End one Supabase session (e.g. the one a password check opened). */
-async function endAuthSession(userId, sessionId) {
-  if (!userId || !sessionId) return
-  const { error } = await db().rpc('owner_revoke_auth_sessions', { p_user_id: userId, p_keep: null, p_only: sessionId })
-  if (error) console.warn('[Atelier] ending a check session failed:', error.message)
-}
-
-/** True when the password is the owner's current one (the check session is ended at once). */
-async function passwordIsCurrent(email, password, userId) {
+/** True when the password is the owner's current one (the check sign-in is ended at once). */
+async function passwordIsCurrent(email, password) {
   const s = await passwordSession(email, password)
   if (!s) return false
-  await endAuthSession(userId ?? s.user?.id, claimsOf(s.access_token).session_id)
+  await revoke(s.refresh_token)
   return true
 }
 
 /**
- * Record a Supabase session as an owner session and return what the app needs
- * to adopt it (supabase.auth.setSession). New browser → "New sign-in" alert.
+ * Record a sign-in as an owner session and return what the app needs to adopt
+ * it (auth.setSession in the app). New browser → "New sign-in" alert.
  */
 async function startOwnerSession(owner, session, { remember, userAgent, ip, alertNewDevice }) {
-  const sid = claimsOf(session.access_token).session_id
-  if (!sid) throw new Error('owner sign-in: the Supabase token has no session_id')
+  const sid = sessionIdOf(session.access_token)
+  if (!sid) throw new Error('owner sign-in: the token has no origin_jti (turn on token revocation in the Cognito app client)')
   const supabase = db()
   const device = describeUserAgent(userAgent)
   let known = true
@@ -403,7 +389,7 @@ async function startOwnerSession(owner, session, { remember, userAgent, ip, aler
 }
 
 /**
- * The owner session behind a Supabase token, or null when it isn't one (never
+ * The owner session behind an access token, or null when it isn't one (never
  * recorded, signed out, past its 24 h / 30 day lifetime, owner not active).
  * Used by lib/identity.mjs (ownerOf).
  */
@@ -431,7 +417,7 @@ export async function findOwnerSession(userId, sessionId) {
 // ── Screen C: create / reset the password ────────────────────────────────────
 
 /**
- * Activation: creates (or reuses) the Supabase user, activates the owner and
+ * Activation: creates (or reuses) the Cognito user, activates the owner and
  * signs them in. Reset: changes the password, ends every other session, signs in.
  */
 export async function setPassword({ token, password, userAgent, ip }) {
@@ -449,7 +435,7 @@ export async function setPassword({ token, password, userAgent, ip }) {
   const problems = passwordProblems(password)
   if (problems.length) throw new OwnerError(400, 'weak_password', 'Choose a stronger password.', { problems })
   if (row.purpose === 'reset' && (!owner.activated_at || !owner.user_id)) throw new OwnerError(409, 'not_activated', NOT_ACTIVE)
-  if (row.purpose === 'reset' && await passwordIsCurrent(owner.email, password, owner.user_id)) {
+  if (row.purpose === 'reset' && await passwordIsCurrent(owner.email, password)) {
     throw new OwnerError(400, 'same_password', 'Your new password can’t be the same as your current one.')
   }
 
@@ -468,14 +454,13 @@ export async function setPassword({ token, password, userAgent, ip }) {
   if (row.purpose === 'activation') {
     let userId
     try {
-      const { data: existing, error: eErr } = await supabase.rpc('owner_auth_user_for_email', { p_email: row.email })
-      check(eErr)
+      const existing = (await userByEmail(row.email))?.id ?? null
       if (existing) {
-        const { error } = await supabase.auth.admin.updateUserById(existing, { password, email_confirm: true })
+        const { error } = await authAdmin.updateUserById(existing, { password, email_confirm: true })
         if (error) throw error
         userId = existing
       } else {
-        const { data, error } = await supabase.auth.admin.createUser({
+        const { data, error } = await authAdmin.createUser({
           email: row.email, password, email_confirm: true, user_metadata: { name: owner.name || company.primary_contact_name || '' },
         })
         if (error) throw error
@@ -505,13 +490,13 @@ export async function setPassword({ token, password, userAgent, ip }) {
     })
   } else {
     try {
-      const { error } = await supabase.auth.admin.updateUserById(owner.user_id, { password })
+      const { error } = await authAdmin.updateUserById(owner.user_id, { password })
       if (error) throw error
     } catch (err) {
       await release()
       throw err
     }
-    await supabase.rpc('owner_revoke_auth_sessions', { p_user_id: owner.user_id, p_keep: null, p_only: null })
+    await signOutEverywhere(owner.user_id)
     await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
       .eq('owner_id', owner.owner_id).is('revoked_at', null)
     await supabase.from('b2b_owners').update({
@@ -551,7 +536,7 @@ export async function login({ email, password, remember, userAgent, ip }) {
   const supabase = db()
   const session = await passwordSession(owner.email, password)
   if (!session || session.user?.id !== owner.user_id) {
-    if (session) await endAuthSession(session.user?.id, claimsOf(session.access_token).session_id)
+    if (session) await revoke(session.refresh_token)
     const inWindow = owner.failed_login_since && Date.now() - Date.parse(owner.failed_login_since) < WINDOW_MS
     const count = (inWindow ? owner.failed_logins : 0) + 1
     const locks = count >= LOGIN_MAX_FAILS
@@ -579,7 +564,7 @@ export async function login({ email, password, remember, userAgent, ip }) {
 export async function logout(ctx) {
   const supabase = db()
   await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() }).eq('session_id', ctx.session.session_id)
-  await endAuthSession(ctx.user.id, ctx.session.session_id)
+  // The app then ends the sign-in itself (POST /api/auth/sign-out with its refresh token).
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
@@ -741,18 +726,17 @@ export async function changePassword(ctx, { current, next, code, ip }) {
   if (problems.length) throw new OwnerError(400, 'weak_password', 'Choose a stronger password.', { problems, field: 'next' })
   if (byCode) {
     // Check the password first, so a code isn't used up on a password we'd refuse.
-    if (await passwordIsCurrent(ctx.owner.email, next, ctx.user.id)) {
+    if (await passwordIsCurrent(ctx.owner.email, next)) {
       throw new OwnerError(400, 'same_password', 'Your new password can’t be the same as your current one.', { field: 'next' })
     }
     await confirmCode({ email: ctx.owner.email, code, purpose: 'reset', ip })
   } else {
     if (current === next) throw new OwnerError(400, 'same_password', 'Your new password can’t be the same as your current one.', { field: 'next' })
-    if (!await passwordIsCurrent(ctx.owner.email, current, ctx.user.id)) {
+    if (!await passwordIsCurrent(ctx.owner.email, current)) {
       throw new OwnerError(400, 'wrong_password', 'Your current password is incorrect.', { field: 'current' })
     }
   }
-  const supabase = db()
-  const { error } = await supabase.auth.admin.updateUserById(ctx.user.id, { password: next })
+  const { error } = await authAdmin.updateUserById(ctx.user.id, { password: next })
   if (error) throw error
   await revokeOtherSessions(ctx, { quiet: true })
   await audit(auditCtx(ctx), 'password_changed')
@@ -778,11 +762,9 @@ export async function listSessions(ctx) {
 
 /** "Sign out of all other devices". */
 export async function revokeOtherSessions(ctx, { quiet = false } = {}) {
+  // Cognito can't end some sign-ins and keep one, so the other sessions end
+  // here: every owner request checks its b2b_owner_sessions row (findOwnerSession).
   const supabase = db()
-  const { error } = await supabase.rpc('owner_revoke_auth_sessions', {
-    p_user_id: ctx.user.id, p_keep: ctx.session.session_id, p_only: null,
-  })
-  check(error)
   check((await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
     .eq('owner_id', ctx.owner.owner_id).neq('session_id', ctx.session.session_id).is('revoked_at', null)).error)
   if (!quiet) await audit(auditCtx(ctx), 'sessions_revoked')
@@ -805,8 +787,7 @@ export function confirmDeleteAccountCode(ctx, code, ip) {
 /** End every session of the owner, this one included (the account is gone). */
 export async function endAllOwnerSessions(ctx) {
   const supabase = db()
-  const { error } = await supabase.rpc('owner_revoke_auth_sessions', { p_user_id: ctx.user.id, p_keep: null, p_only: null })
-  if (error) console.warn('[Atelier] ending the owner’s sign-ins failed:', error.message)
+  await signOutEverywhere(ctx.user.id)
   check((await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
     .eq('owner_id', ctx.owner.owner_id).is('revoked_at', null)).error)
 }

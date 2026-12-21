@@ -71,7 +71,7 @@ async function cfFetch(path, init) {
 /**
  * Create a Cashfree order server-side. Returns only what the client needs to open
  * checkout (payment_session_id) plus our identifiers. customer_id must be 3–50
- * alphanumeric, so the Supabase UUID is stripped of hyphens; the authoritative
+ * alphanumeric, so the user UUID is stripped of hyphens; the authoritative
  * user_id ↔ order mapping is persisted separately (purchases table).
  */
 export async function createOrder({ orderId, amount, currency = 'INR', customerId, customerEmail, customerPhone, returnUrl, notifyUrl, orderNote = 'Atelier credits' }) {

@@ -123,7 +123,7 @@ async function notifyConsumers(db, settings) {
 /** Run every step; one failing step doesn't stop the others. */
 export async function runDailyJob() {
   const db = serviceDb()
-  if (!db) throw new Error('SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set')
+  if (!db) throw new Error('DATABASE_URL is not set')
   const settings = await getSettings()
   const report = {}
   const step = async (name, fn) => {

@@ -1,6 +1,7 @@
 # API on the DigitalOcean Droplet
 
-The API (`backend/`) runs on one Ubuntu 24.04 Droplet: Caddy terminates HTTPS and
+The API (`backend/`) runs on one Ubuntu 24.04 Droplet (its data is on AWS: RDS, Cognito, S3; the
+same scripts would also set up an EC2 server, see "On EC2" below): Caddy terminates HTTPS and
 proxies to Node 22 on `127.0.0.1:8787`, kept alive by pm2 as the `atelier` user.
 
 | File | Runs where | Does |
@@ -32,7 +33,10 @@ scp -r deploy/droplet root@64.227.155.17:/root/
 ssh root@64.227.155.17 'bash /root/droplet/setup.sh "api.atelierbyquasar.in, 64-227-155-17.sslip.io"'
 
 # 2. production secrets: start from backend/.env.example, then set at least
-#    SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI keys,
+#    DATABASE_URL, DATABASE_CA_FILE=/srv/atelier/shared/rds-ca.pem (setup.sh downloads it),
+#    AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, COGNITO_USER_POOL_ID,
+#    COGNITO_CLIENT_ID, S3_BUCKET_USER_PHOTOS, S3_BUCKET_TRYON_RESULTS, S3_BUCKET_CUSTOMER_PHOTOS,
+#    OWNER_TOKEN_SECRET, FILE_LINK_SECRET, GEMINI keys,
 #    CORS_ALLOWED_ORIGINS=<web app origin>, APP_PUBLIC_URL=<web app origin>,
 #    API_PUBLIC_URL=https://api.atelierbyquasar.in
 scp backend/.env.production root@64.227.155.17:/srv/atelier/shared/backend.env
@@ -44,7 +48,27 @@ bash deploy/droplet/deploy.sh
 
 Then register `https://<api-host>/api/payments/webhook` in the Cashfree dashboard.
 
-## The admin portal on the same Droplet
+## On EC2 (if the API moves there later)
+
+- Ubuntu 24.04, with an IAM instance role that may use the S3 bucket and the Cognito user
+  pool (the AWS SDK picks the role up by itself: no access keys in `backend.env`).
+- The security group opens 80 and 443 to everyone, and nothing else; RDS accepts 5432 only
+  from this server's security group.
+- Log in with the `ubuntu` user (it has sudo), through Session Manager rather than an open
+  port 22: install the AWS CLI and its Session Manager plugin, then add to `~/.ssh/config`
+
+  ```
+  Host atelier-api
+    HostName <instance-id>
+    User ubuntu
+    ProxyCommand aws ssm start-session --profile atelier --region ap-south-1 --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p
+  ```
+
+  and deploy with `ATELIER_HOST=atelier-api bash deploy/droplet/deploy.sh`. The scripts
+  use sudo, so they work for `ubuntu@` here and `root@` on the Droplet.
+- Run `setup.sh` once with `sudo bash setup.sh "api.atelierbyquasar.in"`.
+
+## The admin portal on the same server
 
 The admin portal (a separate repo) runs here too, as its own Linux user `atelier-admin`
 from `/srv/atelier-admin`, on `127.0.0.1:3000`, served at `https://admin-api.atelierbyquasar.in`.

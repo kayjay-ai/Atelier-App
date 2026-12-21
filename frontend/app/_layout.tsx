@@ -8,8 +8,9 @@ import { DialogHost, ToastHost } from '../lib/ui'
 import { EmailChooserHost } from '../lib/emailChooser'
 import { WebCameraHost } from '../lib/webCamera'
 import { OfflineHost } from '../lib/offline'
+import { UpdateGateHost } from '../lib/updateGate'
 import { ThemeVeil } from '../lib/themeTransition'
-import { supabase } from '../lib/supabaseClient'
+import { auth } from '../lib/auth'
 import { useAccountStore } from '../lib/account'
 import { useStoreSession } from '../lib/b2b'
 import { stopHeartbeat } from '../lib/heartbeat'
@@ -47,7 +48,7 @@ export default function RootLayout() {
   // A different login on the same device must never inherit the previous
   // account's interface (B2B ↔ B2C) or in-store working state.
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    const { data: { subscription } } = auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
         stopHeartbeat()
         useAccountStore.getState().clear()
@@ -89,6 +90,8 @@ export default function RootLayout() {
       <EmailChooserHost />
       <WebCameraHost />
       <OfflineHost />
+      {/* Installed apps older than the server allows must update (lib/updateGate). */}
+      <UpdateGateHost />
       {/* Eases the change between light and dark (lib/themeTransition). */}
       <ThemeVeil />
     </View>

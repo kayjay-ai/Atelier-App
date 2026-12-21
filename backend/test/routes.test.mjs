@@ -4,8 +4,18 @@ import assert from 'node:assert/strict'
 
 // The API's public surface. Adding or removing a route should be a deliberate
 // change to this list (the deployed apps call these paths).
+const APP_DATA_ROUTES = [
+  'GET /api/me/profile', 'PATCH /api/me/profile', 'POST /api/me/photo', 'GET /api/me/photo', 'GET /api/me/history',
+  'POST /api/me/history/tryon', 'POST /api/me/history/results', 'DELETE /api/me/history/:id', 'GET /api/me/purchases',
+  'GET /api/account', 'GET /api/store/folders', 'GET /api/store/folders/:id', 'POST /api/store/folders', 'PATCH /api/store/folders/:id',
+  'POST /api/store/folder-photo', 'DELETE /api/store/folders/:id', 'POST /api/store/folders/:id/delete-photos',
+  'GET /api/store/folders/:id/results', 'POST /api/store/results', 'PATCH /api/store/results/:id',
+  'DELETE /api/store/folders/:folderId/results/:id', 'GET /api/store/results/:id/link', 'GET /api/store/image',
+  'GET /api/store/invoices', 'POST /api/store/device/register', 'POST /api/store/device/heartbeat',
+]
+
 const ROUTES = [
-  'POST /api/payments/webhook', 'GET /', 'GET /api/health', 'GET /health',
+  'POST /api/payments/webhook', 'GET /', 'GET /api/health', 'GET /health', 'GET /api/app/version',
   'GET /api/credits', 'GET /api/membership', 'POST /api/membership/controls', 'POST /api/events', 'POST /api/auth/account-type', 'POST /api/auth/password-reset', 'POST /api/account/photos/delete', 'POST /api/account/consent', 'POST /api/account/delete',
   'GET /api/payments/pricing', 'POST /api/payments/create', 'GET /api/payments/status/:orderId',
   'POST /api/embed/session', 'POST /api/embed/refresh', 'GET /api/embed/me', 'GET /api/embed/config',
@@ -27,7 +37,14 @@ const ROUTES = [
   'GET /api/invites/:token', 'POST /api/invites/:token/accept',
   'POST /api/style', 'POST /api/color', 'POST /api/size', 'POST /api/verdict', 'POST /api/safety/check',
   'POST /api/garment/from-url', 'POST /api/tryon',
+  // Sign-in on Cognito (routes/auth.mjs) and signed photo links (routes/files.mjs)
+  'POST /api/auth/sign-up', 'POST /api/auth/verify', 'POST /api/auth/resend', 'POST /api/auth/sign-in', 'POST /api/auth/refresh',
+  'POST /api/auth/sign-out', 'POST /api/auth/recovery/check', 'POST /api/auth/recovery/complete', 'GET /f/:token',
+  // What the app read and wrote in the database directly (routes/appData.mjs)
+  ...APP_DATA_ROUTES,
 ]
+
+
 
 test('serves exactly the expected routes', async () => {
   assert.deepEqual((await routeList()).sort(), [...ROUTES].sort())
@@ -45,6 +62,27 @@ test('no route crashes on an empty, unauthenticated request', async () => {
     const res = method === 'GET' ? await get(app.url, path) : await post(app.url, path, {})
     assert.ok(res.status < 500, `${r} → ${res.status} ${JSON.stringify(res.body)}`)
   }
+})
+
+test('the app data routes refuse a request without a sign-in', async () => {
+  for (const r of APP_DATA_ROUTES) {
+    const [method, rawPath] = r.split(' ')
+    const res = await fetch(app.url + rawPath.replace(/:[A-Za-z]+/g, '00000000-0000-4000-8000-000000000000'), {
+      method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}',
+    })
+    assert.equal(res.status, 401, `${r} → ${res.status}`)
+  }
+})
+
+test('a forged or expired photo link is refused', async () => {
+  const { fileLink } = await import('../lib/objectStore.mjs')
+  const good = fileLink('user-photos/u/reference.jpg', 600).split('/f/')[1]
+  const [payload, sig] = good.split('.')
+  const forged = `${Buffer.from(JSON.stringify({ k: 'user-photos/other/reference.jpg', e: 9_999_999_999 })).toString('base64url')}.${sig}`
+  assert.equal((await get(app.url, `/f/${forged}`)).status, 404)
+  assert.equal((await get(app.url, `/f/${payload}.${sig.slice(0, -2)}xx`)).status, 404)
+  const { keyFromLink } = await import('../lib/objectStore.mjs')
+  assert.equal(keyFromLink(good), 'user-photos/u/reference.jpg')
 })
 
 test('health', async () => {

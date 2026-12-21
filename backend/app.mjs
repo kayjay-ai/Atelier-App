@@ -10,6 +10,9 @@ import b2bRoutes from './routes/b2b.mjs'
 import aiRoutes from './routes/ai.mjs'
 import adminRoutes from './routes/admin.mjs'
 import ownerRoutes from './routes/owner.mjs'
+import authRoutes from './routes/auth.mjs'
+import appDataRoutes, { APP_IMAGE_ROUTES } from './routes/appData.mjs'
+import fileRoutes from './routes/files.mjs'
 
 // =============================================================================
 // The Express app: shared middleware, then one route module per area.
@@ -47,7 +50,7 @@ const FEATURE_ROUTES = {
 }
 // Routes that take photos as base64 JSON: the only ones allowed a large body.
 // Everything else is capped at 1 MB, so a flood of huge bodies can't exhaust memory.
-const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history'])
+const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history', ...APP_IMAGE_ROUTES])
 const IMAGE_BODY_LIMIT = '25mb'
 const BODY_LIMIT = '1mb'
 
@@ -170,7 +173,22 @@ export function createApp() {
   app.get('/api/health', (_req, res) => res.json({ ok: true, ts: Date.now() }))
   // Plain /health for platform health checks (and quick "is it alive?" curls).
   app.get('/health', (_req, res) => res.json({ ok: true, ts: Date.now() }))
+  // The oldest installed app (iPad / phone) still allowed. Older builds show a
+  // blocking "Please update" screen with the store link (frontend/lib/appVersion.ts).
+  app.get('/api/app/version', (_req, res) => {
+    const v = (process.env.MIN_APP_VERSION || '').trim()
+    res.json({
+      minVersion: /^\d+(\.\d+){0,2}$/.test(v) ? v : null,
+      storeUrl: {
+        android: (process.env.APP_STORE_URL_ANDROID || '').trim() || 'https://play.google.com/store/apps/details?id=com.quasar.ateliermobile',
+        ios: (process.env.APP_STORE_URL_IOS || '').trim() || null,
+      },
+    })
+  })
 
+  app.use(fileRoutes)
+  app.use(authRoutes)
+  app.use(appDataRoutes)
   app.use(accountRoutes)
   app.use(paymentsRoutes)
   app.use(embedRoutes)

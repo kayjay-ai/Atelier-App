@@ -1,28 +1,17 @@
 import { create } from 'zustand'
-import { supabase } from './supabaseClient'
+import { auth } from './auth'
 import type { Account, Client, ClientFeature, ClientStatus, Plan, Store } from './types'
-import { startStoreSession, type StoreSession } from './api'
+import { apiCall, startStoreSession, type StoreSession } from './api'
 import { ensureDeviceRegistered } from './device'
 import { signOutStore } from './heartbeat'
 
 // ─── Account type routing ─────────────────────────────────────────────────────
 // The interface is decided by the DATABASE, never by the sign-in method: a login
 // is a store (B2B) account iff its confirmed email is a b2b_stores.store_email.
-// RLS (supabase/migrations/b2b-integration.sql) only lets a store login read its
-// own b2b_stores row, so the row coming back IS the answer. Everyone else is B2C.
+// The API answers which (GET /api/account, backend/routes/appData.mjs) and, for
+// a store, sends what the store app shows. Everyone else is B2C.
 
 const FEATURES: ClientFeature[] = ['tryon', 'style', 'size']
-
-// Tables not created yet (migration not run) → every login is B2C.
-const isMissingTable = (msg?: string) =>
-  !!msg && /does not exist|schema cache|could not find the (table|function)/i.test(msg)
-
-// Never select store_password_hash — the app has no use for it.
-const STORE_SELECT_BASE =
-  'store_id, store_name, store_address, city, state, pincode, subscription_plan, credits_balance, ' +
-  'trial_ends_at, renewal_at, b2b_companies(company_name, brand_name, logo_url, gstin, primary_contact_name, manager_email, primary_contact)'
-// The store's own manager details, shown on Company Profile.
-const STORE_SELECT = `${STORE_SELECT_BASE}, store_email, manager_name, manager_phone`
 
 function toPlan(row: any): Plan {
   return {
@@ -35,38 +24,13 @@ function toPlan(row: any): Plan {
   }
 }
 
-/**
- * The store's status and what it can spend now, from the database: the
- * b2b_store_credits view (supabase/migrations/b2b-store-credits.sql) holds both
- * rules, for the app and the API alike. Before that migration: the status from
- * store_effective_status() and the raw balance.
- */
+/** The store's status and what it can spend now (the b2b_store_credits view, read by the API). */
 type StoreState = {
   status: ClientStatus
   usableCredits: number
   paused?: boolean
   planCancelledAt?: string | null
   reservedCredits?: number
-}
-
-async function storeState(row: any): Promise<StoreState> {
-  const view = (cols: string) => supabase.from('b2b_store_credits').select(cols).eq('store_id', row.store_id).maybeSingle<any>()
-  // The cancel / pause / reserve columns need store-plan-controls.sql; without it, read the rest.
-  let { data, error } = await view('effective_status, usable_credits, paused, plan_cancelled_at, held_credits')
-  if (error && isMissingTable(error.message)) ({ data, error } = await view('effective_status, usable_credits'))
-  if (!error && data) {
-    return {
-      status: data.effective_status, usableCredits: data.usable_credits,
-      paused: data.paused === true, planCancelledAt: data.plan_cancelled_at ?? null, reservedCredits: data.held_credits ?? 0,
-    }
-  }
-  // A view the store may not read (a database change gone wrong) must not block
-  // sign-in: fall back to the status function and the raw balance.
-  if (error && !isMissingTable(error.message) && !/permission denied/i.test(error.message)) throw error
-  if (error) console.warn('[Atelier] b2b_store_credits unreadable, using the store status only:', error.message)
-  const { data: status, error: sErr } = await supabase.rpc('store_effective_status', { p_store_id: row.store_id })
-  if (sErr) throw sErr
-  return { status: status as ClientStatus, usableCredits: row.credits_balance ?? 0 }
 }
 
 function toClient(row: any, state: StoreState): Client {
@@ -101,50 +65,28 @@ export function usableCredits(client: Client): number {
   return client.usableCredits ?? client.creditsBalance
 }
 
-// RLS returns at most the caller's own store (matched on their confirmed
-// email). The email filter too, so routing stays right even before RLS is on.
-// null = not a store login (or the B2B tables aren't there yet).
-async function storeRowFor(email: string | null | undefined, cols: string): Promise<any | null> {
-  if (!email) return null
-  const pattern = email.trim().replace(/[\\%_]/g, (ch) => `\\${ch}`) // ilike = case-insensitive, exact
-  const { data, error } = await supabase.from('b2b_stores').select(cols).ilike('store_email', pattern).maybeSingle<any>()
-  if (error) {
-    if (isMissingTable(error.message)) return null
-    throw error
-  }
-  return data ?? null
-}
+type AccountAnswer =
+  | { type: 'b2c_customer' }
+  | { type: 'b2b_company'; store: any; state: StoreState; plans: any[]; features: { feature: string; enabled: boolean }[]; stores: any[] }
 
 /**
- * Is the signed-in email a store (B2B) login? The same check fetchAccount
- * routes on, without loading the store. Throws on a real (network/DB) failure.
+ * Is the signed-in login a store (B2B) login? The same check fetchAccount
+ * routes on. Throws on a real (network/server) failure.
  */
-export async function isCompanyLogin(email: string | null | undefined): Promise<boolean> {
-  return !!(await storeRowFor(email, 'store_id'))
+export async function isCompanyLogin(_email?: string | null): Promise<boolean> {
+  return (await apiCall<AccountAnswer>('GET', '/api/account')).type === 'b2b_company'
 }
 
-/** Resolve the signed-in user's account. Throws on a real (network/DB) failure. */
-export async function fetchAccount(userId: string, email?: string | null): Promise<Account> {
-  // If the database won't return the manager columns, sign in without them
-  // (Company Profile then shows the company contact) rather than not at all.
-  const row = await storeRowFor(email, STORE_SELECT).catch((e) => {
-    if (/column|permission denied/i.test(String(e?.message ?? ''))) return storeRowFor(email, STORE_SELECT_BASE)
-    throw e
-  })
-  if (!row) return { type: 'b2c_customer' }
+/** Resolve the signed-in user's account. Throws on a real (network/server) failure. */
+export async function fetchAccount(_userId: string, _email?: string | null): Promise<Account> {
+  const answer = await apiCall<AccountAnswer>('GET', '/api/account')
+  if (answer.type !== 'b2b_company') return { type: 'b2c_customer' }
 
-  const client = toClient(row, await storeState(row))
-  const [plansRes, featuresRes, storesRes] = await Promise.all([
-    supabase.from('b2b_plans').select('*').order('price_inr'),
-    supabase.from('b2b_store_features').select('feature, enabled').eq('store_id', client.id),
-    supabase.rpc('my_company_stores'),
-  ])
-  for (const r of [plansRes, featuresRes, storesRes]) if (r.error) throw r.error
-
-  const plans = (plansRes.data ?? []).map(toPlan)
+  const client = toClient(answer.store, answer.state)
+  const plans = (answer.plans ?? []).map(toPlan)
   const features = Object.fromEntries(FEATURES.map((f) => [f, true])) as Record<ClientFeature, boolean>
-  for (const r of featuresRes.data ?? []) features[r.feature as ClientFeature] = r.enabled !== false
-  const stores: Store[] = ((storesRes.data as any[]) ?? []).map((s) => ({
+  for (const r of answer.features ?? []) features[r.feature as ClientFeature] = r.enabled !== false
+  const stores: Store[] = (answer.stores ?? []).map((s) => ({
     id: s.store_id, name: s.store_name, city: s.city ?? null, address: s.store_address ?? null,
   }))
 
@@ -211,7 +153,7 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
   session: null,
   loadedAt: 0,
   load: async () => {
-    const { data } = await supabase.auth.getSession()
+    const { data } = await auth.getSession()
     const userId = data.session?.user?.id ?? null
     const email = data.session?.user?.email ?? null
     if (!userId) {

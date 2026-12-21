@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# One-time setup of the DigitalOcean Droplet that runs the Atelier API.
+# One-time setup of the Ubuntu server that runs the Atelier API (the EC2
+# instance, or the old DigitalOcean Droplet).
 # Safe to re-run: every step checks before it changes anything.
 #
-# Run on the server as root:
+# Run on the server as root (sudo on EC2):
 #   bash setup.sh <api-host>[, <other-host>...]
 #   e.g. bash setup.sh "api.atelierbyquasar.in, 64-227-155-17.sslip.io"
 #
@@ -66,6 +67,12 @@ mkdir -p "$APP_DIR/releases" "$APP_DIR/shared"
 [ -f "$APP_DIR/shared/backend.env" ] || install -m 600 /dev/null "$APP_DIR/shared/backend.env"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 chmod 600 "$APP_DIR/shared/backend.env"
+
+echo "== RDS certificate bundle (DATABASE_CA_FILE=$APP_DIR/shared/rds-ca.pem)"
+curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o "$APP_DIR/shared/rds-ca.pem.new"
+grep -q 'BEGIN CERTIFICATE' "$APP_DIR/shared/rds-ca.pem.new" && mv "$APP_DIR/shared/rds-ca.pem.new" "$APP_DIR/shared/rds-ca.pem"
+chown "$APP_USER:$APP_USER" "$APP_DIR/shared/rds-ca.pem"
+chmod 644 "$APP_DIR/shared/rds-ca.pem"
 
 echo "== pm2 on boot, with log rotation"
 pm2 startup systemd -u "$APP_USER" --hp "/home/$APP_USER" >/dev/null

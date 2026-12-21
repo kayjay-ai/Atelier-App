@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { Link, router, usePathname } from 'expo-router'
-import { supabase } from '../lib/supabaseClient'
-import { upsertProfile } from '../lib/supabaseStorage'
+import { auth } from '../lib/auth'
+import { upsertProfile } from '../lib/cloud'
 import { deleteAccount, giveConsent } from '../lib/api'
 import { LEGAL_PATHS, PRIVACY_CONTACT } from '../lib/legal'
 import { useProfileStore } from '../lib/store'
@@ -50,7 +50,7 @@ export function AccountGate() {
 const muted = () => [Typography.bodySmall, { color: Colors.textMuted }]
 
 function SignOut() {
-  return <TextLink label="Sign out" onPress={() => { supabase.auth.signOut() }} style={{ alignSelf: 'center' }} />
+  return <TextLink label="Sign out" onPress={() => { auth.signOut() }} style={{ alignSelf: 'center' }} />
 }
 
 // ─── Date of birth (missing, or under 18) ─────────────────────────────────────
@@ -68,7 +68,7 @@ function DobStep({ underAge }: { underAge: boolean }) {
     if ('error' in parsed) { setError(parsed.error); return }
     setBusy('save')
     try {
-      const { data } = await supabase.auth.getSession()
+      const { data } = await auth.getSession()
       const user = data.session?.user
       if (!user) throw new Error('your session ended — sign in again')
       await upsertProfile(user.id, user.email ?? '', { dateOfBirth: parsed.iso })
@@ -91,7 +91,7 @@ function DobStep({ underAge }: { underAge: boolean }) {
     setError(null)
     try {
       await deleteAccount()
-      await supabase.auth.signOut()
+      await auth.signOut()
       router.replace('/auth')
     } catch (e: any) {
       setError(e?.message ?? 'Could not delete your account.')

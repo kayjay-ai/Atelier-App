@@ -1,46 +1,38 @@
-import { createClient } from '@supabase/supabase-js'
+import { pgClient, pgPool } from './pg.mjs'
+import { storage } from './objectStore.mjs'
 
 // =============================================================================
-// The server's one Supabase connection. Service role: bypasses RLS, so the
-// server is the sole writer of credits, payments, membership and usage.
+// The server's one database connection: Postgres on AWS RDS (lib/pg.mjs), with
+// photo storage on S3 (lib/objectStore.mjs) as `.storage`. The API is the only
+// door to the database: the app never reaches it directly.
 //
-// Env: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY. VITE_SUPABASE_URL is still
-// accepted as the URL, for .env files written before the rename.
-// Returns null when either is unset; callers then degrade (local dev).
+// Env: DATABASE_URL (+ DATABASE_CA_FILE), the S3_BUCKET_* names. Returns null when
+// DATABASE_URL is unset; callers then degrade (local dev, tests).
+//
+//   serviceDb().from('t')…  serviceDb().rpc('fn', args)  serviceDb().storage.from('bucket')…
+//   serviceDb().asUser(userId) — the same, with auth.uid() = userId inside SQL functions
 // =============================================================================
 
 let client = null
-let clientFor = ''
+let clientPool = null
 
-export function supabaseUrl() {
-  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim()
-}
-
-/** The shared service-role client, or null when Supabase isn't configured. */
+/** The shared client, or null when the database isn't configured. */
 export function serviceDb() {
-  const url = supabaseUrl()
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
-  if (!url || !key) return null
-  if (!client || clientFor !== `${url}\n${key}`) {
-    client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
-    clientFor = `${url}\n${key}`
+  const pool = pgPool()
+  if (!pool) return null
+  if (!client || clientPool !== pool) {
+    client = withStorage(pgClient(pool))
+    clientPool = pool
   }
   return client
 }
 
-/**
- * A fresh, throwaway client for password sign-ins made by the server (owner
- * login). Signing in changes a client's own auth state, so this is never the
- * shared serviceDb() client. null when Supabase isn't configured.
- */
-export function passwordAuthClient() {
-  const url = supabaseUrl()
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
-  if (!url || !key) return null
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
+function withStorage(c) {
+  const asUser = c.asUser
+  return Object.assign(c, { storage, asUser: (id) => withStorage(asUser(id)) })
 }
 
-/** True when a PostgREST / Postgres error means a migration hasn't been applied (missing column / table / function). */
+/** True when a Postgres error means a migration hasn't been applied (missing column / table / function). */
 export function isMissingSchema(err) {
   return !!err && (/^(42703|42P01|42883|PGRST20[0-5])$/.test(String(err.code ?? '')) ||
     /does not exist|schema cache|could not find the (table|function|column)/i.test(String(err.message ?? '')))

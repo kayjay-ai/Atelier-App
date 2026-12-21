@@ -2,19 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Linking, Platform } from 'react-native'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { supabase } from './supabaseClient'
-import { dataUriToBytes, uuidv4 } from './supabaseStorage'
-import { blobToDataUri } from './dataUri'
-import { useAccountStore } from './account'
-import { fetchStoreUnreadCount, postEvent } from './api'
+import { apiCall, fetchStoreUnreadCount, postEvent } from './api'
 import type { CustomerFolder, CustomerMeasurements, CustomerTryOn, SizeResult } from './types'
 
 // ─── B2B customer folders ─────────────────────────────────────────────────────
-// Walk-in customers live in customer_folders (15-day lifetime, enforced by RLS so
-// expired folders vanish), with photos + results in the private `customer-photos`
-// bucket under <store_id>/<folder_id>/. RLS scopes everything to the signed-in
-// store, so these calls can only ever touch the caller's own store. The clientId
-// parameters below are the store_id (account.client.id).
+// Walk-in customers (15-day lifetime: expired folders vanish), with their photos
+// and results, through the Atelier API (backend/routes/appData.mjs,
+// /api/store/*). The API scopes everything to the signed-in store, so these
+// calls can only ever touch the caller's own store. The clientId parameters
+// below are the store_id (account.client.id), kept for the callers.
 
 // Search boxes must not look like a username field: right after sign-in, browser
 // password managers otherwise autofill the saved email into them. 'web-search'
@@ -60,9 +56,6 @@ export const useStoreSession = create<StoreSessionState>()((set) => ({
   reset: () => set({ garment: null, customerId: null }),
 }))
 
-const BUCKET = 'customer-photos'
-const SIGNED_URL_TTL_SEC = 60 * 60 // 1 h — re-signed on every list load
-
 export const FOLDER_LIFETIME_DAYS = 15
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -106,155 +99,56 @@ export function phoneMatches(phone: string | null | undefined, query: string): b
   return !!q && !!phone && phone.replace(/\D/g, '').includes(q)
 }
 
-async function signedUrls(paths: (string | null)[]): Promise<Map<string, string>> {
-  const unique = [...new Set(paths.filter((p): p is string => !!p))]
-  const out = new Map<string, string>()
-  if (unique.length === 0) return out
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(unique, SIGNED_URL_TTL_SEC)
-  if (error) throw error
-  for (const row of data ?? []) if (row.path && row.signedUrl) out.set(row.path, row.signedUrl)
-  return out
-}
-
-async function upload(path: string, dataUri: string): Promise<void> {
-  const { bytes, contentType } = dataUriToBytes(dataUri)
-  const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { upsert: true, contentType })
-  if (error) throw error
-}
-
-function toFolder(row: any, urls: Map<string, string>): CustomerFolder {
-  return {
-    id: row.id,
-    customerName: row.customer_name,
-    phone: row.phone ?? null,
-    measurements: row.measurements ?? null,
-    photoPath: row.photo_path ?? null,
-    photoUrl: row.photo_path ? urls.get(row.photo_path) ?? null : null,
-    tryonCount: row.customer_tryons?.[0]?.count ?? 0,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-  }
-}
-
-const FOLDER_SELECT = 'id, customer_name, phone, measurements, photo_path, created_at, expires_at, customer_tryons(count)'
-
-/** Active (unexpired) folders for the company, newest first. */
+/** Active (unexpired) folders for the store, newest first. */
 export async function listFolders(): Promise<CustomerFolder[]> {
-  const { data, error } = await supabase
-    .from('customer_folders')
-    .select(FOLDER_SELECT)
-    .order('created_at', { ascending: false })
-  if (error) throw error
-  const urls = await signedUrls((data ?? []).map((r: any) => r.photo_path))
-  return (data ?? []).map((r) => toFolder(r, urls))
+  return (await apiCall<{ folders: CustomerFolder[] }>('GET', '/api/store/folders')).folders
 }
 
 export async function getFolder(id: string): Promise<CustomerFolder | null> {
-  const { data, error } = await supabase.from('customer_folders').select(FOLDER_SELECT).eq('id', id).maybeSingle()
-  if (error) throw error
-  if (!data) return null
-  const urls = await signedUrls([(data as any).photo_path])
-  return toFolder(data, urls)
+  return (await apiCall<{ folder: CustomerFolder | null }>('GET', `/api/store/folders/${encodeURIComponent(id)}`)).folder
 }
 
 /** Create a folder. The database appends " (2)" etc. to a duplicate name. */
-export async function createFolder(clientId: string, input: {
+export async function createFolder(_clientId: string, input: {
   customerName: string
   phone?: string
   measurements?: CustomerMeasurements | null
 }): Promise<CustomerFolder> {
-  const { data: session } = await supabase.auth.getSession()
-  // The iPad this folder was made on (spec §7 customer_folders.device_id).
-  const device = useAccountStore.getState().session?.device ?? null
-  const { data, error } = await supabase
-    .from('customer_folders')
-    .insert({
-      store_id: clientId,
-      customer_name: input.customerName.trim(),
-      phone: input.phone?.trim() || null,
-      consent: true,
-      measurements: input.measurements ?? null,
-      created_by: session.session?.user?.id ?? null,
-      ...(device ? { device_id: device.id } : {}),
-    })
-    .select(FOLDER_SELECT)
-    .single()
-  if (error) throw error
-  const folder = toFolder(data, new Map())
+  // The iPad this folder was made on comes from the request's device header.
+  const { folder } = await apiCall<{ folder: CustomerFolder }>('POST', '/api/store/folders', {
+    customerName: input.customerName.trim(), phone: input.phone?.trim() || null, measurements: input.measurements ?? null,
+  })
   postEvent('customer_captured', { folderId: folder.id, metadata: { consent: true, measurements: !!input.measurements } })
   return folder
 }
 
 /** Upload the customer's try-on photo and attach it to their folder. */
-export async function saveFolderPhoto(clientId: string, folderId: string, dataUri: string): Promise<void> {
-  const path = `${clientId}/${folderId}/photo-${uuidv4()}.jpg`
-  await upload(path, dataUri)
-  const { error } = await supabase.from('customer_folders').update({ photo_path: path }).eq('id', folderId)
-  if (error) throw error
+export async function saveFolderPhoto(_clientId: string, folderId: string, dataUri: string): Promise<void> {
+  await apiCall('POST', '/api/store/folder-photo', { folderId, dataUri })
 }
 
 export async function saveFolderMeasurements(folderId: string, m: CustomerMeasurements): Promise<void> {
-  const { error } = await supabase.from('customer_folders').update({ measurements: m }).eq('id', folderId)
-  if (error) throw error
+  await apiCall('PATCH', `/api/store/folders/${encodeURIComponent(folderId)}`, { measurements: m })
 }
 
-/**
- * Delete a customer: their photo and every result image, then the folder row
- * (customer_tryons rows cascade). Files go first so nothing is left orphaned.
- */
-export async function deleteFolder(clientId: string, folderId: string): Promise<void> {
-  const prefix = `${clientId}/${folderId}`
-  const { data: files, error: listErr } = await supabase.storage.from(BUCKET).list(prefix, { limit: 1000 })
-  if (listErr) throw listErr
-  if (files && files.length > 0) {
-    const { error: rmErr } = await supabase.storage.from(BUCKET).remove(files.map((f) => `${prefix}/${f.name}`))
-    if (rmErr) throw rmErr
-  }
-  const { error } = await supabase.from('customer_folders').delete().eq('id', folderId)
-  if (error) throw error
+/** Delete a customer: their photo and every result image, then the folder. */
+export async function deleteFolder(_clientId: string, folderId: string): Promise<void> {
+  await apiCall('DELETE', `/api/store/folders/${encodeURIComponent(folderId)}`)
 }
 
 /**
  * "Delete my photos" (Customer Data Protection Terms: a customer may ask the
  * store to delete their photos at any time): their photo and every try-on
  * (garment and result images, and the rows), keeping the folder and its
- * measurements. Files go first so nothing is left orphaned.
+ * measurements.
  */
-export async function deleteFolderPhotos(clientId: string, folderId: string): Promise<void> {
-  const prefix = `${clientId}/${folderId}`
-  const { data: rows, error } = await supabase.from('customer_tryons')
-    .select('garment_path, result_path').eq('folder_id', folderId)
-  if (error) throw error
-  const { data: files, error: listErr } = await supabase.storage.from(BUCKET).list(prefix, { limit: 1000 })
-  if (listErr) throw listErr
-  const paths = new Set<string>((files ?? []).map((f) => `${prefix}/${f.name}`))
-  for (const r of rows ?? []) for (const p of [r.garment_path, r.result_path]) if (p) paths.add(p)
-  if (paths.size > 0) {
-    const { error: rmErr } = await supabase.storage.from(BUCKET).remove([...paths])
-    if (rmErr) throw rmErr
-  }
-  const { error: delErr } = await supabase.from('customer_tryons').delete().eq('folder_id', folderId)
-  if (delErr) throw delErr
-  const { error: upErr } = await supabase.from('customer_folders').update({ photo_path: null }).eq('id', folderId)
-  if (upErr) throw upErr
+export async function deleteFolderPhotos(_clientId: string, folderId: string): Promise<void> {
+  await apiCall('POST', `/api/store/folders/${encodeURIComponent(folderId)}/delete-photos`, {})
 }
 
-/**
- * Delete one result from a customer's folder: its garment and try-on images,
- * then the row. Files go first so nothing is left orphaned.
- */
+/** Delete one result from a customer's folder: its garment and try-on images, then the row. */
 export async function deleteFolderResult(folderId: string, resultId: string): Promise<void> {
-  const { data: row, error } = await supabase.from('customer_tryons')
-    .select('garment_path, result_path').eq('id', resultId).eq('folder_id', folderId).maybeSingle()
-  if (error) throw error
-  if (!row) return // already gone (another device)
-  const paths = [row.garment_path, row.result_path].filter(Boolean) as string[]
-  if (paths.length) {
-    const { error: rmErr } = await supabase.storage.from(BUCKET).remove(paths)
-    if (rmErr) throw rmErr
-  }
-  const { error: delErr } = await supabase.from('customer_tryons').delete().eq('id', resultId).eq('folder_id', folderId)
-  if (delErr) throw delErr
+  await apiCall('DELETE', `/api/store/folders/${encodeURIComponent(folderId)}/results/${encodeURIComponent(resultId)}`)
 }
 
 // Results hidden on this device by older builds, where Delete only hid them.
@@ -326,17 +220,13 @@ export function whatsAppUrl(phone: string | null | undefined, text: string): str
  * Share button hands over the image file.
  */
 export async function whatsAppMessage(folder: CustomerFolder, resultId: string, garmentName?: string | null): Promise<string> {
-  const { data: row, error } = await supabase.from('customer_tryons')
-    .select('result_path').eq('id', resultId).eq('folder_id', folder.id).maybeSingle()
-  if (error) throw error
-  if (!row?.result_path) throw new Error('This result has no try-on image to send.')
-  const ttl = Math.max(60 * 60, Math.floor((Date.parse(folder.expiresAt) - Date.now()) / 1000))
-  const { data, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(row.result_path, ttl)
-  if (signErr || !data?.signedUrl) throw signErr ?? new Error('Could not make a link to the try-on.')
-  const until = new Date(Date.now() + ttl * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  const { url, expiresAt } = await apiCall<{ url: string; expiresAt: string }>(
+    'GET', `/api/store/results/${encodeURIComponent(resultId)}/link?folderId=${encodeURIComponent(folder.id)}`)
+  if (!url) throw new Error('Could not make a link to the try-on.')
+  const until = new Date(expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
   const first = folder.customerName.trim().split(/\s+/)[0]
   const piece = garmentName?.trim() ? ` in ${garmentName.trim()}` : ''
-  return `Hi ${first}, here is your Atelier try-on${piece}:\n${data.signedUrl}\n\nThe link works until ${until}.`
+  return `Hi ${first}, here is your Atelier try-on${piece}:\n${url}\n\nThe link works until ${until}.`
 }
 
 /**
@@ -363,70 +253,32 @@ export function reportGarmentSelected(name?: string) {
 
 /** Download a stored image as a data URI (the API takes base64 images). */
 export async function storedImageDataUri(path: string): Promise<string> {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 300)
-  if (error || !data?.signedUrl) throw error ?? new Error('Could not open the stored photo.')
-  const res = await fetch(data.signedUrl)
-  if (!res.ok) throw new Error(`Could not download the stored photo (${res.status}).`)
-  return blobToDataUri(await res.blob())
+  return (await apiCall<{ dataUri: string }>('GET', `/api/store/image?path=${encodeURIComponent(path)}`)).dataUri
 }
 
 /**
  * Record a result in the customer's folder: the garment image, plus the try-on
  * image and/or a size recommendation. Returns the new row id.
  */
-export async function saveFolderResult(clientId: string, folderId: string, input: {
+export async function saveFolderResult(_clientId: string, folderId: string, input: {
   garmentName?: string
   garmentDataUri: string
   resultDataUri?: string
   sizeResult?: SizeResult
 }): Promise<string> {
-  const id = uuidv4()
-  const garmentPath = `${clientId}/${folderId}/${id}-garment.jpg`
-  const resultPath = input.resultDataUri ? `${clientId}/${folderId}/${id}-tryon.jpg` : null
-  await upload(garmentPath, input.garmentDataUri)
-  if (resultPath && input.resultDataUri) await upload(resultPath, input.resultDataUri)
-
-  const { data: session } = await supabase.auth.getSession()
-  const { error } = await supabase.from('customer_tryons').insert({
-    id,
-    folder_id: folderId,
-    store_id: clientId,
-    garment_name: input.garmentName ?? null,
-    garment_path: garmentPath,
-    result_path: resultPath,
-    size_result: input.sizeResult ?? null,
-    created_by: session.session?.user?.id ?? null,
-  })
-  if (error) throw error
+  const { id } = await apiCall<{ id: string }>('POST', '/api/store/results', { folderId, ...input })
   postEvent('result_saved', {
     folderId,
-    metadata: { kind: resultPath ? 'tryon' : 'size', product: input.garmentName ?? null },
+    metadata: { kind: input.resultDataUri ? 'tryon' : 'size', product: input.garmentName ?? null },
   })
   return id
 }
 
 /** Attach a size recommendation to an existing result row. */
 export async function saveSizeOnResult(resultId: string, sizeResult: SizeResult): Promise<void> {
-  const { error } = await supabase.from('customer_tryons').update({ size_result: sizeResult }).eq('id', resultId)
-  if (error) throw error
+  await apiCall('PATCH', `/api/store/results/${encodeURIComponent(resultId)}`, { sizeResult })
 }
 
 export async function listFolderResults(folderId: string): Promise<CustomerTryOn[]> {
-  const { data, error } = await supabase
-    .from('customer_tryons')
-    .select('id, folder_id, garment_name, garment_path, result_path, size_result, created_at')
-    .eq('folder_id', folderId)
-    .order('created_at', { ascending: false })
-  if (error) throw error
-  const rows = data ?? []
-  const urls = await signedUrls(rows.flatMap((r: any) => [r.garment_path, r.result_path]))
-  return rows.map((r: any) => ({
-    id: r.id,
-    folderId: r.folder_id,
-    garmentName: r.garment_name ?? null,
-    garmentUrl: r.garment_path ? urls.get(r.garment_path) ?? null : null,
-    resultUrl: r.result_path ? urls.get(r.result_path) ?? null : null,
-    sizeResult: r.size_result ?? null,
-    createdAt: r.created_at,
-  }))
+  return (await apiCall<{ results: CustomerTryOn[] }>('GET', `/api/store/folders/${encodeURIComponent(folderId)}/results`)).results
 }

@@ -7,7 +7,7 @@ import { Colors, Space, themed, useTheme } from '../../lib/theme'
 import { AppTabBar, CreditPill, Wordmark, tabScreenOptions, useDesktopLayout, type TabItem, HomeLink } from '../../lib/ui'
 import { useAccountStore } from '../../lib/account'
 import { useMembershipStore, useProfileStore, isPremium, creditsLeft } from '../../lib/store'
-import { supabase } from '../../lib/supabaseClient'
+import { auth } from '../../lib/auth'
 import { AccountGate } from '../../components/AccountGate'
 
 // ─── B2C consumer app shell (spec §3) ─────────────────────────────────────────
@@ -76,8 +76,8 @@ export default function TabLayout() {
       useProfileStore.getState().hydrate(id).catch(() => {})
       useMembershipStore.getState().refresh()
     }
-    supabase.auth.getSession().then(({ data }) => sync(data.session?.user?.id ?? null))
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    auth.getSession().then(({ data }) => sync(data.session?.user?.id ?? null))
+    const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
       sync(session?.user?.id ?? null)
       // Signing out (Profile, or the session ending elsewhere) goes back to sign-in.
       if (event === 'SIGNED_OUT') router.replace('/auth')
