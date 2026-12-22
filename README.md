@@ -6,7 +6,7 @@ Virtual try-on and styling for shoppers (B2C) and in-store iPads (B2B).
 |---|---|---|
 | [`frontend/`](frontend/) | Expo app (expo-router) for iOS, Android and web | web: Cloudflare · native: EAS |
 | [`backend/`](backend/) | Express API: sign-in, data, photos, Gemini AI, credits, Cashfree payments, embed SSO, daily job | DigitalOcean Droplet (data on AWS) |
-| [`database/`](database/) | SQL migrations and the schema snapshot; `database/rds/` sets up RDS | psql / RDS query editor |
+| [`database/`](database/) | SQL migrations and the schema snapshot; `database/rds/` sets up RDS | psql or a node script, as postgres |
 | [`docs/design/`](docs/design/) | Design mockups the app's theme follows | not deployed |
 
 The repo is one npm workspace: a single `npm install` at the root installs both apps, and
@@ -55,7 +55,8 @@ To add a package, name the workspace: `npm install <pkg> -w backend`, or
 
 The data is in Postgres on AWS RDS; accounts are in Amazon Cognito; photos are in three
 private S3 buckets. There is no migration runner: run a file from `database/migrations/`
-against RDS (psql or the RDS query editor). A fresh database first needs
+against RDS as `postgres` (psql, or a node script with `pg`: the RDS console has no query
+editor for RDS for PostgreSQL), after a manual RDS snapshot and Vedant's OK. A fresh database first needs
 `database/rds/rds-compat.sql` and `database/rds/app-login.sql` (instructions inside). Every migration is idempotent (safe to
 re-run), and the backend keeps working when a newer migration hasn't been applied yet. New
 migrations must keep both properties.

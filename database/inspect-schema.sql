@@ -1,6 +1,6 @@
 -- Read-only: describes the public schema (tables, columns, keys, RLS, policies,
--- functions, triggers) as ONE JSON value. Run it against RDS (psql or the RDS
--- query editor) and save the single result cell as schema-dump.json.
+-- functions, triggers) as ONE JSON value. Run it against RDS (psql, or a node
+-- script with pg) and save the single result cell as schema-dump.json.
 select jsonb_pretty(jsonb_build_object(
   'tables', (
     select jsonb_object_agg(c.relname, jsonb_build_object(

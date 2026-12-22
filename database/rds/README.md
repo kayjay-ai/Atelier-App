@@ -69,3 +69,9 @@ empty for the admin API, as before.
 
 The new tables all have row security on; `after-migrations.sql` gives them the
 `atelier_api_all` policy.
+
+## Applied later
+
+| Date | File | Changes |
+|---|---|---|
+| Dec 22, 2026 | `database/migrations/store-trial-credits-expire.sql` | **admin**: view `b2b_store_credits`. A free trial that ended without a plan (no `renewal_at`, `trial_ends_at` passed) has 0 plan credits; top-ups unchanged. Vedant's OK; snapshot `atelier-before-trial-fix-2026-12-22` first. TEST01MUM went from 97 usable to 0. |
