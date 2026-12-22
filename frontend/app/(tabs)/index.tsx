@@ -84,8 +84,11 @@ function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: 
               {PANELS.flatMap((p, i) => {
                 const panel = (
                   <View key={`panel-${i}`} style={m.panel}>
-                    <Image source={p.src} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
-
+                    {/* The 3:4 frame sets the size: a bundled picture would otherwise
+                        take its own pixel height (1300px) and push the labels away. */}
+                    <View style={m.panelImg}>
+                      <Image source={p.src} style={m.panelImgFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+                    </View>
                     <Text style={m.panelLabel}>{p.label}</Text>
                     <Text style={m.panelHint}>{p.hint}</Text>
                   </View>
@@ -132,6 +135,7 @@ const m = themed(() => StyleSheet.create({
   panelRow:   { flexDirection: 'row', alignItems: 'flex-start', width: '100%', marginVertical: Space.sm },
   panel:      { flex: 1, alignItems: 'center', gap: 2 },
   panelImg:   { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.md, overflow: 'hidden', backgroundColor: Colors.border, marginBottom: Space.xs },
+  panelImgFill: { width: '100%', height: '100%' },
   panelLabel: { ...Typography.bodySmall, ...Weight.semibold, textAlign: 'center' },
   panelHint:  { ...Typography.caption, textAlign: 'center' },
   arrow:      { alignSelf: 'center', marginHorizontal: 2, marginTop: -Space.xl },
