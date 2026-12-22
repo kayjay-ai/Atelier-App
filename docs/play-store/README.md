@@ -1,0 +1,90 @@
+# Google Play: what to enter in the Play Console
+
+The answers for the Play Console forms, worked out from what the app does (December 2026).
+If the app changes what it collects, change the Data safety answers too.
+
+Package name: `com.quasar.ateliermobile` · Organisation developer account · Build: `npm run android:release -w frontend -- aab`
+(raise `android.versionCode` in `frontend/app.json` before every upload after the first).
+
+## Store listing
+
+| Field | Value |
+|---|---|
+| App name | Atelier |
+| Short description (80 chars) | Try clothes on with AI, find your size and see what suits you before you buy. |
+| App icon | `icon-512.png` (512 × 512) |
+| Feature graphic | `feature-graphic.png` (1024 × 500) |
+| Phone screenshots | 2–8 portrait screenshots from a phone: Try-on, a try-on result, Find my size, Style report, History |
+| Tablet screenshots | 7" and 10" landscape: the store app's try-on screen and a customer folder |
+| Category | Shopping (or Lifestyle) |
+| Contact email | hello@quasarinnovates.com |
+| Privacy policy | https://atelierbyquasar.in/privacy |
+
+Full description (draft, check before pasting):
+
+> Atelier shows you how clothes look on you before you buy them. Add a full-length photo, then add a garment from a photo, a screenshot or a shop's link, and Atelier's AI draws you wearing it.
+>
+> • AI try-on: see the piece on you, saved to your History.
+> • Find my size: your size for that garment, from your measurements and the product's size chart.
+> • Should I buy it?: a straight answer on fit and style, with what to wear it with.
+> • Style report: your colour season, the palettes that suit you and the shapes to look for. Free.
+>
+> New accounts get free try-ons. Credit packs are one-time purchases; nothing renews automatically. Your photos stay private: we never sell them or use them to train AI models, and you can delete them or your account at any time in the app.
+>
+> For stores: Atelier also runs on the shop floor. Staff take a customer's photo, try garments on them and send the result on WhatsApp.
+
+## App access (reviewers need to sign in)
+
+Every feature is behind a sign-in, so choose **All or some functionality is restricted** and give two accounts:
+
+1. **Shopper**: an email + password for a personal account with credits on it, consent given, date of birth over 18.
+2. **Store**: the email + password of a store login on a test store with an active plan and credits.
+
+Instructions for the reviewer: “Sign in with the details below. No code is needed. On the Try-On tab, add a garment photo and tap Try it on.”
+Create both accounts on the live system (Cognito, after the AWS switch). Turn off email codes for them only if sign-in asks for one.
+
+## Data safety
+
+Data is encrypted in transit: **Yes**. Users can ask for their data to be deleted: **Yes**, in the app (Profile → Delete account) and at
+https://atelierbyquasar.in/delete-account.
+
+Collected (none of it is “shared”: Google Gemini, Cashfree, Resend and the hosting companies process it for us as service providers,
+which Play does not count as sharing):
+
+| Play data type | What it is in Atelier | Required? | Purposes |
+|---|---|---|---|
+| Personal info → Name | Profile name; store customers' names | Optional | App functionality, Account management |
+| Personal info → Email address | Sign-in | Required | App functionality, Account management, Developer communications |
+| Personal info → Phone number | Mobile number for Cashfree checkout; store customers' numbers for WhatsApp | Optional | App functionality (payments) |
+| Personal info → User IDs | Account id | Required | App functionality, Account management |
+| Personal info → Other info | Date of birth (18+ check), measurements, usual size, fit preferences | Required (date of birth), optional (the rest) | App functionality |
+| Financial info → Purchase history | Credit packs and store plans bought | Optional | App functionality, Account management |
+| Photos and videos → Photos | The user's photo, garment photos, try-on results; store customers' photos | Optional | App functionality |
+| App activity → App interactions | Feature use and events (usage_events, app_events) | Required | Analytics, App functionality, Fraud prevention / security |
+| App activity → Other user-generated content | Reports of AI results (“Report this result”) | Optional | App functionality, Fraud prevention / security |
+| Device or other IDs | Android ID, store tablets only (lib/device.ts) | Required for store tablets | App functionality, Fraud prevention / security |
+
+Not collected: location, contacts, messages, audio, files and docs, calendar, health and fitness, web browsing, crash logs, diagnostics.
+Photos are processed ephemerally by Gemini for each AI feature but **stored** by us, so answer “not processed ephemerally”.
+
+## Other declarations
+
+- **Content rating** (IARC questionnaire): no violence, sexual content, gambling, drugs or bad language. User-generated content: users
+  upload their own photos but can't share them with other users in the app. Say yes to “the app has AI-generated content” where asked.
+- **Target audience**: 18 and over (the app refuses AI features to under-18s, `lib/consent.mjs`). Not designed for children.
+- **Ads**: none.
+- **AI-generated content**: the app makes AI images (try-ons) and text. Users can report a result without leaving the app
+  (“Report this result” under every AI answer → `POST /api/ai/report`, saved in app_events and emailed to `CONTENT_REPORTS_EMAIL`).
+  The server also refuses unsuitable garment images before a try-on (`/api/safety/check`).
+- **Financial features**: none (it takes payments but isn't a financial service).
+- **Government app / news / health**: no.
+- **Photo and video permissions**: the app uses the system photo picker, so it doesn't ask for READ_MEDIA_IMAGES. Camera is for taking
+  the user's or a customer's photo.
+
+## Before you press “Send for review”
+
+- [ ] API with `POST /api/ai/report` deployed, and `CONTENT_REPORTS_EMAIL` set in the server's backend.env
+- [ ] Web app deployed, so https://atelierbyquasar.in/delete-account opens
+- [ ] Cashfree production keys on the server (otherwise every purchase says payments aren't configured)
+- [ ] The two reviewer accounts work in a release build
+- [ ] The privacy policy names the providers the app uses on the day of review (it still says Supabase, with AWS as planned)

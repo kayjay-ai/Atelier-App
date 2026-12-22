@@ -64,7 +64,10 @@ export function renderEmail({ subject, body, link, code }) {
     `<body style="margin:0;padding:0;background:#FAF8F5;font-family:Helvetica,Arial,sans-serif">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5"><tr><td align="center" style="padding:32px 16px">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">` +
-    `<tr><td style="padding:0 4px 20px;font-family:Georgia,'Times New Roman',serif;font-size:26px;letter-spacing:4px;color:#423D3A">ATELIER</td></tr>` +
+    `<tr><td style="padding:0 4px 20px;color:#423D3A">` +
+      `<div style="font-family:Helvetica,Arial,sans-serif;font-size:11px;line-height:14px;letter-spacing:4px">NEXOQUASAR</div>` +
+      `<div style="font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:32px;letter-spacing:4px">ATELIER</div>` +
+      `</td></tr>` +
     `<tr><td style="background:#FFFFFF;border:1px solid #E5E0D8;border-radius:16px;padding:32px 28px">` +
     codeBlock + paragraphs.map(p).join('') + button +
     `</td></tr>` +
@@ -74,10 +77,10 @@ export function renderEmail({ subject, body, link, code }) {
 }
 
 // ── Quasar layout ────────────────────────────────────────────────────────────
-// The Quasar's Atelier layout of the company welcome email: the purple-to-teal
-// Quasar mark, a two-tone headline, a details card, numbered steps and the
+// The NexoQuasar Atelier layout of the company welcome email: the NexoQuasar
+// Q mark, a two-tone headline, a details card, numbered steps and the
 // "Intelligently yours." sign-off. White page, Quasar palette (not the app's
-// sand and charcoal). The mark is served by the web app at /email/quasar-mark.png.
+// sand and charcoal). The mark is served by the web app at /email/nexoquasar-q.png.
 
 const Q = {
   ink: '#16141F', body: '#3A3646', muted: '#6B6779', line: '#E4E0F0', wash: '#F6F2FE',
@@ -87,7 +90,7 @@ const STEP_COLORS = [Q.purple, Q.indigo, Q.teal, Q.green]
 const SANS = "Helvetica,Arial,sans-serif"
 
 /**
- * An email in the Quasar's Atelier layout. Every string is plain text (escaped
+ * An email in the NexoQuasar Atelier layout. Every string is plain text (escaped
  * here). `assetBase` is the public web app URL the logo is served from.
  * @param {{ subject: string, preheader?: string, assetBase?: string, greeting?: string,
  *   headline: string, accent?: string, paragraphs?: string[], note?: { from: string, text: string } | null,
@@ -119,9 +122,9 @@ export function renderQuasarEmail(m) {
   const base = String(m.assetBase ?? '').replace(/\/$/, '')
   const logo =
     `<table role="presentation" cellpadding="0" cellspacing="0"><tr>` +
-    (base ? `<td style="padding-right:12px;vertical-align:middle"><img src="${escapeHtml(base)}/email/quasar-mark.png" width="52" height="52" alt="" style="display:block;border:0;width:52px;height:52px"></td>` : '') +
+    (base ? `<td style="padding-right:12px;vertical-align:middle"><img src="${escapeHtml(base)}/email/nexoquasar-q.png" width="52" height="52" alt="" style="display:block;border:0;width:52px;height:52px"></td>` : '') +
     `<td style="vertical-align:middle;font-family:${SANS}">` +
-    `<div style="font-size:11px;line-height:14px;letter-spacing:5px;color:${Q.purple}">QUASAR’S</div>` +
+    `<div style="font-size:11px;line-height:14px;letter-spacing:5px;color:${Q.purple}">NEXOQUASAR</div>` +
     `<div style="font-size:32px;line-height:36px;letter-spacing:7px;font-weight:300;color:${Q.purple}">ATELIER</div>` +
     `</td></tr></table>`
 

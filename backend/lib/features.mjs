@@ -20,6 +20,9 @@ export const FEATURES = {
   // "Should I buy it?" and the garment safety screen are free and ungated.
   verdict: { embedKey: null,                 storeKey: null,    partnerCost: 0, ledgers: false, perCaller: 60 },
   safety:  { embedKey: null,                 storeKey: null,    partnerCost: 0, ledgers: false, perCaller: 120 },
+  // "In your palette / Outside your palette" on a try-on: the garment's colour
+  // against the shopper's own colour analysis. Free, like the safety screen.
+  palette: { embedKey: null,                 storeKey: null,    partnerCost: 0, ledgers: false, perCaller: 120 },
 }
 
 /** The window the perCaller limits count over. */

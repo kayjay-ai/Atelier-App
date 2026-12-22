@@ -1,8 +1,8 @@
 // Cashfree hosted checkout (web). Loads the official v3 JS SDK on demand and opens
 // the payment modal for a server-created payment session. The App ID / Secret are
 // NEVER here — only the payment_session_id (created server-side) and the public
-// `mode` are used. Web-only: on native this rejects and the caller falls back to a
-// "use the web app" message.
+// `mode` are used. Web-only: the phone / tablet app opens the server's checkoutUrl
+// in an in-app browser instead (purchaseOptions.tsx, b2bCheckout.ts).
 //
 // SDK: https://sdk.cashfree.com/js/v3/cashfree.js → global `Cashfree({ mode }).checkout(...)`
 
@@ -13,7 +13,7 @@ export class CheckoutNotOpened extends Error {}
 
 function loadSdk(): Promise<any> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
-    return Promise.reject(new CheckoutNotOpened('Checkout is available on the web app.'))
+    return Promise.reject(new CheckoutNotOpened('The payment page could not start. Please try again.'))
   }
   const w = window as any
   if (w.Cashfree) return Promise.resolve(w.Cashfree)

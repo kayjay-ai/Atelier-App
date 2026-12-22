@@ -22,6 +22,14 @@ export interface ColorSwatch {
   why?: string                 // one line on why it suits / doesn't suit
 }
 
+/** "In your palette / Outside your palette" for a garment (POST /api/palette, free). */
+export interface PaletteMatch extends AiFallbackFlags {
+  inPalette: boolean
+  garmentColor: ColorSwatch | null
+  closest: ColorSwatch | null
+  note: string
+}
+
 export interface Palette {
   name: string
   colors: ColorSwatch[]

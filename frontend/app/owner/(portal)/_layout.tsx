@@ -71,7 +71,9 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
         })}
       </View>
       <View style={n.me}>
-        <View style={n.avatar}><Text style={n.avatarText}>{initials(me.owner.name, me.owner.email)}</Text></View>
+        {me.organization.logoUrl
+          ? <Image source={{ uri: me.organization.logoUrl }} style={[n.avatar, n.avatarLogo]} resizeMode="contain" accessibilityIgnoresInvertColors />
+          : <View style={n.avatar}><Text style={n.avatarText}>{initials(me.owner.name, me.owner.email)}</Text></View>}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={n.meName} numberOfLines={1}>{me.owner.name || 'Owner'}</Text>
           <Text style={n.meEmail} numberOfLines={1}>{me.owner.email}</Text>
@@ -172,6 +174,7 @@ const n = themed(() => StyleSheet.create({
   me: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingTop: Space.base, borderTopWidth: 1, borderTopColor: Colors.borderSubtle },
   avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.primarySubtle, alignItems: 'center', justifyContent: 'center' },
   avatarText: { ...Typography.caption, ...Weight.semibold, color: Colors.secondary },
+  avatarLogo: { backgroundColor: Colors.bg },
   meName: { ...Typography.bodySmall, ...Weight.semibold },
   meEmail: { ...Typography.caption },
   logout: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },

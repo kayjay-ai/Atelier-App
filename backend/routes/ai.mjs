@@ -2,7 +2,7 @@ import express from 'express'
 import fs from 'fs'
 import path from 'path'
 import { TRYON_DIR } from '../lib/catalog.mjs'
-import { styleSystemPrompt, sizeSystemPrompt, sizeImageSystemPrompt, colorSystemPrompt, verdictSystemPrompt } from '../lib/prompts.mjs'
+import { styleSystemPrompt, sizeSystemPrompt, sizeImageSystemPrompt, colorSystemPrompt, verdictSystemPrompt, paletteSystemPrompt } from '../lib/prompts.mjs'
 import { recommendSize } from '../lib/sizeHeuristic.mjs'
 import { STYLE_FALLBACK, COLOR_FALLBACK, ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { describeDataUrl, fetchGarmentAsDataUrl, runTryOnGeneration, tryOnUserMessage } from '../lib/tryon.mjs'
@@ -19,7 +19,7 @@ import { embedSessionOf } from '../lib/embedSession.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { garmentFromUrl } from '../lib/garmentFromUrl.mjs'
-import { cleanSwatches } from '../lib/colorSwatch.mjs'
+import { cleanSwatches, normalizeHex } from '../lib/colorSwatch.mjs'
 
 // =============================================================================
 // The AI features. Every one runs the same steps, in this order:
@@ -341,6 +341,37 @@ router.post('/api/verdict', (req, res) => textFeature(req, res, {
     : reason === 'no_key'
     ? { call: 'Maybe', verdict: 'Style assistant is unavailable right now.', whyItWorks: 'Unable to analyse — no AI key configured.', theCatch: '—', wearItWith: '—' }
     : { call: 'Maybe', verdict: 'The assistant is busy — try again in a moment.', whyItWorks: '—', theCatch: '—', wearItWith: '—' }),
+}))
+
+// ── In / outside the shopper's palette (on each try-on) ─────────────────────
+// Free (no credit). Body: { garmentImageBase64, flatteringColors: [{ name, hex }],
+// avoid?: [{ name, hex }] }, the shopper's colour analysis. Answers { inPalette,
+// garmentColor: { name, hex }, closest: { name, hex } | null, note }; a stand-in
+// is marked fallback: true and the app shows no tag for it.
+const swatchLine = (list) => cleanSwatches(list).slice(0, 24).map((c) => `${String(c.name).slice(0, 40)} (${c.hex})`).join(', ')
+router.post('/api/palette', (req, res) => textFeature(req, res, {
+  feature: 'palette',
+  validate: ({ garmentImageBase64, flatteringColors }) => (!garmentImageBase64
+    ? { error: 'garmentImageBase64 is required.' }
+    : !cleanSwatches(flatteringColors).length ? { error: 'flatteringColors is required: run a colour analysis first.' } : null),
+  ask: ({ garmentImageBase64, flatteringColors, avoid }) => askJson({
+    label: 'Palette',
+    system: paletteSystemPrompt(),
+    parts: [
+      imagePart(garmentImageBase64),
+      { text: `Colours to choose: ${swatchLine(flatteringColors)}.\nColours to avoid: ${swatchLine(avoid) || 'none given'}.` },
+    ],
+    accept: (d) => {
+      if (typeof d.inPalette !== 'boolean') return false
+      const hex = normalizeHex(d.garmentColor?.hex)
+      d.garmentColor = hex ? { name: String(d.garmentColor?.name || 'Garment colour').slice(0, 60), hex } : null
+      const closestHex = normalizeHex(d.closest?.hex)
+      d.closest = closestHex && d.closest?.name ? { name: String(d.closest.name).slice(0, 60), hex: closestHex } : null
+      d.note = typeof d.note === 'string' ? d.note.slice(0, 200) : ''
+      return true
+    },
+  }),
+  fallback: () => ({ inPalette: false, garmentColor: null, closest: null, note: '' }),
 }))
 
 // ── Garment safety screen ───────────────────────────────────────────────────

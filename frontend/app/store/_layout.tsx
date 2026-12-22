@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, AppState, Image } from 'react-native'
 import { composeEmail } from '../../lib/emailChooser'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Redirect, router, usePathname } from 'expo-router'
@@ -34,11 +34,15 @@ function StoreName() {
   useTheme()
   const account = useAccountStore((s) => s.account)
   if (account?.type !== 'b2b_company') return null
-  const { companyName, storeName } = account.client
+  const { companyName, storeName, logoUrl } = account.client
   return (
-    <View style={{ flexShrink: 1, minWidth: 0 }}>
-      <Text style={h.sub} numberOfLines={1}>ATELIER  ·  STORE</Text>
-      <Title size="h2" numberOfLines={1}>{storeName || companyName}</Title>
+    <View style={{ flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
+      {/* The company's logo (one per organization, set by its owner). */}
+      {!!logoUrl && <Image source={{ uri: logoUrl }} style={h.logo} resizeMode="contain" accessibilityLabel={`${companyName} logo`} />}
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <Text style={h.sub} numberOfLines={1}>ATELIER  ·  STORE</Text>
+        <Title size="h2" numberOfLines={1}>{storeName || companyName}</Title>
+      </View>
     </View>
   )
 }
@@ -409,6 +413,7 @@ const h = themed(() => StyleSheet.create({
   safe: { backgroundColor: Colors.bg, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   row:  { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md },
   sub:  { ...Typography.label, color: Colors.accentInk },
+  logo: { width: 40, height: 40, borderRadius: 8 },
 }))
 
 const b = themed(() => StyleSheet.create({

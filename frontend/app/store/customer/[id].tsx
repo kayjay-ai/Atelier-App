@@ -16,6 +16,7 @@ import {
   MeasurementsFields, emptyMeasurementValues, parseMeasurements, type MeasurementValues,
 } from '../../../components/store/MeasurementsFields'
 import type { CustomerFolder, CustomerTryOn } from '../../../lib/types'
+import { ReportResult } from '../../../components/ReportResult'
 
 // Spec §2.8 folder detail: photo, editable measurements, every result with its
 // garment and size recommendation, Share / Download (all).
@@ -300,6 +301,7 @@ export default function CustomerFolderScreen() {
                     <View style={{ flex: 1 }} />
                     <IconButton icon="trash" label="Delete" danger onPress={() => askDeleteResult(r)} />
                   </View>
+                  <ReportResult feature={r.resultUrl ? 'tryon' : 'size'} refId={r.id} />
                 </View>
               </View>
             ))}

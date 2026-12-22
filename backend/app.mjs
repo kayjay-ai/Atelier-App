@@ -13,6 +13,7 @@ import ownerRoutes from './routes/owner.mjs'
 import authRoutes from './routes/auth.mjs'
 import appDataRoutes, { APP_IMAGE_ROUTES } from './routes/appData.mjs'
 import fileRoutes from './routes/files.mjs'
+import reportRoutes from './routes/reports.mjs'
 
 // =============================================================================
 // The Express app: shared middleware, then one route module per area.
@@ -21,6 +22,7 @@ import fileRoutes from './routes/files.mjs'
 //   routes/embed.mjs     website-embed SSO, history, partner API
 //   routes/b2b.mjs       store app session, notices, Plan & Credits, iPad checkout pages
 //   routes/ai.mjs        style, colour, size, verdict, safety, garment-from-link, try-on
+//   routes/reports.mjs   "Report this result" on AI answers (Play AI-content policy)
 //   routes/admin.mjs     daily job, admin notifications (shared-secret endpoints)
 //   routes/owner.mjs     owner portal (/api/owner/*) and the store manager's invite link
 // Who is calling is worked out once per request: lib/identity.mjs.
@@ -50,7 +52,7 @@ const FEATURE_ROUTES = {
 }
 // Routes that take photos as base64 JSON: the only ones allowed a large body.
 // Everything else is capped at 1 MB, so a flood of huge bodies can't exhaust memory.
-const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history', ...APP_IMAGE_ROUTES])
+const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history', '/api/owner/logo', '/api/palette', ...APP_IMAGE_ROUTES])
 const IMAGE_BODY_LIMIT = '25mb'
 const BODY_LIMIT = '1mb'
 
@@ -195,6 +197,7 @@ export function createApp() {
   app.use(b2bRoutes)
   app.use(adminRoutes)
   app.use(ownerRoutes)
+  app.use(reportRoutes)
   app.use(aiRoutes)
 
   // Errors thrown synchronously or passed to next(err) (e.g. a malformed JSON

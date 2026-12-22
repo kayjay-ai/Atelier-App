@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Platform, View } from 'react-native'
-import { Stack } from 'expo-router'
+import { Platform, Text, TouchableOpacity, View } from 'react-native'
+import { Stack, type ErrorBoundaryProps } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import { Colors, NATIVE_FONTS, loadSavedColorScheme, setColorScheme, useTheme } from '../lib/theme'
@@ -23,6 +23,25 @@ const NATIVE_FONT_FILES: Record<string, number> = Platform.OS === 'web' ? {} : {
   [NATIVE_FONTS.medium]: require('../assets/fonts/Outfit-Medium.ttf'),
   [NATIVE_FONTS.semibold]: require('../assets/fonts/Outfit-SemiBold.ttf'),
   [NATIVE_FONTS.display]: require('../assets/fonts/Alta-Regular.otf'),
+}
+
+// A screen that throws while drawing shows this instead of a blank app
+// (expo-router catches it here, for every route). Plain views only: whatever
+// broke may be part of the shared kit.
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  console.error('[Atelier] screen crashed:', error?.message)
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16, backgroundColor: Colors.bg }}>
+      <Text style={{ fontSize: 20, fontWeight: '600', color: Colors.text, textAlign: 'center' }}>Something went wrong</Text>
+      <Text style={{ fontSize: 15, lineHeight: 22, color: Colors.textMuted, textAlign: 'center', maxWidth: 360 }}>
+        This screen couldn’t open. Your photos, credits and history are safe. Please try again.
+      </Text>
+      <TouchableOpacity onPress={retry} accessibilityRole="button"
+        style={{ paddingVertical: 12, paddingHorizontal: 28, borderRadius: 999, backgroundColor: Colors.secondary }}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: Colors.onSecondary }}>Try again</Text>
+      </TouchableOpacity>
+    </View>
+  )
 }
 
 export default function RootLayout() {
@@ -83,6 +102,7 @@ export default function RootLayout() {
         {/* Public legal pages, linked from the footer on every page. */}
         <Stack.Screen name="privacy" options={{ headerShown: false, title: 'Privacy Policy' }} />
         <Stack.Screen name="data-protection" options={{ headerShown: false, title: 'Data Protection Terms' }} />
+        <Stack.Screen name="delete-account" options={{ headerShown: false, title: 'Delete your account' }} />
       </Stack>
       {/* Toasts and dialogs for every part of the app (shopper, store, owner). */}
       <ToastHost />

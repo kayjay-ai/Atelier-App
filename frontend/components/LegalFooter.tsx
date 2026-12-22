@@ -11,7 +11,8 @@ import { composeEmail } from '../lib/emailChooser'
 // On the web the links are real <a href> links (search engines and Google's
 // app review look for the privacy policy link).
 //
-//   business  also link the Customer Data Protection Terms (store app, owner portal)
+//   business  also link the Customer Data Protection Terms (store app, owner portal);
+//             otherwise link /delete-account (shoppers; Google Play asks for it)
 //   compact   links and company line only (under sign-in forms)
 //   tone      'dark' on the charcoal stage (Style tab)
 
@@ -34,6 +35,7 @@ export function LegalFooter({ business = false, compact = false, tone = 'light',
       <View style={f.links}>
         <Link href={LEGAL_PATHS.privacy} style={link}>Privacy Policy</Link>
         {business && <Link href={LEGAL_PATHS.dataProtection} style={link}>Data Protection Terms</Link>}
+        {!business && <Link href="/delete-account" style={link}>Delete your account</Link>}
         <Text style={link} accessibilityRole="link" onPress={() => composeEmail({ to: SUPPORT_EMAIL, subject: 'Atelier support' })}>
           Contact support
         </Text>

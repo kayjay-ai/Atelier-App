@@ -88,6 +88,22 @@ Respond with strict JSON only, no markdown, no code fences:
 }`
 }
 
+export function paletteSystemPrompt() {
+  return `You are Atelier's colour analyst. You get an image of one garment and a client's personal colour palette: the colours that flatter them ("choose") and the colours to avoid.
+
+Read the garment's main colour from the image: the colour that covers most of the garment itself. Ignore the background, the model's skin and hair, hangers, and small trims or prints.
+
+Then decide whether that colour sits in the client's palette: it does when it is the same as, or a close shade of, one of the "choose" colours, and is not close to an "avoid" colour. If it is close to an "avoid" colour, or far from every "choose" colour, it is outside their palette. Judge hue, depth and warmth together, as a colour analyst would.
+
+Respond with strict JSON only, no markdown, no code fences:
+{
+  "garmentColor": { "name": "<the garment's main colour in plain words, e.g. 'Dusty rose'>", "hex": "<#RRGGBB>" },
+  "inPalette": <true or false>,
+  "closest": { "name": "<the nearest colour from their palette, copied from the list>", "hex": "<its hex, copied from the list>" },
+  "note": "<one short sentence for the client, e.g. 'Close to your soft rose.' or 'Cooler than the warm tones that suit you.'>"
+}`
+}
+
 export const TRYON_INSTRUCTION =
   `Edit IMAGE 1: dress the person from IMAGE 1 in the garment from IMAGE 2.
 IDENTITY: the output is always the IMAGE 1 person — identical face, facial features, expression, hair (colour, length and style), skin tone, body shape and pose. Never use the face, hair, skin, tattoos, jewellery or body of any model shown in IMAGE 2.

@@ -5,6 +5,7 @@ import {
 import { sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { notifyOwner, prefsOf, cleanPrefs } from './ownerNotify.mjs'
+import { LOGO_BUCKET, LOGO_MAX_BYTES, logoLink, prepareLogo, storedLogoPath } from './companyLogo.mjs'
 import {
   keyedHash, sameSecret, newOtp, newSecret, passwordProblems,
   normEmail, isEmail, normCode, maskEmail, describeUserAgent,
@@ -579,12 +580,49 @@ export async function getProfile(ctx) {
     owner: { id: o.owner_id, name: o.name ?? '', email: o.email, phone: o.phone ?? '', activatedAt: o.activated_at },
     organization: {
       id: c.company_id, name: c.brand_name || c.company_name, legalName: c.company_name,
-      logoUrl: c.logo_url ?? null, code: c.company_code,
+      logoUrl: await logoLink(c.logo_url), code: c.company_code,
     },
     totalStores: count ?? 0,
     notifyPrefs: prefsOf(o.notify_prefs),
     dataTerms: await dataTermsStatus(ctx),
   }
+}
+
+// ── Company logo ─────────────────────────────────────────────────────────────
+// One per company (lib/companyLogo.mjs): the owner sets it, and the owner portal
+// and every store of the company show it.
+
+/** Set the company's logo from a data URI (PNG, JPEG or WebP, up to 2 MB). Answers { logoUrl }. */
+export async function setCompanyLogo(ctx, dataUri) {
+  const companyId = ctx.company.company_id
+  const logo = prepareLogo(companyId, dataUri)
+  if (logo.error === 'too_big') throw new OwnerError(400, 'logo_too_big', `Choose a logo under ${LOGO_MAX_BYTES / 1024 / 1024} MB.`)
+  if (logo.error) throw new OwnerError(400, 'logo_not_image', 'Choose a PNG, JPEG or WebP image for the logo.')
+  const storage = db().storage.from(LOGO_BUCKET)
+  const { error: upErr } = await storage.upload(logo.path, logo.bytes, { contentType: logo.contentType, upsert: true })
+  if (upErr) throw new Error(`logo upload: ${upErr.message}`)
+  const old = storedLogoPath(ctx.company.logo_url, companyId)
+  const { error } = await db().from('b2b_companies').update({ logo_url: logo.value }).eq('company_id', companyId)
+  if (error) {
+    await storage.remove([logo.path]).catch(() => {})
+    throw error
+  }
+  ctx.company.logo_url = logo.value
+  if (old) await storage.remove([old]).catch((err) => console.warn('[Atelier] old company logo not removed:', err?.message))
+  await audit(auditCtx(ctx), 'logo_changed')
+  return { logoUrl: await logoLink(logo.value) }
+}
+
+/** Remove the company's logo (the portal and stores then show its initials). */
+export async function removeCompanyLogo(ctx) {
+  const companyId = ctx.company.company_id
+  const old = storedLogoPath(ctx.company.logo_url, companyId)
+  const { error } = await db().from('b2b_companies').update({ logo_url: null }).eq('company_id', companyId)
+  if (error) throw error
+  ctx.company.logo_url = null
+  if (old) await db().storage.from(LOGO_BUCKET).remove([old]).catch((err) => console.warn('[Atelier] old company logo not removed:', err?.message))
+  await audit(auditCtx(ctx), 'logo_removed')
+  return { logoUrl: null }
 }
 
 // ── Customer Data Protection Terms ───────────────────────────────────────────

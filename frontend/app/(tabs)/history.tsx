@@ -11,6 +11,7 @@ import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, themed, useT
 import {
   Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { ReportResult } from '../../components/ReportResult'
 import type { GarmentCheck } from '../../lib/types'
 
 // History tab (spec §3.6): every fitting newest first with try-on + garment,
@@ -190,6 +191,7 @@ function HistoryDetail({
                   </View>
                 )}
                 {tryOn && !clean && <Text style={d.note}>Free downloads carry a light Atelier watermark. Any plan gives clean images.</Text>}
+                {tryOn && <ReportResult feature="tryon" refId={item.id} style={{ alignSelf: 'center' }} />}
               </View>
 
               <View style={d.infoCol}>

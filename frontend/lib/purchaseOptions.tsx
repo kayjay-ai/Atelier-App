@@ -108,7 +108,8 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
   async function buy(opt: PricingOption) {
     if (busy) return
     if (!canPay) {
-      showAlert('Use the web app', 'Secure checkout runs in the Atelier web app. Please buy credits there.')
+      // The server's switch (B2C_APP_CHECKOUT) is off, or the pricing hasn't loaded.
+      showAlert('Buying isn’t available right now', 'Please try again in a little while.')
       return
     }
     const mobile = tenDigitMobile(phone)
@@ -125,7 +126,7 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
         if (native) {
           // Secure in-app browser on the web app's /pay/checkout; Cashfree's return
           // page opens atelier://premium, which closes it.
-          if (!order.checkoutUrl) throw new CheckoutNotOpened('Please update the app to buy credits here, or use the Atelier web app.')
+          if (!order.checkoutUrl) throw new CheckoutNotOpened('Please update the Atelier app to buy credits.')
           await WebBrowser.openAuthSessionAsync(order.checkoutUrl, 'atelier://premium')
         } else {
           await openCashfreeCheckout(order.paymentSessionId, order.mode)

@@ -192,6 +192,7 @@ const ICON = {
   fullscreen:  'fullscreen',
   swap:        'swap-horizontal',
   whatsapp:    'whatsapp',
+  flag:        'flag-outline',
 } as const
 
 export type IconName = keyof typeof ICON

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet, useWindowDimensions, type TextInput } from 'react-native'
+import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet, Image, useWindowDimensions, type TextInput } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import {
-  ApiError, changeOwnerPassword, deleteOwnerCompanyAccount, sendOwnerDeleteAccountCode, sendOwnerPasswordCode, sendOwnerProfileCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
+  ApiError, changeOwnerPassword, deleteOwnerCompanyAccount, removeOwnerLogo, setOwnerLogo, sendOwnerDeleteAccountCode, sendOwnerPasswordCode, sendOwnerProfileCode, fetchOwnerSessions, signOutOtherOwnerSessions, updateOwnerProfile,
   type NotifyPrefs, type OwnerNotificationCategory, type OwnerSession,
 } from '../../../lib/api'
 import {
   CATEGORY_META, copyText, fmtDate, ownerErrorText, passwordOk, relativeTime, signOutOwner, useOwnerStore,
 } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
-import { HoverLine, Icon, SWITCH_COLORS, Title, focusInput, hoverProps } from '../../../lib/ui'
+import { HoverLine, Icon, Initials, SWITCH_COLORS, Title, focusInput, hoverProps } from '../../../lib/ui'
+import { pickImageDataUri } from '../../../lib/imageInput'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { SupportCard } from '../../../components/SupportCard'
 import { AppearanceCard } from '../../../components/AppearanceCard'
@@ -110,6 +111,8 @@ export default function OwnerProfile() {
   const [delResendIn, setDelResendIn] = useCountdown()
   const [delBusy, setDelBusy] = useState(false)
   const [delErr, setDelErr] = useState<{ field?: 'name' | 'code'; text: string } | null>(null)
+  // The organization's logo: one for the whole company, shown in the portal and every store.
+  const [logoBusy, setLogoBusy] = useState<'upload' | 'remove' | null>(null)
   const [sessions, setSessions] = useState<OwnerSession[] | null>(null)
   const [sessErr, setSessErr] = useState<string | null>(null)
 
@@ -298,6 +301,35 @@ export default function OwnerProfile() {
     }
   }
 
+  async function chooseLogo() {
+    const dataUri = await pickImageDataUri('library', { quality: 0.9, allowsEditing: true })
+    if (!dataUri) return
+    setLogoBusy('upload')
+    try {
+      const { logoUrl } = await setOwnerLogo(dataUri)
+      setProfile({ ...me!, organization: { ...me!.organization, logoUrl } })
+      toast('Logo updated. Your stores show it too.')
+    } catch (e) {
+      toast(ownerErrorText(e), { tone: 'error' })
+    } finally {
+      setLogoBusy(null)
+    }
+  }
+
+  async function removeLogo() {
+    if (!(await confirmDialog({ title: 'Remove the logo?', body: 'The portal and your stores will show your organization’s initials instead.', confirmLabel: 'Remove' }))) return
+    setLogoBusy('remove')
+    try {
+      await removeOwnerLogo()
+      setProfile({ ...me!, organization: { ...me!.organization, logoUrl: null } })
+      toast('Logo removed.')
+    } catch (e) {
+      toast(ownerErrorText(e), { tone: 'error' })
+    } finally {
+      setLogoBusy(null)
+    }
+  }
+
   const prefs = me.notifyPrefs
   const others = (sessions ?? []).filter((s) => !s.current).length
 
@@ -360,6 +392,18 @@ export default function OwnerProfile() {
             <Text style={p.value} selectable>{me.owner.email}</Text>
           </Row>
           <Row label="Organization / brand" note="Set by Atelier"><Text style={p.value}>{me.organization.name}</Text></Row>
+          <Row label="Logo" note="One for your whole organization: shown here and in every store. PNG, JPEG or WebP, up to 2 MB.">
+            <View style={p.logoRow}>
+              {me.organization.logoUrl
+                ? <Image source={{ uri: me.organization.logoUrl }} style={p.logo} resizeMode="contain" accessibilityLabel={`${me.organization.name} logo`} />
+                : <View style={[p.logo, p.logoEmpty]}><Initials name={me.organization.name} size={18} tone="light" /></View>}
+              <Btn small kind="secondary" icon="gallery" label={me.organization.logoUrl ? 'Change' : 'Upload logo'}
+                loading={logoBusy === 'upload'} disabled={!!logoBusy} onPress={chooseLogo} />
+              {!!me.organization.logoUrl && (
+                <Btn small kind="ghost" label="Remove" loading={logoBusy === 'remove'} disabled={!!logoBusy} onPress={removeLogo} />
+              )}
+            </View>
+          </Row>
           <Row label="Store code" note="Organization code"><Copyable value={me.organization.code} what="Store code" /></Row>
           <Row label="Owner ID" note="Quote it in support requests"><Copyable value={me.owner.id} what="Owner ID" /></Row>
           <Row label="Account activated on"><Text style={p.value}>{fmtDate(me.owner.activatedAt)}</Text></Row>
@@ -546,6 +590,9 @@ export default function OwnerProfile() {
 }
 
 const p = themed(() => StyleSheet.create({
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, flexWrap: 'wrap' },
+  logo: { width: 48, height: 48, borderRadius: Radius.md },
+  logoEmpty: { backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center' },
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { marginTop: 'auto', paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },

@@ -83,7 +83,7 @@ test('the Quasar layout escapes what it is given and keeps a plain-text copy', (
     steps: [{ title: 'Accept', text: 'Tap it.' }], link: { url: 'https://x.test/?a=1&b=2', label: 'Accept invite' },
   })
   assert.ok(!html.includes('<script>') && !html.includes('<i>A</i>') && !html.includes('<PUNE>'))
-  assert.match(html, /src="https:\/\/app.test\/email\/quasar-mark.png"/)
+  assert.match(html, /src="https:\/\/app.test\/email\/nexoquasar-q.png"/)
   assert.match(html, /href="https:\/\/x.test\/\?a=1&amp;b=2"/)
   assert.ok(!html.includes('>City<'), 'empty rows are left out')
   assert.match(text, /Store: <PUNE>/)

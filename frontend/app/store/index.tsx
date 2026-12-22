@@ -20,6 +20,7 @@ import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../
 import {
   Card, Field, Icon, Initials, Notice, Page, PillButton, SectionHeader, Segmented, Skeleton, Tag, Title, hoverProps, type IconName } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { ReportResult } from '../../components/ReportResult'
 import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
 import { HelpButton, HelpSteps, PhotoGuide } from '../../components/PhotoGuide'
 import { CustomerPicker, CustomerListInline } from '../../components/store/CustomerPicker'
@@ -549,6 +550,7 @@ export default function StoreHomeScreen() {
                 <PillButton variant="outline" label="Size Assist" icon="size" size="md" style={s.flexBtn} onPress={() => runSize(customer, resultId)} />
               )}
             </View>
+            <ReportResult key={resultId ?? 'unsaved'} feature="tryon" refId={resultId} style={{ alignSelf: 'center' }} />
           </Card>
         )}
 
@@ -583,6 +585,7 @@ export default function StoreHomeScreen() {
                   {sizeResult.confidence === 'low' && (
                     <Notice tone="warning" text="Size and fabric aren’t clear on this image. A photo with the size label gives a reliable call." />
                   )}
+                  <ReportResult feature="size" refId={resultId} />
                 </View>
               </View>
             )}

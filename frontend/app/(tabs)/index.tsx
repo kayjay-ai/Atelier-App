@@ -10,7 +10,7 @@ import { PurchaseOptions } from '../../lib/purchaseOptions'
 import { showAlert } from '../../lib/notify'
 import {
   fetchGarmentFromUrl, fetchTryOn, fetchSizeAssist,
-  fetchVerdict, checkGarmentSafety, postEvent,
+  fetchVerdict, fetchPaletteMatch, checkGarmentSafety, postEvent,
 } from '../../lib/api'
 import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../lib/cloud'
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
@@ -18,7 +18,8 @@ import { Card, Field, Icon, Notice, Page, PillButton, Tag, Title, hoverProps, no
 import { LegalFooter } from '../../components/LegalFooter'
 import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
 import { PhotoGuide } from '../../components/PhotoGuide'
-import type { CapturedGarment, TryOnResult, SizeResult, VerdictResult } from '../../lib/types'
+import { ReportResult } from '../../components/ReportResult'
+import type { CapturedGarment, TryOnResult, SizeResult, VerdictResult, PaletteMatch } from '../../lib/types'
 
 type Action = 'tryon' | 'size' | 'verdict'
 type ActionState = 'idle' | 'loading' | 'done' | 'error'
@@ -183,6 +184,8 @@ export default function HomeScreen() {
   const [safetyWarning, setSafetyWarning] = useState<string | null>(null)
 
   const [tryOnResult, setTryOnResult]   = useState<TryOnResult | null>(null)
+  // "In your palette / Outside your palette" on the try-on (free; needs a colour analysis).
+  const [paletteMatch, setPaletteMatch] = useState<PaletteMatch | null>(null)
   const [sizeResult, setSizeResult]     = useState<SizeResult | null>(null)
   const [verdictResult, setVerdictResult] = useState<VerdictResult | null>(null)
   const [paywall, setPaywall]           = useState(false)
@@ -198,6 +201,20 @@ export default function HomeScreen() {
   const [measHint, setMeasHint] = useState(false)
 
   const currentCheckId = useRef<string | null>(null)
+
+  // Once a real try-on is on screen, check the garment's colour against the
+  // shopper's palette (free, no credit). Only with a colour analysis; a stand-in
+  // answer shows no tag.
+  const tryOnShown = !!tryOnResult?.image && !tryOnResult.fallback && !tryOnResult.debug
+  const flattering = profile.colorAnalysis?.flatteringColors
+  useEffect(() => {
+    if (!tryOnShown || !garment || !flattering?.length || paletteMatch) return
+    let live = true
+    fetchPaletteMatch({ garmentImageBase64: garment.imageBase64, flatteringColors: flattering, avoid: profile.colorAnalysis?.avoid ?? [] })
+      .then((m) => { if (live && !isFallback(m)) setPaletteMatch(m) })
+      .catch(() => {}) // no tag rather than an error: it's an extra
+    return () => { live = false }
+  }, [tryOnShown, garment, flattering]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!Object.values(retryIn).some(v => v > 0)) return
@@ -267,6 +284,7 @@ export default function HomeScreen() {
     postEvent('garment_added', { metadata: { source: g.source === 'url' ? 'link' : 'screenshot', url: g.sourceUrl ?? null } })
     setGarment(g)
     setTryOnResult(null)
+    setPaletteMatch(null)
     setSizeResult(null)
     setVerdictResult(null)
     setPaywall(false)
@@ -598,10 +616,18 @@ export default function HomeScreen() {
                 <Title size="h2" style={tryOnResult.debug ? { color: Colors.error } : undefined}>
                   {tryOnResult.debug ? 'Debug mode — stub, not a real generation' : tryOnResult.demo ? 'Demo' : 'AI Try-On'}
                 </Title>
-                {tryOnResult.cached && <Tag label="Saved · no credit used" tone="success" />}
+                <View style={s.tags}>
+                  {paletteMatch && (
+                    <Tag dot label={paletteMatch.inPalette ? 'In your palette' : 'Outside your palette'}
+                      tone={paletteMatch.inPalette ? 'success' : 'warning'} />
+                  )}
+                  {tryOnResult.cached && <Tag label="Saved · no credit used" tone="success" />}
+                </View>
               </View>
+              {!!paletteMatch?.note && <Text style={s.paletteNote}>{paletteMatch.note}</Text>}
               <Image source={{ uri: tryOnResult.image }} style={s.tryOnImg} resizeMode="contain" accessibilityLabel="You wearing this piece" />
               <Text style={s.resultFoot}>Saved to your History.</Text>
+              {!tryOnResult.debug && !tryOnResult.demo && <ReportResult feature="tryon" style={s.reportLink} />}
             </View>
           ) : (
             <TryOnFailed message={tryOnResult.message} retryIn={retryIn.tryon} />
@@ -645,6 +671,7 @@ export default function HomeScreen() {
             )}
             <Text style={s.resultBody}>{sizeResult.explanation}</Text>
             {!!sizeResult.caveat && <Text style={s.resultCaveat}>{sizeResult.caveat}</Text>}
+            <ReportResult feature="size" style={s.reportLink} />
           </View>
         )}
       </View>
@@ -677,6 +704,7 @@ export default function HomeScreen() {
                 ))}
               </View>
             )}
+            <ReportResult feature="verdict" style={s.reportLink} />
           </View>
         )}
       </View>
@@ -837,6 +865,9 @@ const s = themed(() => StyleSheet.create({
   resultBody:   { ...Typography.bodySmall, lineHeight: 21, color: Colors.text },
   resultCaveat: { ...Typography.caption, fontStyle: 'italic' },
   resultFoot:   { ...Typography.caption, textAlign: 'center' },
+  tags:         { flexDirection: 'row', alignItems: 'center', gap: Space.xs, flexWrap: 'wrap' },
+  paletteNote:  { ...Typography.bodySmall, color: Colors.textMuted },
+  reportLink:   { alignSelf: 'center' },
   tryOnImg:     { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
 
   sizeHeader:  { flexDirection: 'row', alignItems: 'center', gap: Space.base },

@@ -19,15 +19,20 @@ test('normalizePhone: rejects anything Cashfree would refuse', () => {
   assert.equal(normalizePhone('98765432101'), null)
 })
 
-test('creditPack.appCheckout: off unless B2C_APP_CHECKOUT is on AND APP_PUBLIC_URL is set', async () => {
+test('creditPack.appCheckout: on unless B2C_APP_CHECKOUT turns it off, and needs APP_PUBLIC_URL', async () => {
   const { creditPack } = await import('../lib/payments.mjs')
   const saved = { on: process.env.B2C_APP_CHECKOUT, web: process.env.APP_PUBLIC_URL }
   try {
     process.env.B2C_APP_CHECKOUT = ''
     process.env.APP_PUBLIC_URL = 'https://app.example.com'
-    assert.equal(creditPack.appCheckout(), false)
+    assert.equal(creditPack.appCheckout(), true, 'blank = on')
     process.env.B2C_APP_CHECKOUT = 'true'
     assert.equal(creditPack.appCheckout(), true)
+    for (const off of ['false', 'off', '0', 'NO']) {
+      process.env.B2C_APP_CHECKOUT = off
+      assert.equal(creditPack.appCheckout(), false, off)
+    }
+    process.env.B2C_APP_CHECKOUT = ''
     process.env.APP_PUBLIC_URL = '' // the in-app browser opens the web app's /pay pages
     assert.equal(creditPack.appCheckout(), false)
   } finally {

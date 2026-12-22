@@ -4,6 +4,7 @@ import { clientIp } from '../lib/rateLimit.mjs'
 import {
   OwnerError, startVerification, resendCode, confirmCode, tokenStatus, setPassword, login, logout,
   getProfile, updateProfile, sendProfileCode, changePassword, sendChangePasswordCode, listSessions, revokeOtherSessions,
+  setCompanyLogo, removeCompanyLogo,
   acceptDataTerms, sendDeleteAccountCode,
 } from '../lib/ownerAuth.mjs'
 import { deleteCompanyAccount } from '../lib/ownerAccount.mjs'
@@ -147,6 +148,10 @@ router.post('/api/owner/stores/:id/remove', ownerRoute('owner remove store', (ct
 // name or phone takes a code: step 1 emails it to the owner; step 2 is the PATCH
 // with { name, phone, code }. Notification preferences need no code.
 router.get('/api/owner/profile', ownerRoute('owner profile', (ctx) => getProfile(ctx)))
+// The organization's logo, one for the whole company (shown in the portal and every
+// store). Body: { dataUri } (PNG, JPEG or WebP, up to 2 MB). Answers { logoUrl }.
+router.post('/api/owner/logo', ownerRoute('owner logo', (ctx, req) => setCompanyLogo(ctx, body(req).dataUri)))
+router.delete('/api/owner/logo', ownerRoute('owner logo remove', (ctx) => removeCompanyLogo(ctx)))
 router.post('/api/owner/profile/code', ownerRoute('owner profile code', (ctx) => sendProfileCode(ctx)))
 router.patch('/api/owner/profile', ownerRoute('owner profile update', (ctx, req) => {
   const b = body(req)

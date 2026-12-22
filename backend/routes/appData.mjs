@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { decodeDataUri, toDataUri } from '../lib/objectStore.mjs'
+import { logoLink } from '../lib/companyLogo.mjs'
 
 // =============================================================================
 // What the app used to read and write in the database directly (through RLS),
@@ -318,6 +319,8 @@ router.get('/api/account', route('account read', async (req) => {
   if (error && isMissingSchema(error)) ({ data: row, error } = await d.from('b2b_stores').select(STORE_SELECT_BASE).eq('store_id', store.clientId).maybeSingle())
   check(error)
   if (!row) return { type: 'b2c_customer', user: { id: user.id, email: user.email } }
+  // The company's logo as a link the app can show (an uploaded one is stored privately).
+  if (row.b2b_companies) row.b2b_companies = { ...row.b2b_companies, logo_url: await logoLink(row.b2b_companies.logo_url) }
   const [state, plans, features, stores] = await Promise.all([
     storeStateOf(d, row),
     d.from('b2b_plans').select('*').order('price_inr'),

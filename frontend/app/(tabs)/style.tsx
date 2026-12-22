@@ -10,6 +10,7 @@ import { isFallback, isRetryable } from '../../lib/aiOutcome'
 import { Colors, Typography, Space, Radius, Weight, Shadow, themed, useTheme } from '../../lib/theme'
 import { EmptyState, Icon, Notice, Page, PillButton, Title, noWidow, useReducedMotion } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { ReportResult } from '../../components/ReportResult'
 import { swatchHex } from '../../lib/swatch'
 import type { ColorSwatch, StyleReport } from '../../lib/types'
 
@@ -230,6 +231,7 @@ export default function StyleScreen() {
               <SwatchList colors={color.avoid} faded />
             </View>
           )}
+          <ReportResult feature="color" />
         </ReportCard>
       )}
 
@@ -267,6 +269,7 @@ export default function StyleScreen() {
               </View>
             </>
           )}
+          <ReportResult feature="style" />
         </ReportCard>
       )}
 

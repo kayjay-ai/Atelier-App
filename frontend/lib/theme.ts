@@ -1,4 +1,4 @@
-// ─── Quasar's Atelier — Design System ─────────────────────────────────────────
+// ─── NexoQuasar Atelier — Design System ───────────────────────────────────────
 // Single source of truth for colour, type, spacing, radius, shadow and layout.
 // Import from here; never hard-code values in screens.
 //

@@ -156,7 +156,8 @@ export function LegalDocument({ doc }: { doc: LegalDoc }) {
   // The Data Protection Terms are for businesses only: they link to the Privacy
   // Policy, but the Privacy Policy (read by shoppers too) doesn't link to them.
   const business = doc.path === LEGAL_PATHS.dataProtection
-  const others = business ? [PRIVACY_POLICY] : []
+  // Every other page (the Data Protection Terms, /delete-account) links back to the Privacy Policy.
+  const others = doc.path === LEGAL_PATHS.privacy ? [] : [PRIVACY_POLICY]
 
   const contents = (
     <View style={{ gap: 2 }}>

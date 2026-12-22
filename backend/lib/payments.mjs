@@ -22,9 +22,9 @@ import { onSubscriptionEvent } from './autopay.mjs'
 // =============================================================================
 
 // Shoppers' in-app checkout (Android / iOS app) is a server switch, so it can be
-// turned off without a new app build (Play / App Store billing rules). Off when
-// unset; the web app can always pay.
-const appCheckoutOn = () => /^(1|true|on|yes)$/i.test(String(process.env.B2C_APP_CHECKOUT || '').trim())
+// turned off without a new app build (Play / App Store billing rules). On unless
+// B2C_APP_CHECKOUT says false / off / no / 0; the web app can always pay.
+const appCheckoutOn = () => !/^(0|false|off|no)$/i.test(String(process.env.B2C_APP_CHECKOUT || '').trim())
 const webAppBase = () => (process.env.APP_PUBLIC_URL || '').trim().replace(/\/$/, '')
 
 export const creditPack = {
@@ -44,7 +44,7 @@ export const creditPack = {
     if (!cashfreeConfigured()) throw new BillingError(400, 'Payments are not configured on the server.', 'not_configured')
     const native = platform === 'native'
     if (native && !creditPack.appCheckout()) {
-      throw new BillingError(403, 'Buying credits in the app isn’t available yet. Please use the Atelier web app.', 'app_checkout_off')
+      throw new BillingError(403, 'Buying credits isn’t available right now. Please try again later.', 'app_checkout_off')
     }
     const option = await purchaseFor(type)
     if (!option) throw new BillingError(400, 'Unknown purchase type.', 'unknown_item')

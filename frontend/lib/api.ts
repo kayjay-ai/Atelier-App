@@ -1,4 +1,4 @@
-import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, VerdictResult, ColorAnalysisResult, StyleResult, Membership, MembershipAction, SafetyResult, PurchaseType, PricingOption } from './types'
+import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, VerdictResult, ColorAnalysisResult, StyleResult, Membership, MembershipAction, SafetyResult, PurchaseType, PricingOption, PaletteMatch, ColorSwatch } from './types'
 import { auth } from './auth'
 import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } from './device'
 import { reportNetworkFailure, reportNetworkOk } from './offline'
@@ -162,6 +162,14 @@ export function setMembershipControl(action: MembershipAction): Promise<Membersh
   return post<Membership & { expired?: number }>('/api/membership/controls', { action })
 }
 
+export type ReportFeature = 'tryon' | 'size' | 'verdict' | 'style' | 'color'
+export type ReportReason = 'offensive' | 'sexual' | 'distorted' | 'harmful' | 'inaccurate' | 'other'
+
+/** "Report this result" on an AI answer (routes/reports.mjs). refId: the saved try-on / result id. */
+export function reportAiResult(r: { feature: ReportFeature; reason: ReportReason; note?: string; refId?: string | null }): Promise<{ ok: true }> {
+  return post<{ ok: true }>('/api/ai/report', { ...r, refId: r.refId ?? undefined })
+}
+
 export async function fetchMembership(): Promise<Membership | null> {
   try {
     const res = await netFetch(`${BASE}/api/membership`, {
@@ -251,6 +259,15 @@ export async function fetchVerdict(payload: {
   garmentDescription?: string
 }): Promise<VerdictResult> {
   return post<VerdictResult>('/api/verdict', payload)
+}
+
+/** Whether a garment's colour is in the shopper's palette (their colour analysis). Free: no credit. */
+export async function fetchPaletteMatch(payload: {
+  garmentImageBase64: string
+  flatteringColors: ColorSwatch[]
+  avoid?: ColorSwatch[]
+}): Promise<PaletteMatch> {
+  return post<PaletteMatch>('/api/palette', payload)
 }
 
 // ─── B2B store session + events ───────────────────────────────────────────────
@@ -729,6 +746,9 @@ export interface OwnerDataTerms {
   accepted: { at: string; name: string; email: string } | null
 }
 export const fetchOwnerMe = () => ownerCall<OwnerProfile & { unread: number }>('GET', '/api/owner/me')
+/** The organization's logo, one for the whole company (portal and every store): PNG, JPEG or WebP, up to 2 MB. */
+export const setOwnerLogo = (dataUri: string) => ownerCall<{ logoUrl: string | null }>('POST', '/api/owner/logo', { dataUri })
+export const removeOwnerLogo = () => ownerCall<{ logoUrl: null }>('DELETE', '/api/owner/logo')
 /** A change to name or phone needs `code` (from sendOwnerProfileCode); notifyPrefs don't. */
 export const updateOwnerProfile = (patch: { name?: string; phone?: string; code?: string; notifyPrefs?: Partial<NotifyPrefs> }) =>
   ownerCall<OwnerProfile>('PATCH', '/api/owner/profile', patch)

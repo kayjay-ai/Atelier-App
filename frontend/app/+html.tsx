@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from 'react'
 import { ScrollViewStyleReset } from 'expo-router/html'
 
-// Web-only HTML shell (static output). Adds the Quasar's Atelier icons so the
+// Web-only HTML shell (static output). Adds the NexoQuasar Atelier icons so the
 // browser tab and "Add to Home Screen" (iPad: apple-touch-icon, Android:
 // manifest) show the gold Q on a dark tile, matching the native app icon.
 //
@@ -102,7 +102,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
-        <title>Quasar's Atelier</title>
+        <title>NexoQuasar Atelier</title>
         <meta name="description" content="See any piece on you before you buy it: virtual try-on, your size and an honest verdict." />
         <meta name="theme-color" content="#FFFFFF" />
         {/* ?v= busts Safari's icon cache when the artwork changes */}
