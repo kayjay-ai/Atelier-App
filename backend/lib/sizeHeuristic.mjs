@@ -19,13 +19,26 @@ export function recommendSize(measurements, sizeChart) {
     }
   }
 
+  // Every measurement is optional: compare only the ones the client gave.
+  const dims = [['chest', 'chestIn'], ['waist', 'waistIn'], ['hip', 'hipIn']]
+    .filter(([, key]) => Number(measurements?.[key]) > 0)
+  if (dims.length === 0) {
+    const usual = String(measurements?.usualSize ?? '').trim().toUpperCase()
+    const match = usual && usable.find((s) => String(s.size).toUpperCase() === usual)
+    const pick = match || usable[Math.floor((usable.length - 1) / 2)]
+    return {
+      size: pick.size,
+      confidence: 'low',
+      explanation: match
+        ? `${pick.size}, your usual size. Add your chest, waist and hip on your Profile for a call based on this piece's size chart.`
+        : `${pick.size} is the middle of this size chart. Add your chest, waist and hip on your Profile for an accurate size.`,
+    }
+  }
+
   let bestIndex = 0
   let bestScore = Infinity
   usable.forEach((entry, i) => {
-    const score =
-      Math.abs(entry.chest - measurements.chestIn) +
-      Math.abs(entry.waist - measurements.waistIn) +
-      Math.abs(entry.hip - measurements.hipIn)
+    const score = dims.reduce((sum, [col, key]) => sum + (entry[col] ? Math.abs(entry[col] - Number(measurements[key])) : 0), 0)
     if (score < bestScore) {
       bestScore = score
       bestIndex = i

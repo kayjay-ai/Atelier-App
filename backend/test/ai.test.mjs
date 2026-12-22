@@ -1,7 +1,8 @@
 import './helpers.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askJson, markFallback, imagePart } from '../lib/ai.mjs'
+import { askJson, markFallback, imagePart, measurementsLine } from '../lib/ai.mjs'
+import { recommendSize } from '../lib/sizeHeuristic.mjs'
 import { kindOf } from '../lib/payments.mjs'
 
 // lib/ai.mjs through its interface, with a fake Gemini client.
@@ -57,4 +58,25 @@ test('cleanSwatches: every hex comes out as #RRGGBB; unusable swatches are dropp
     ],
   )
   assert.deepEqual(cleanSwatches(undefined), [])
+})
+
+// ── Measurements are optional (the shopper fills in what they know) ───────────
+
+test('measurementsLine names only the measurements given, with the usual size', () => {
+  assert.equal(measurementsLine(null), null)
+  const line = measurementsLine({ heightCm: 170, waistIn: 30, usualSize: 'M', fitPreference: 'true-to-size' })
+  assert.equal(line, 'Client measurements: height 170cm, waist 30in (the rest not given). Usual size: M. Fit preference: true-to-size.')
+  assert.doesNotMatch(line, /undefined|NaN/)
+  const full = measurementsLine({ heightCm: 170, weightKg: 65, chestIn: 36, waistIn: 30, hipIn: 38, fitPreference: 'snug' })
+  assert.equal(full, 'Client measurements: height 170cm, weight 65kg, chest 36in, waist 30in, hip 38in. Fit preference: snug.')
+  assert.match(measurementsLine({ usualSize: 'L' }), /no body measurements given\. Usual size: L\./)
+})
+
+test('recommendSize compares only the measurements given', () => {
+  const chart = [{ size: 'S', chest: 34, waist: 28, hip: 36 }, { size: 'M', chest: 38, waist: 32, hip: 40 }, { size: 'L', chest: 42, waist: 36, hip: 44 }]
+  assert.equal(recommendSize({ waistIn: 36, fitPreference: 'true-to-size' }, chart).size, 'L')
+  const usual = recommendSize({ usualSize: 's', fitPreference: 'true-to-size' }, chart)
+  assert.equal(usual.size, 'S')
+  assert.equal(usual.confidence, 'low')
+  assert.equal(recommendSize({ heightCm: 170 }, chart).size, 'M')
 })

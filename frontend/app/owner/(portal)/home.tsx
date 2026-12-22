@@ -7,7 +7,7 @@ import {
 } from '../../../lib/api'
 import { fmtDate, num, ownerErrorText, preActive, STATUS_META, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, Layout, Shadow, themed, useTheme } from '../../../lib/theme'
-import { Card, EmptyState, FilterChips, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName, hoverProps } from '../../../lib/ui'
+import { Card, EmptyState, FilterChips, Icon, PageHeader, useSelectAllOnDoubleTap, type IconName, hoverProps, useFooterPin } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { DataTermsCard } from '../../../components/owner/DataTermsCard'
 import { OwnerHelpButton } from '../../../components/owner/OwnerHelp'
@@ -142,6 +142,7 @@ function StatusCell({ row, onResend }: { row: OwnerStoreRow; onResend: () => voi
 }
 
 export default function OwnerHome() {
+  const footerPin = useFooterPin()
   useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
@@ -418,7 +419,7 @@ export default function OwnerHome() {
             )}
           </View>
         )}
-        <LegalFooter business style={h.footer} />
+        <LegalFooter business style={[h.footer, footerPin]} />
       </ScrollView>
 
       <StoreDrawer storeId={drawer?.id ?? null} section={drawer?.section} onClose={() => setDrawer(null)} onChanged={reload} />
@@ -429,7 +430,7 @@ export default function OwnerHome() {
 const h = themed(() => StyleSheet.create({
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end', alignItems: 'center' },
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
+  footer: { paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: Layout.wide + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
 
   cards: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },

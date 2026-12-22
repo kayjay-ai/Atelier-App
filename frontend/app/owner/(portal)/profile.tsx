@@ -9,7 +9,7 @@ import {
   CATEGORY_META, copyText, fmtDate, ownerErrorText, passwordOk, relativeTime, signOutOwner, useOwnerStore,
 } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
-import { HoverLine, Icon, Initials, SWITCH_COLORS, Title, focusInput, hoverProps } from '../../../lib/ui'
+import { HoverLine, Icon, Initials, SWITCH_COLORS, Title, focusInput, hoverProps, useFooterPin } from '../../../lib/ui'
 import { pickImageDataUri } from '../../../lib/imageInput'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { SupportCard } from '../../../components/SupportCard'
@@ -69,6 +69,7 @@ const CODE_ERRORS = ['wrong_code', 'expired', 'too_many_tries', 'code_required']
 const OPTIONAL: OwnerNotificationCategory[] = ['purchases', 'payments', 'store_activity', 'deals', 'gift_cards']
 
 export default function OwnerProfile() {
+  const footerPin = useFooterPin()
   useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
@@ -584,7 +585,7 @@ export default function OwnerProfile() {
       {/* Help & support: support, the privacy contact and the policies */}
       <SupportCard business supportDraft={supportDraft()}
         intro="Something not working, a payment or store problem, or need to change your login email? Email Atelier support and we’ll get back to you. Your organization and owner ID are added to the email for you." />
-      <LegalFooter business style={p.footer} />
+      <LegalFooter business style={[p.footer, footerPin]} />
     </ScrollView>
   )
 }
@@ -594,7 +595,7 @@ const p = themed(() => StyleSheet.create({
   logo: { width: 48, height: 48, borderRadius: Radius.md },
   logoEmpty: { backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center' },
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
+  footer: { paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
   device: { ...Typography.bodySmall, ...Weight.semibold },
   section: { ...Typography.h3 },

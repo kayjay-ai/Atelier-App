@@ -10,7 +10,7 @@ import {
 } from '../../../lib/api'
 import { CATEGORY_META, fmtDate, fmtDateTime, inr, ownerErrorText, relativeTime, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
-import { EmptyState, FilterChips, Icon, PageHeader, Title, hoverProps } from '../../../lib/ui'
+import { EmptyState, FilterChips, Icon, PageHeader, Title, hoverProps, useFooterPin } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, RowMenu, Skeleton, toast, WIDE } from '../../../components/owner/kit'
 
@@ -98,6 +98,7 @@ function SwipeRow({ children, actions, enabled }: {
 }
 
 export default function OwnerNotifications() {
+  const footerPin = useFooterPin()
   const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
@@ -284,7 +285,7 @@ export default function OwnerNotifications() {
               <LegalFooter business />
             </>
           )}
-          ListFooterComponentStyle={x.footer}
+          ListFooterComponentStyle={[x.footer, footerPin]}
         />
       )}
 
@@ -321,7 +322,7 @@ const x = themed(() => StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md, flexWrap: 'wrap' },
   list: { paddingHorizontal: Space.base, paddingBottom: Space.xxl },
   listGrow: { flexGrow: 1, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
+  footer: { paddingTop: Space.xl },
   listWide: { paddingHorizontal: Space.xl, maxWidth: 900 + 64, width: '100%', alignSelf: 'center' },
   group: { ...Typography.label, marginTop: Space.base, marginBottom: Space.sm },
   item: {

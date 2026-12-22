@@ -61,10 +61,21 @@ export function imagePart(dataUrl, defaultMime = 'image/jpeg') {
   return { inlineData: { mimeType: m ? m[1] : defaultMime, data: m ? m[2] : dataUrl } }
 }
 
-/** The client's measurements as one prompt sentence (null when missing). */
+const MEASURE_PARTS = [['heightCm', 'height', 'cm'], ['weightKg', 'weight', 'kg'], ['chestIn', 'chest', 'in'], ['waistIn', 'waist', 'in'], ['hipIn', 'hip', 'in']]
+const given = (v) => typeof v === 'number' ? v > 0 : typeof v === 'string' && Number(v) > 0
+
+/**
+ * The client's measurements as one prompt sentence (null when missing). Every
+ * measurement is optional: only the ones given are named, so the model is never
+ * told "chest undefined".
+ */
 export function measurementsLine(m, lead = 'Client measurements') {
-  if (!m) return null
-  return `${lead}: height ${m.heightCm}cm, weight ${m.weightKg}kg, chest ${m.chestIn}in, waist ${m.waistIn}in, hip ${m.hipIn}in. Fit preference: ${m.fitPreference}.`
+  if (!m || typeof m !== 'object') return null
+  const parts = MEASURE_PARTS.filter(([k]) => given(m[k])).map(([k, name, unit]) => `${name} ${Number(m[k])}${unit}`)
+  const usual = typeof m.usualSize === 'string' && m.usualSize.trim() ? m.usualSize.trim().slice(0, 40) : null
+  const missing = MEASURE_PARTS.length - parts.length
+  const body = parts.length ? parts.join(', ') : 'no body measurements given'
+  return `${lead}: ${body}${missing && parts.length ? ' (the rest not given)' : ''}.${usual ? ` Usual size: ${usual}.` : ''}${m.fitPreference ? ` Fit preference: ${m.fitPreference}.` : ''}`
 }
 
 export function isRateLimit(err) {

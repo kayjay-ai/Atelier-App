@@ -9,7 +9,7 @@ import { getCurrentUserId, listTryOnsFromCloud, deleteTryOnFromCloud } from '../
 import { downloadImage as nativeSave, shareImage } from '../../lib/shareImage'
 import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast, hoverProps } from '../../lib/ui'
+  Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast, hoverProps, useFooterPin } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { ReportResult } from '../../components/ReportResult'
 import type { GarmentCheck } from '../../lib/types'
@@ -243,6 +243,7 @@ function HistoryDetail({
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 export default function HistoryScreen() {
+  const footerPin = useFooterPin()
   const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const store = useGarmentStore()
@@ -328,7 +329,7 @@ export default function HistoryScreen() {
         columnWrapperStyle={columns > 1 ? { gap: Space.base } : undefined}
         contentContainerStyle={[s.list, { paddingHorizontal: gutter, maxWidth: Layout.app + gutter * 2 }]}
         ListFooterComponent={<LegalFooter />}
-        ListFooterComponentStyle={s.footer}
+        ListFooterComponentStyle={[s.footer, footerPin]}
         ListHeaderComponent={
           <View style={s.headerWrap}>
             <PageHeader title="History" subtitle="Every try-on, newest first." />
@@ -359,7 +360,7 @@ export default function HistoryScreen() {
 const s = themed(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   list: { flexGrow: 1, paddingTop: Space.base, gap: Space.base, paddingBottom: Space.lg, width: '100%', alignSelf: 'center' },
-  footer: { marginTop: 'auto', paddingTop: Space.lg },
+  footer: { paddingTop: Space.lg },
   headerWrap: { gap: Space.base },
   filters:    { gap: Space.sm },
 

@@ -1106,6 +1106,7 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
 } & Omit<ScrollViewProps, 'style' | 'contentContainerStyle'>) {
   useTheme()
   const gutter = usePageGutter()
+  const footerPin = useFooterPin()
   const column = [{ width: '100%' as const, maxWidth: Layout[width] + gutter * 2, alignSelf: 'center' as const, paddingHorizontal: gutter, gap }, contentStyle]
   // In dark mode a dark page is simply the page: the stage colour is for cards.
   const bg = { backgroundColor: tone === 'dark' && currentScheme() === 'light' ? Colors.bgDark : Colors.bg }
@@ -1116,9 +1117,9 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
       keyboardShouldPersistTaps="handled" {...rest}>
       {footer ? (
         <>
-          {/* The content keeps its own spacing; the footer is pushed down to the end. */}
+          {/* The content keeps its own spacing; the footer comes after it (at the window's bottom on a computer). */}
           <View style={{ gap }}>{children}</View>
-          <View style={pg.footer}>{footer}</View>
+          <View style={[pg.footer, footerPin]}>{footer}</View>
         </>
       ) : children}
     </ScrollView>
@@ -1127,8 +1128,18 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
 
 const pg = themed(() => StyleSheet.create({
   withFooter: { flexGrow: 1, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.lg },
+  footer: { paddingTop: Space.lg },
 }))
+
+/**
+ * Where the legal footer goes on a short page. On a computer it is pinned to
+ * the bottom of the window; on a phone or tablet it follows the content, so no
+ * empty band opens between the last section and "Privacy Policy".
+ */
+const FOOTER_PINNED = { marginTop: 'auto' } as const
+export function useFooterPin(): ViewStyle | null {
+  return useDesktopLayout() ? FOOTER_PINNED : null
+}
 
 /** The top of a page: small-caps title, a line of context, actions on the right. */
 export function PageHeader({ title, subtitle, actions, back, tone = 'dark', style }: {
@@ -1315,9 +1326,12 @@ export function Badge({ n, inline }: { n: number; inline?: boolean }) {
 }
 
 const tb = themed(() => StyleSheet.create({
+  // A straight edge across the whole width, drawn by a hairline (not only a
+  // shadow, which Android may not draw): no rounded corners for the page
+  // behind to show through.
   bottom: {
     flexDirection: 'row', backgroundColor: Colors.bgCard, paddingTop: Space.sm, paddingHorizontal: Space.sm,
-    borderTopLeftRadius: Radius.xl, borderTopRightRadius: Radius.xl, ...Shadow.nav,
+    borderTopWidth: 1, borderTopColor: Colors.border, ...Shadow.nav,
   },
   item: { flex: 1, alignItems: 'center' },
   // 6 px sides: the longest label ("Notifications", ~71 px) still fits a 360 px-wide phone's quarter.

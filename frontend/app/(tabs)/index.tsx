@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet, Platform, Modal, useWindowDimensions } from 'react-native'
+import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet, Modal, useWindowDimensions } from 'react-native'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { useProfileStore, useGarmentStore, useMembershipStore, useTryOnCacheStore, tryOnCacheKey, isPremium } from '../../lib/store'
@@ -58,11 +58,12 @@ function useRotatingCopy(lines: string[], active: boolean, interval = 2200) {
 
 
 // ─── Onboarding modal ─────────────────────────────────────────────────────────
-// How it works, in three pictures: you → a piece → your fitting.
+// How it works, in three pictures: you → a piece → your fitting. Bundled with
+// the app (assets/onboarding), so the Android and iOS apps show them too.
 const PANELS = [
-  { src: '/hero.jpg',                        label: 'You',          hint: 'Your photo' },
-  { src: '/catalog/cascade-silk-blouse.jpg', label: 'A piece',      hint: 'Something you love' },
-  { src: '/catalog/oraline-midi-dress.jpg',  label: 'Your fitting', hint: 'Virtually on you' },
+  { src: require('../../assets/onboarding/you.jpg'),     label: 'You',          hint: 'Your photo' },
+  { src: require('../../assets/onboarding/piece.jpg'),   label: 'A piece',      hint: 'Something you love' },
+  { src: require('../../assets/onboarding/fitting.jpg'), label: 'Your fitting', hint: 'Virtually on you' },
 ]
 
 // A real modal, so its shade covers the whole screen, the bottom tab bar too.
@@ -81,12 +82,10 @@ function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: 
 
             <View style={m.panelRow}>
               {PANELS.flatMap((p, i) => {
-                const imgSrc = Platform.OS === 'web' ? { uri: p.src } : null
                 const panel = (
                   <View key={`panel-${i}`} style={m.panel}>
-                    {imgSrc
-                      ? <Image source={imgSrc} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
-                      : <View style={[m.panelImg, { backgroundColor: Colors.bgSubtle }]} />}
+                    <Image source={p.src} style={m.panelImg} resizeMode="cover" accessibilityIgnoresInvertColors />
+
                     <Text style={m.panelLabel}>{p.label}</Text>
                     <Text style={m.panelHint}>{p.hint}</Text>
                   </View>

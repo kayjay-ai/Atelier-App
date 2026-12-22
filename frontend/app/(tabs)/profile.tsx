@@ -9,7 +9,7 @@ import { pickImageDataUri } from '../../lib/imageInput'
 import { FREE_CREDITS } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, SWITCH_COLORS, Segmented, TextLink, HoverLine, confirmDialog, toast, hoverProps } from '../../lib/ui'
+  Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, SWITCH_COLORS, Segmented, TextLink, HoverLine, confirmDialog, noWidow, toast, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { SupportCard } from '../../components/SupportCard'
 import { AppearanceCard } from '../../components/AppearanceCard'
@@ -205,13 +205,16 @@ function SizeSection({ session }: { session: Session }) {
 
   async function save() {
     setMsg(null)
-    const num = (k: string) => Number(form[k].replace(',', '.'))
-    const missing = SIZE_FIELDS.filter((f) => !form[f.key] || !(num(f.key) > 0))
-    if (missing.length) { setMsg({ ok: false, text: `Fill in ${missing.map((f) => f.label.toLowerCase()).join(', ')}.` }); return }
+    const num = (k: string) => Number(form[k].trim().replace(',', '.'))
+    // Every field is optional; a field that is filled in must be a number above 0.
+    const bad = SIZE_FIELDS.filter((f) => form[f.key].trim() && !(num(f.key) > 0))
+    if (bad.length) { setMsg({ ok: false, text: noWidow(`Check ${bad.map((f) => f.label.toLowerCase()).join(', ')}: enter a number, or leave it empty.`) }); return }
+    const given = SIZE_FIELDS.filter((f) => form[f.key].trim())
+    const usualSize = form.usualSize.trim() || undefined
+    if (!given.length && !usualSize) { setMsg({ ok: false, text: 'Fill in at least one measurement or your usual size.' }); return }
     const m: Measurements = {
-      heightCm: num('heightCm'), weightKg: num('weightKg'), chestIn: num('chestIn'),
-      waistIn: num('waistIn'), hipIn: num('hipIn'),
-      usualSize: form.usualSize.trim() || undefined,
+      ...Object.fromEntries(given.map((f) => [f.key, num(f.key)])),
+      usualSize,
       fitPreference: saved?.fitPreference ?? 'true-to-size',
       fitChosen: saved?.fitChosen ?? false,
     }
@@ -235,7 +238,7 @@ function SizeSection({ session }: { session: Session }) {
       <View style={s.rowBetween}>
         <View style={{ gap: Space.xs, flex: 1 }}>
           <Text style={s.cardTitle}>Your size</Text>
-          <Text style={s.muted}>Body measurements, not garment sizes. The more measurements you give, the more accurate your results.</Text>
+          <Text style={s.muted}>{noWidow('Body measurements, not garment sizes. Fill in what you know: the more measurements you give, the more accurate your results.')}</Text>
         </View>
         {!editing && saved && (
           <TextLink label="Edit" icon="edit" onPress={() => { setEditing(true); setMsg(null) }} />
@@ -267,7 +270,9 @@ function SizeSection({ session }: { session: Session }) {
         <View style={s.savedGrid}>
           {SIZE_FIELDS.map(({ key, label, unit }) => (
             <View key={key} style={s.savedItem}>
-              <Text style={s.savedValue}>{saved[key] != null ? saved[key] : '—'}<Text style={s.savedUnit}> {unit}</Text></Text>
+              {saved[key] != null
+                ? <Text style={s.savedValue}>{saved[key]}<Text style={s.savedUnit}> {unit}</Text></Text>
+                : <Text style={[s.savedValue, s.savedUnit]}>Not added</Text>}
               <Text style={s.savedLabel}>{label}</Text>
             </View>
           ))}

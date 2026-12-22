@@ -3,7 +3,7 @@ import { View, Text, FlatList, Image, Pressable, StyleSheet, useWindowDimensions
 import { router, useFocusEffect } from 'expo-router'
 import { listFolders, useHiddenResults, availabilityLabel, expiringSoon, maskPhone, phoneMatches, SEARCH_INPUT_PROPS } from '../../lib/b2b'
 import { Colors, Typography, Space, Radius, Layout, Shadow, themed, useTheme } from '../../lib/theme'
-import { EmptyState, Icon, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag, hoverProps } from '../../lib/ui'
+import { EmptyState, Icon, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag, hoverProps, useFooterPin } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import type { CustomerFolder } from '../../lib/types'
 
@@ -12,6 +12,7 @@ import type { CustomerFolder } from '../../lib/types'
 const PHONE_MAX = 520
 
 export default function CustomersScreen() {
+  const footerPin = useFooterPin()
   const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const phone = width < PHONE_MAX
@@ -78,7 +79,7 @@ export default function CustomersScreen() {
           contentContainerStyle={[s.list, { paddingHorizontal: gutter, maxWidth: Layout.app + gutter * 2 }]}
           ListHeaderComponent={header}
           ListFooterComponent={<LegalFooter business />}
-          ListFooterComponentStyle={s.footer}
+          ListFooterComponentStyle={[s.footer, footerPin]}
           ListEmptyComponent={folders.length === 0 ? (
             <EmptyState icon="newCustomer" title="No customers yet" body="Each walk-in gets a folder with their photo and every try-on."
               action={{ label: 'New customer', icon: 'newCustomer', onPress: () => router.push('/store/new-customer') }} />
@@ -126,7 +127,7 @@ const s = themed(() => StyleSheet.create({
   inner: { width: '100%', maxWidth: Layout.app + 64, alignSelf: 'center', paddingTop: Space.lg, gap: Space.md },
   head: { gap: Space.lg, marginBottom: Space.sm },
   list: { flexGrow: 1, width: '100%', alignSelf: 'center', paddingTop: Space.lg, gap: Space.md, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
+  footer: { paddingTop: Space.xl },
   card: {
     flexDirection: 'row', alignItems: 'center', gap: Space.base,
     backgroundColor: Colors.bgCard, borderRadius: Radius.lg, padding: Space.md, paddingRight: Space.base,

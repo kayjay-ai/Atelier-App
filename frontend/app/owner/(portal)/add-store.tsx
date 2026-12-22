@@ -4,7 +4,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '../../../lib/api'
 import { INDIAN_STATES, ownerErrorText, useAddStoreDraft, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, themed, useTheme } from '../../../lib/theme'
-import { Notice, PageHeader } from '../../../lib/ui'
+import { Notice, PageHeader, useFooterPin } from '../../../lib/ui'
 import { OwnerHelpButton } from '../../../components/owner/OwnerHelp'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
@@ -41,6 +41,7 @@ function check(f: AddStoreInput): Errors {
 }
 
 export default function AddStore() {
+  const footerPin = useFooterPin()
   useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
@@ -214,7 +215,7 @@ export default function AddStore() {
             <Btn icon="mail" label="Invite" onPress={invite} loading={busy} />
           </View>
         </Card>
-        <LegalFooter business style={s.footer} />
+        <LegalFooter business style={[s.footer, footerPin]} />
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -222,7 +223,7 @@ export default function AddStore() {
 
 const s = themed(() => StyleSheet.create({
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
-  footer: { marginTop: 'auto', paddingTop: Space.xl },
+  footer: { paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
   sub: { ...Typography.bodySmall, color: Colors.textMuted },
   section: { ...Typography.h3 },
