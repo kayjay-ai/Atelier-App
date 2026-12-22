@@ -165,6 +165,7 @@ function ConsentStep() {
       </Text>
       <View style={{ gap: Space.sm }}>
         <Point>Your photos and try-on previews are kept in private storage until you delete them.</Point>
+        <Point>To make each result, the photo and details that feature needs are sent to Google’s Gemini AI service, which works for us and doesn’t use them to train its models.</Point>
         <Point>We use them only for the features you ask for. We don’t sell your personal data, and we don’t use your photos or measurements to train our own AI models.</Point>
         <Point>
           You can withdraw your consent at any time by deleting your photos in Profile › Privacy, or by writing to {PRIVACY_CONTACT.email}.

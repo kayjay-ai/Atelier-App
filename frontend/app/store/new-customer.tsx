@@ -180,7 +180,7 @@ export default function NewCustomerScreen() {
         <View style={s.consent}>
           <Checkbox
             checked={consent} onChange={setConsent}
-            label={`The customer agrees to have their photo taken and kept for ${FOLDER_LIFETIME_DAYS} days.`}
+            label={`The customer agrees to have their photo taken, used to make AI try-ons (with Google Gemini) and kept for ${FOLDER_LIFETIME_DAYS} days.`}
             hint="Required before you take their photo."
           />
         </View>

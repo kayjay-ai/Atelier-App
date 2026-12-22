@@ -20,6 +20,7 @@ import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { garmentFromUrl } from '../lib/garmentFromUrl.mjs'
 import { cleanSwatches, normalizeHex } from '../lib/colorSwatch.mjs'
+import { restrictedGarmentName, RESTRICTED_GARMENT_MESSAGE } from '../lib/garmentSafety.mjs'
 
 // =============================================================================
 // The AI features. Every one runs the same steps, in this order:
@@ -377,21 +378,10 @@ router.post('/api/palette', (req, res) => textFeature(req, res, {
 // ── Garment safety screen ───────────────────────────────────────────────────
 // A keyword screen, then a vision check. Fails open: an unclear or failed check
 // never blocks a garment.
-const BLOCKED_KEYWORDS = [
-  'lingerie', 'bikini', 'underwear', 'swimwear', 'swimsuit', 'thong', 'bra', 'panties',
-  'g-string', 'g string', 'knicker', 'negligee', 'bodysuit sheer', 'sheer bodysuit',
-  'see-through', 'see through', 'transparent', 'nipple', 'corset', 'pasties',
-  'bathing suit', 'one-piece swim', 'trunks', 'speedo', 'boardshort',
-]
-
 router.post('/api/safety/check', async (req, res) => {
   const { imageBase64, name = '', description = '' } = req.body || {}
-  const combined = `${name} ${description}`.toLowerCase()
-  if (BLOCKED_KEYWORDS.some((kw) => combined.includes(kw))) {
-    return res.json({
-      safe: false,
-      reason: "This piece isn't supported for virtual try-on. We focus on outerwear, tops, bottoms, dresses, and accessories.",
-    })
+  if (restrictedGarmentName(name, description)) {
+    return res.json({ safe: false, reason: RESTRICTED_GARMENT_MESSAGE })
   }
   if (!imageBase64) return res.json({ safe: true })
   // The vision check is a Gemini call: same caller rules and limits as the other features.
@@ -499,6 +489,12 @@ router.post('/api/tryon', async (req, res) => {
   }
   if (!garmentImageBase64 && !garmentImageUrl) {
     return send(tryOnFailed(400, 'MissingGarmentImage', 'garmentImageBase64 or garmentImageUrl was not provided.', { retryable: false }))
+  }
+  // The app asks /api/safety/check first; the route enforces it too, for every caller.
+  if (restrictedGarmentName(garmentName)) {
+    return send(tryOnFailed(400, 'RestrictedGarment', 'The garment is not supported for try-on.', {
+      retryable: false, text: RESTRICTED_GARMENT_MESSAGE,
+    }))
   }
   let resolvedGarmentBase64 = garmentImageBase64
   if (!resolvedGarmentBase64) {

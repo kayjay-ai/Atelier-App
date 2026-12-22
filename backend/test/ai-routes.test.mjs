@@ -75,6 +75,22 @@ test('try-on: validation runs before any charge, and a missing key is not retrya
   assert.equal(noKey.body.error.type, 'MissingApiKey')
 })
 
+test('try-on: a restricted garment is refused before any charge, for every caller', async () => {
+  const saved = process.env.GEMINI_API_KEY
+  process.env.GEMINI_API_KEY = 'restricted-test-key' // never reached: the refusal comes first
+  try {
+    const r = await post(app.url, '/api/tryon', { userPhotoBase64: IMG, garmentImageBase64: IMG, garmentName: 'Red bikini set' })
+    assert.equal(r.status, 400)
+    assert.equal(r.body.fallback, true)
+    assert.equal(r.body.retryable, false)
+    assert.equal(r.body.error.type, 'RestrictedGarment')
+    assert.equal((await post(app.url, '/api/safety/check', { name: 'Zebra print dress' })).body.safe, true)
+  } finally {
+    if (saved === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = saved
+  }
+})
+
 test('DEMO_MODE: no Gemini call and no credit for any feature; stand-ins are not retryable', async () => {
   // A key is set, so only DEMO_MODE stands between these calls and Gemini.
   const saved = { demo: process.env.DEMO_MODE, key: process.env.GEMINI_API_KEY, text: process.env.GEMINI_TEXT_API_KEY }

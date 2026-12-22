@@ -75,7 +75,10 @@ Photos are processed ephemerally by Gemini for each AI feature but **stored** by
 - **Ads**: none.
 - **AI-generated content**: the app makes AI images (try-ons) and text. Users can report a result without leaving the app
   (“Report this result” under every AI answer → `POST /api/ai/report`, saved in app_events and emailed to `CONTENT_REPORTS_EMAIL`).
-  The server also refuses unsuitable garment images before a try-on (`/api/safety/check`).
+  The server refuses underwear, swimwear and see-through garments on every try-on, whichever app calls it: by name
+  (`lib/garmentSafety.mjs`), by looking at the garment and the person's photo (the plan pass in `lib/tryon.mjs`), and it
+  never returns a result that shows the person undressed (the QA pass). The app also asks `/api/safety/check` first.
+  The consent screens (shopper, and store staff for a walk-in customer) say photos are sent to Google Gemini.
 - **Financial features**: none (it takes payments but isn't a financial service).
 - **Government app / news / health**: no.
 - **Photo and video permissions**: the app uses the system photo picker, so it doesn't ask for READ_MEDIA_IMAGES. Camera is for taking
@@ -83,7 +86,9 @@ Photos are processed ephemerally by Gemini for each AI feature but **stored** by
 
 ## Before you press “Send for review”
 
-- [ ] API with `POST /api/ai/report` deployed, and `CONTENT_REPORTS_EMAIL` set in the server's backend.env
+- [ ] API with `POST /api/ai/report` and the try-on safety checks (`lib/garmentSafety.mjs`) deployed, and
+      `CONTENT_REPORTS_EMAIL` set in the server's backend.env
+- [ ] Store listing screenshots show ordinary clothing only (no swimwear or underwear) and people who agreed to be shown
 - [ ] Web app deployed, so https://atelierbyquasar.in/delete-account opens
 - [ ] Cashfree production keys on the server (otherwise every purchase says payments aren't configured)
 - [ ] The two reviewer accounts work in a release build

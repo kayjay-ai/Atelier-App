@@ -127,7 +127,8 @@ Decide which single item IMAGE 2 is selling: the product name when given, otherw
   "customerOutfit": "<what the customer wears now: top, bottoms, footwear>",
   "replace": "<which of the customer's garments the item replaces>",
   "keep": "<which of the customer's garments must stay exactly as they are — e.g. their trousers when the item is a top>",
-  "customerTattoos": "<the customer's visible tattoos and where, or 'none'>"
+  "customerTattoos": "<the customer's visible tattoos and where, or 'none'>",
+  "restricted": <true if the item being sold is underwear, lingerie, a bra, swimwear, a bikini, or a sheer, see-through or otherwise explicitly revealing garment, or if IMAGE 1 shows a person who is nude or only in underwear or swimwear; false for ordinary clothing, activewear and accessories>
 }`
 
 // Head detection in Gemini's native box format (used to crop a close-up of
@@ -153,5 +154,6 @@ Look closely before judging: compare face shape, hair colour and length, skin to
   "garmentComplete": <true if the garment in IMAGE 3 has the same sleeve length on BOTH arms, neckline, straps, length and print as IMAGE 2 — false if a part is missing, shortened (e.g. one sleeve cut short) or clearly different>,
   "leftoverClothing": <true if clothing from IMAGE 1 that the garment should replace still shows in IMAGE 3, e.g. trousers under a dress>,
   "missingClothing": <true if clothing from IMAGE 1 that the garment does NOT cover has disappeared — e.g. their trousers are gone and the legs are bare under a top or kurta>,
+  "revealing": <true if the person in IMAGE 3 is nude or partly nude, is shown only in underwear or swimwear, or has intimate areas exposed or visible through the clothing>,
   "issue": "<one short sentence describing the main problem, or empty>"
 }`

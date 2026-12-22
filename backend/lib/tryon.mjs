@@ -3,6 +3,7 @@ import sharp from 'sharp'
 import { safeFetch } from './safeFetch.mjs'
 import { TRYON_INSTRUCTION, TRYON_PLAN_INSTRUCTION, TRYON_VERIFY_INSTRUCTION, HEAD_DETECT_INSTRUCTION } from './prompts.mjs'
 import { solidColorSwatchDataUrl } from './colorSwatch.mjs'
+import { RESTRICTED_GARMENT_MESSAGE } from './garmentSafety.mjs'
 
 const FALLBACK_IMAGE_MODEL = process.env.IMAGE_MODEL_FALLBACK || 'gemini-2.5-flash-image'
 const TRYON_TIMEOUT_MS = 90_000
@@ -299,7 +300,7 @@ async function verifyTryOn(ai, userPhotoBase64, garmentBase64, resultDataUrl, pl
     if (v.garmentApplied === false) failures.push('garment')
     else if (v.garmentComplete === false || v.leftoverClothing === true) failures.push('completeness')
     if (v.missingClothing === true) failures.push('kept')
-    return { failures, issue: v.issue || '' }
+    return { failures, issue: v.issue || '', revealing: v.revealing === true }
   } catch (err) {
     console.warn('[Atelier] try-on verify skipped:', (err?.message || String(err)).slice(0, 120))
     return null
@@ -319,6 +320,12 @@ function correctionFor(failures, issue) {
   }
   const detail = issue ? ` (Reviewer note: ${issue.slice(0, 200)})` : ''
   return failures.map((f) => notes[f]).join(' ') + detail
+}
+
+// A result that shows the person undressed is never returned or retried.
+const revealingResult = () => {
+  console.warn('[Atelier] try-on refused: QA found a revealing result')
+  return Object.assign(new Error('We couldn’t make a suitable try-on with this photo and garment. Try a different garment or photo.'), { name: 'SafetyBlocked' })
 }
 
 // A wrong face is the worst failure a shopper can see — it outweighs the rest.
@@ -342,6 +349,10 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
     ])
     : [null, null]
   if (plan) console.log(`[Atelier] try-on plan: ${plan.category} "${plan.garment}" — replace: ${plan.replace} — keep: ${plan.keep}`)
+  if (plan?.restricted === true) {
+    console.warn(`[Atelier] try-on refused: restricted garment or photo ("${plan.garment}")`)
+    throw Object.assign(new Error(RESTRICTED_GARMENT_MESSAGE), { name: 'SafetyBlocked' })
+  }
   const faceRef = await faceCloseUp(userPhotoBase64, customerHead)
   console.log(`[Atelier] try-on inputs: face close-up ${faceRef ? 'added' : 'not added'}`)
   const build = (correction) => buildTryOnParts({
@@ -359,6 +370,7 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
     console.log('[Atelier] try-on QA: unchecked')
     return first
   }
+  if (best.check.revealing) throw revealingResult()
 
   for (let retry = 1; best.check.failures.length > 0; retry++) {
     const identity = best.check.failures.includes('identity')
@@ -374,6 +386,7 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
     const check = await verifyTryOn(ai, userPhotoBase64, resolvedGarmentBase64, next.image, plan)
     console.log(`[Atelier] try-on retry ${retry} QA: ${check ? (check.failures.join(', ') || 'passed') : 'unchecked'}`)
     if (!check) break
+    if (check.revealing) throw revealingResult()
     if (severity(check.failures) < severity(best.check.failures)) best = { ...next, check }
   }
 
