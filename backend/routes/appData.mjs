@@ -328,9 +328,12 @@ router.get('/api/account', route('account read', async (req) => {
     d.asUser(user.id).rpc('my_company_stores'),
   ])
   for (const r of [plans, features, stores]) check(r.error)
+  // Plans on sale (as billing lists them), plus the store's own plan even if retired:
+  // the app finds the store's plan in this list.
+  const planRows = (plans.data ?? []).filter((p) => p.active !== false || p.id === row.subscription_plan)
   return {
     type: 'b2b_company', user: { id: user.id, email: user.email },
-    store: row, state, plans: plans.data ?? [], features: features.data ?? [], stores: stores.data ?? [],
+    store: row, state, plans: planRows, features: features.data ?? [], stores: stores.data ?? [],
   }
 }))
 

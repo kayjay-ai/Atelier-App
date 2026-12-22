@@ -21,6 +21,7 @@ function toPlan(row: any): Plan {
     cycle: row.cycle,
     creditsIncluded: row.credits_included,
     topupPriceInr: row.topup_price_inr ?? null,
+    active: row.active !== false,
   }
 }
 

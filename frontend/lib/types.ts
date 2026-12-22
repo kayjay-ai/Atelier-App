@@ -185,6 +185,8 @@ export interface Plan {
   cycle: 'monthly' | 'annual'
   creditsIncluded: number
   topupPriceInr: number | null
+  /** On sale (b2b_plans.active). A store can stay on a retired plan. */
+  active: boolean
 }
 
 export interface Store {

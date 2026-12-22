@@ -230,9 +230,10 @@ export default function PlanScreen() {
   const planName = billing?.store.planName ?? plan?.name ?? null
 
   // Until the server answers, show the plans without GST totals or buttons —
-  // GST and what may be bought come only from the server.
+  // GST and what may be bought come only from the server. Only plans on sale,
+  // the same list billing answers with, so retired plans don't flash up first.
   const plans: (Omit<B2BPlanOption, 'gstInr' | 'totalInr'> & { gstInr: number | null; totalInr: number | null })[] =
-    billing?.plans ?? account.plans.map((p) => ({
+    billing?.plans ?? account.plans.filter((p) => p.active).map((p) => ({
       id: p.id, name: p.name, priceInr: p.priceInr, gstInr: null, totalInr: null, cycle: p.cycle, credits: p.creditsIncluded,
       current: p.id === plan?.id, action: null, allowed: false, reason: null,
     }))
