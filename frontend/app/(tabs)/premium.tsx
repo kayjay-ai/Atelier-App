@@ -123,7 +123,9 @@ export default function PremiumScreen() {
             {premium
               ? 'Premium: unlimited try-ons and clean downloads.'
               : onFreeCredits
-                ? `Free starter credits — ${balance} of ${FREE_CREDITS} left.`
+                ? typeof balance === 'number' && balance > FREE_CREDITS
+                  ? `${balance} credits left. Each try-on uses one credit.` // e.g. credits given by the Atelier team
+                  : `Free starter credits — ${balance} of ${FREE_CREDITS} left.`
                 : paused
                   ? `Paused: these credits expire on ${fmtDay(membership?.creditsExpireAt)} unless you resume.`
                   : 'Each try-on uses one credit. Credits you buy expire 90 days after you buy them.'}

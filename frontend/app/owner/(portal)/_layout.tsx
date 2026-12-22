@@ -139,15 +139,16 @@ export default function OwnerPortalLayout() {
     )
   }
 
+  // Phones and tablets: keep the pages below the status bar (the sidebar keeps its own).
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.bg }}>
+    <SafeAreaView edges={wide ? [] : ['top']} style={{ flex: 1, backgroundColor: Colors.bg }}>
       <Tabs
         tabBar={(props) => (wide ? <Sidebar {...props} /> : <BottomBar {...props} />)}
         screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' }}
       >
         {TABS.map((t) => <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title }} />)}
       </Tabs>
-    </View>
+    </SafeAreaView>
   )
 }
 

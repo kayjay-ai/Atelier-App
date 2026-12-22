@@ -109,6 +109,11 @@ function PhotoSection({ session }: { session: Session }) {
   const profile = useProfileStore()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The tips sit beside the photo only when the card has room for both (132 + 16 + 200);
+  // otherwise under it. Decided here, not with flexWrap: Android sized a wrapped row too
+  // short and the buttons below drew over the tips.
+  const [rowWidth, setRowWidth] = useState(0)
+  const besidePhoto = rowWidth >= 348
 
   async function choose(source: 'camera' | 'library') {
     setError(null)
@@ -145,14 +150,14 @@ function PhotoSection({ session }: { session: Session }) {
         </View>
         <HelpButton title="The ideal photo"><PhotoGuide who="you" /></HelpButton>
       </View>
-      <View style={s.photoRow}>
+      <View style={[s.photoRow, besidePhoto && s.photoRowWide]} onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}>
         <View style={s.photoBox}>
           {profile.photoUri
             ? <Image source={{ uri: profile.photoUri }} style={s.photoImg} resizeMode="cover" accessibilityLabel="Your photo" />
             : <View style={s.photoEmpty}><Icon name="profile" size={36} color={Colors.primary} /><Text style={s.photoEmptyText}>No photo yet</Text></View>}
           {saving && <View style={s.photoSaving}><ActivityIndicator color={Colors.textOnDark} /></View>}
         </View>
-        <View style={s.tips}>
+        <View style={[s.tips, besidePhoto && s.tipsWide]}>
           <Text style={s.tipsTitle}>For the best result</Text>
           {FRAMING_TIPS.map((tip) => (
             <View key={tip} style={s.tipRow}>
@@ -568,16 +573,18 @@ const s = themed(() => StyleSheet.create({
   stepLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   stepLabel:    { ...Typography.caption, flexShrink: 1 },
 
-  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg },
+  photoRow: { gap: Space.lg },
+  photoRowWide: { flexDirection: 'row' },
   photoBox: { width: 132, height: 176, borderRadius: Radius.md, overflow: 'hidden', backgroundColor: Colors.bgSubtle },
   photoImg: { width: '100%', height: '100%' },
   photoEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Space.xs },
   photoEmptyText: { ...Typography.caption },
   photoSaving: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(40,32,26,0.45)', alignItems: 'center', justifyContent: 'center' },
-  tips:      { flex: 1, minWidth: 200, gap: Space.sm, justifyContent: 'center' },
+  tips:      { gap: Space.sm },
+  tipsWide:  { flex: 1, justifyContent: 'center' },
   tipsTitle: { ...Typography.bodySmall, ...Weight.semibold },
   tipRow:    { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
-  tipText:   { ...Typography.bodySmall, color: Colors.textMuted, flex: 1 },
+  tipText:   { ...Typography.bodySmall, color: Colors.textMuted, flexShrink: 1 },
 
   btnRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end' },
   flexBtn: { flexGrow: 1, flexBasis: 180 },

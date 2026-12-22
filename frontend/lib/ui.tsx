@@ -1170,9 +1170,12 @@ export function PageHeader({ title, subtitle, actions, back, tone = 'dark', styl
 const ph = themed(() => StyleSheet.create({
   wrap:    { gap: Space.xs },
   row:     { flexDirection: 'row', alignItems: 'center', gap: Space.base, flexWrap: 'wrap' },
-  grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 0 },
+  // minWidth: on Android/iOS a wrapping row shrinks its items instead of wrapping
+  // them, so without a floor the title and context squeeze into a one-letter
+  // column next to the actions on a phone; with it, the actions move below.
+  grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 200 },
   sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620 },
-  actions: { flexDirection: 'row', gap: Space.sm, alignItems: 'center' },
+  actions: { flexDirection: 'row', gap: Space.sm, alignItems: 'center', flexShrink: 1, maxWidth: '100%' },
 }))
 
 // ─── Header pieces ───────────────────────────────────────────────────────────
@@ -1301,7 +1304,10 @@ export function AppTabBar({ state, navigation, items, desktop, insetBottom, bran
             key={route.key} style={tb.item} onPress={() => go(it.name, route.key)} activeOpacity={0.8}
             accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={it.title}
           >
-            <View style={[tb.capsule, on && tb.capsuleOn]}>
+            {/* collapsable={false} and the key: an unselected capsule has no background, so Android
+                leaves it out of the native view tree; when it later gets one, the radius was not
+                sent with it and the capsule drew square. Keep the view, and remake it on change. */}
+            <View key={on ? 'on' : 'off'} collapsable={false} style={[tb.capsule, on && tb.capsuleOn]}>
               <View>
                 <Icon name={it.icon} size={22} color={on ? Colors.onSecondary : Colors.primaryDark} />
                 {!!badges?.[it.name] && <Badge n={badges[it.name]} />}
