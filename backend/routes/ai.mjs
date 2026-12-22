@@ -123,7 +123,7 @@ async function admit(req, res, feature) {
 /**
  * Why a store may not use a feature now, or null. `reason` lets the app answer
  * without matching the sentence: 'plan_ended' opens Plan & Credits.
- * @returns {Promise<{ message: string, reason: 'plan_ended' | 'store_paused' | 'feature_off' } | null>}
+ * @returns {Promise<{ message: string, reason: 'plan_ended' | 'store_paused' | 'not_activated' | 'feature_off' } | null>}
  */
 async function storeBlocked(store, storeKey) {
   if (!clientActive(store)) {
@@ -132,6 +132,11 @@ async function storeBlocked(store, storeKey) {
     return lapsed
       ? { reason: 'plan_ended', message: 'Your plan has ended — renew it in Plan & Credits to keep using try-ons.' }
       : { reason: 'store_paused', message: 'Your account is paused — contact Atelier support.' }
+  }
+  // No plan bought yet: every AI feature, free ones too, waits for the first plan
+  // (paying for it activates the store). Only a context that says so (activated === false).
+  if (store.activated === false) {
+    return { reason: 'not_activated', message: 'Buy credits in Plan & Credits first to activate your store — try-ons and the other features start once it’s active.' }
   }
   // Paused by the store or its owner: only its plan credits are on hold
   // (store-pause-plan-credits.sql), so consume_store_credit() decides — it

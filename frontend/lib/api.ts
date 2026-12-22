@@ -895,6 +895,12 @@ export const deleteOwnerNotification = (id: string) => ownerCall<{ ok: true }>('
 /** signInRequired: the email has a confirmed Atelier account, which accepts by signing in (older APIs: hasAccount only). */
 export interface StoreInvite { storeName: string; city: string; organization: string; managerName: string; managerEmail: string; hasAccount: boolean; signInRequired?: boolean; expiresAt: string }
 export const fetchStoreInvite = (token: string) => ownerCall<StoreInvite>('GET', `/api/invites/${encodeURIComponent(token)}`, undefined, false)
-/** signedIn: send this browser's session, for an existing account that just signed in to accept. */
-export const acceptStoreInvite = (token: string, password?: string, signedIn = false) =>
-  ownerCall<{ email: string; storeName: string; hadAccount: boolean; passwordSet?: boolean }>('POST', `/api/invites/${encodeURIComponent(token)}/accept`, { password }, signedIn)
+/** Emails the invited manager a 6-digit code for setting the store login's password. */
+export const sendStoreInviteCode = (token: string) =>
+  ownerCall<{ sent: true; resendInSec: number }>('POST', `/api/invites/${encodeURIComponent(token)}/code`, {}, false)
+/**
+ * code: the emailed code, which sets `password` for a new or an existing account.
+ * signedIn: send this browser's session, for an existing account that just signed in to accept.
+ */
+export const acceptStoreInvite = (token: string, password?: string, signedIn = false, code?: string) =>
+  ownerCall<{ email: string; storeName: string; hadAccount: boolean; passwordSet?: boolean }>('POST', `/api/invites/${encodeURIComponent(token)}/accept`, { password, code }, signedIn)

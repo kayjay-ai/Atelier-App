@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { autopayStatusOf, autopaySummary, chargeDateFor, istDate, mandateCovers, methodsFor, PIN_FREE_LIMIT_INR } from '../lib/autopay.mjs'
+import { autopayStatusOf, autopaySummary, cancelOrphanMandates, chargeDateFor, istDate, mandateCovers, methodsFor, PIN_FREE_LIMIT_INR } from '../lib/autopay.mjs'
 import { settingNumber } from '../lib/b2bBilling.mjs'
 import { textApiKey } from '../lib/ai.mjs'
 
@@ -103,4 +103,8 @@ test('autopay: a plan payment needs an authorised mandate that covers it', () =>
   assert.equal(mandateCovers(row('on_hold', 'ON_HOLD', 9440), 9440), false)
   assert.equal(mandateCovers(row('ended', 'CANCELLED', 9440), 9440), false)
   assert.equal(mandateCovers(null, 9440), false)
+})
+
+test('autopay: deleted stores’ mandates are left alone without a database or Cashfree', async () => {
+  assert.deepEqual(await cancelOrphanMandates(), { checked: 0, cancelled: 0, failed: 0, skipped: true })
 })

@@ -74,7 +74,7 @@ const STORE_COLS = 'store_id, store_name, company_id, status, subscription_plan,
 async function loadStore(supabase, storeId) {
   const query = (cols) => supabase.from('b2b_stores').select(cols).eq('store_id', storeId).maybeSingle()
   let noMigration = false
-  let { data, error } = await query(`${STORE_COLS}, topup_credits`)
+  let { data, error } = await query(`${STORE_COLS}, topup_credits, activated_at`)
   if (error && isMissingSchema(error)) {
     noMigration = true
     ;({ data, error } = await query(STORE_COLS))
@@ -406,7 +406,8 @@ function controlsOf(store, catalog) {
     releaseDays: catalog.releaseDays,
     canCancel: !inactive && activeCycle && !cancelled,
     canUndoCancel: !inactive && activeCycle && cancelled,
-    canPause: !inactive && !c.paused,
+    // A store that hasn't bought its first plan has nothing to pause (store_plan_control: not_activated).
+    canPause: !inactive && !c.paused && !!store.activated_at,
     canResume: !inactive && !!c.paused,
     canReserve: !inactive && reserveOpen,
     // A reserve holds plan credits only (store-pause-plan-credits.sql).

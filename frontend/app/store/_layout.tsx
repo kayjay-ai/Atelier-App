@@ -122,6 +122,7 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
     if (closed?.out && credits > 0) reopenBanner(storeId, 'out')
   }, [loaded, low, included, credits, storeId, closed?.low, closed?.out, reopenBanner])
 
+  const notActivated = useHeartbeat((s) => s.storeStatus) === 'pending'
   if (!b2b) return null
   const { client } = b2b
   const notice = session?.notice
@@ -142,7 +143,11 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
   const cancelled = !!client.planCancelledAt && !!renewal
 
   let warning: { key: string; tone: 'warn' | 'error'; text: string } | null = null
-  if (client.paused) {
+  if (notActivated) {
+    // No plan bought yet (heartbeat 'pending'): buying one activates the store.
+    warning = { key: 'not_activated', tone: 'warn',
+      text: 'Your store isn’t active yet — buy credits in Plan & Credits to activate it and start try-ons.' }
+  } else if (client.paused) {
     // Paused by the store or its owner (Plan & Credits → Pause): plan credits only.
     warning = { key: 'paused', tone: 'warn',
       text: 'Your plan credits are paused — try-ons can only use top-up credits. Resume them in Plan & Credits.' }
@@ -288,6 +293,12 @@ export default function StoreLayout() {
     else if (storeStatus === 'suspended' && accountStatus !== 'suspended') useAccountStore.getState().refresh(true)
   }, [accountStatus, storeStatus])
 
+  // Not activated yet: the plan screen reloads the account after a payment, so
+  // ask again then, and the store opens without waiting for the next 30 s beat.
+  useEffect(() => {
+    if (storeStatus === 'pending') beatNow()
+  }, [account, session]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (status === 'loading') {
     return <Loading label="Opening your store…" />
   }
@@ -345,17 +356,12 @@ export default function StoreLayout() {
     )
   }
 
-  // The heartbeat (device_heartbeat) reports the store's status; anything but 'active' locks the app.
-  // 'pending' = the store row has no activated_at yet (not activated by Atelier).
-  if (storeStatus === 'pending') {
-    return (
-      <FullScreenMessage
-        title="Your store isn’t activated yet"
-        body={`${account.client.storeName || account.client.companyName} hasn’t been activated on Atelier yet. Contact Atelier support to finish setting it up.`}
-      />
-    )
-  }
-  if (storeStatus && storeStatus !== 'active' && !lapsed) {
+  // The heartbeat (device_heartbeat) reports the store's status; anything else but 'active' locks the app.
+  // 'pending' = the store row has no activated_at yet: no plan bought. The app opens,
+  // with a banner; the server refuses try-ons and the other AI features until a plan
+  // is paid for, which activates the store (apply_b2b_payment sets activated_at).
+  const notActivated = storeStatus === 'pending'
+  if (storeStatus && storeStatus !== 'active' && !notActivated && !lapsed) {
     return (
       <FullScreenMessage
         title="Your store is paused"

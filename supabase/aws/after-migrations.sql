@@ -24,6 +24,29 @@ begin
   end loop;
 end $$;
 
+-- The new tables' links to b2b_stores follow a store id change, as every other
+-- link to b2b_stores on RDS does (on update cascade), so the admin can still
+-- change a store's id. Only re-made when it isn't that way yet.
+do $$
+declare
+  t text;
+  c record;
+begin
+  foreach t in array array['b2b_store_plan_events', 'b2b_autopay'] loop
+    for c in
+      select con.conname
+        from pg_constraint con
+       where con.conrelid = to_regclass('public.' || t) and con.contype = 'f'
+         and con.confrelid = 'public.b2b_stores'::regclass and con.confupdtype <> 'c'
+    loop
+      execute format('alter table public.%I drop constraint %I', t, c.conname);
+      execute format('alter table public.%I add constraint %I foreign key (store_id) references public.b2b_stores (store_id) on update cascade on delete cascade',
+                     t, c.conname);
+      raise notice '% now follows store id changes', c.conname;
+    end loop;
+  end loop;
+end $$;
+
 grant usage on schema public to atelier_api;
 grant select, insert, update, delete on all tables in schema public to atelier_api;
 grant usage, select, update on all sequences in schema public to atelier_api;

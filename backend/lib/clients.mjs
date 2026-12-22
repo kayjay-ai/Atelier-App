@@ -32,7 +32,7 @@ async function storeState(db, storeId, rawBalance) {
 /**
  * The store a user signs in for, or null for a B2C user (or when the migration
  * hasn't been applied). Features default to ON when no row exists.
- * @returns {Promise<null | { clientId: string, companyId: string|null, status: string, creditsBalance: number, features: Record<string, boolean> }>}
+ * @returns {Promise<null | { clientId: string, companyId: string|null, status: string, creditsBalance: number, activated: boolean, features: Record<string, boolean> }>}
  */
 export async function getClientContext(userId) {
   const db = serviceDb()
@@ -47,7 +47,7 @@ export async function getClientContext(userId) {
 
   const [{ data: store, error: sErr }, { data: rows, error: fErr }] = await Promise.all([
     db.from('b2b_stores')
-      .select('store_id, company_id, credits_balance')
+      .select('store_id, company_id, credits_balance, activated_at')
       .eq('store_id', storeId).maybeSingle(),
     db.from('b2b_store_features').select('feature, enabled').eq('store_id', storeId),
   ])
@@ -66,6 +66,8 @@ export async function getClientContext(userId) {
     creditsBalance: state.usableCredits,
     /** Paused by the store or its owner: its plan credits are on hold (top-up credits can still be spent). */
     paused: state.paused,
+    /** False until the store's first plan is paid for (apply_b2b_payment sets activated_at). */
+    activated: !!store.activated_at,
     features,
   }
 }

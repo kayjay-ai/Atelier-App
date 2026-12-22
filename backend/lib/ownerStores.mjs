@@ -1,5 +1,5 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
-import { authAdmin, userByEmail } from './auth.mjs'
+import { AuthError, authAdmin, checkCode, issueCode, signOutEverywhere, userByEmail } from './auth.mjs'
 import { renderQuasarEmail, sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { OwnerError, audit } from './ownerAuth.mjs'
@@ -735,6 +735,38 @@ export async function readInvite(token, { ip }) {
   }
 }
 
+const INVITE_CODE_COOLDOWN_SEC = 60
+
+/**
+ * Emails the invited manager a 6-digit code (auth_email_codes, purpose
+ * 'recovery': it sets a password, as Forgot password does). The code proves the
+ * inbox, so with it the invite page sets the store login's password, for a new
+ * email or one that already has an Atelier account. The code is never returned.
+ */
+export async function sendInviteCode(token, { ip }) {
+  if (!inviteIdOf(token)) throw new OwnerError(410, 'invalid_invite', INVALID_INVITE)
+  if (!allow('invite-code-ip', ip, 10, 15 * 60_000)) throw new OwnerError(429, 'too_many', 'Too many attempts. Try again in 15 minutes.')
+  const inv = await inviteForToken(token)
+  assertOpen(inv)
+  const email = normEmail(inv.manager_email)
+  if (!allow('invite-code', email, 1, INVITE_CODE_COOLDOWN_SEC * 1000)) {
+    throw new OwnerError(429, 'too_soon', 'Wait a moment before asking for another code.')
+  }
+  const code = await issueCode(email, 'recovery')
+  const storeName = inv.b2b_stores.store_name
+  const r = await sendEmail({
+    to: email, subject: 'Your Atelier verification code', code,
+    body: `Your code is ${code}. Enter it on the invite page to set your password for ${storeName}. It works once and expires in 1 hour.\n\n` +
+      'If you weren’t expecting this, you can ignore this email.',
+  })
+  const delivered = r.status === 'sent' || (r.status === 'skipped' && process.env.NODE_ENV !== 'production')
+  if (!delivered) {
+    console.error('[Atelier] invite code not sent:', r.error)
+    throw new OwnerError(503, 'email_failed', 'We couldn’t send the code right now. Try again in a few minutes.')
+  }
+  return { sent: true, resendInSec: INVITE_CODE_COOLDOWN_SEC }
+}
+
 /**
  * The manager accepts: their store login is created (or their existing Atelier
  * account becomes the store login), the store moves to Pending and the owner
@@ -746,7 +778,7 @@ export async function readInvite(token, { ip }) {
  * own token). Anyone could otherwise invite a shopper's or an admin's email and
  * set its password. A new or never-confirmed account chooses its password here.
  */
-export async function acceptInvite(token, { password }, { ip, user = null }) {
+export async function acceptInvite(token, { password, code = null }, { ip, user = null }) {
   if (!inviteIdOf(token)) throw new OwnerError(410, 'invalid_invite', INVALID_INVITE)
   if (!allow('invite-accept', ip, 20, 15 * 60_000)) throw new OwnerError(429, 'too_many', 'Too many attempts. Try again in 15 minutes.')
   const inv = await inviteForToken(token)
@@ -754,13 +786,24 @@ export async function acceptInvite(token, { password }, { ip, user = null }) {
   const email = normEmail(inv.manager_email)
   const account = await authUserFor(email)
   const existing = account?.id ?? null
-  if (account?.confirmed && user?.id !== account.id) {
+  // A code emailed to the manager (sendInviteCode) proves the inbox, so it may set
+  // the password of an existing account too, as Forgot password would.
+  const withCode = typeof code === 'string' && code.trim() !== ''
+  if (account?.confirmed && user?.id !== account.id && !withCode) {
     throw new OwnerError(401, 'sign_in_required', 'This email already has an Atelier account. Sign in with its password to accept the invite.')
   }
-  const setPassword = !account?.confirmed
+  const setPassword = !account?.confirmed || withCode
   if (setPassword) {
     const problems = passwordProblems(password)
     if (problems.length) throw new OwnerError(400, 'weak_password', 'Choose a stronger password.', { problems })
+  }
+  if (withCode) {
+    try {
+      await checkCode(email, 'recovery', code, { consume: true })
+    } catch (err) {
+      if (err instanceof AuthError) throw new OwnerError(400, 'bad_code', 'That code isn’t right or has expired. Check it, or send a new one.')
+      throw err
+    }
   }
 
   const supabase = db()
@@ -775,6 +818,8 @@ export async function acceptInvite(token, { password }, { ip, user = null }) {
       // registered that email earlier without confirming it can't sign in.
       const { error } = await authAdmin.updateUserById(existing, setPassword ? { email_confirm: true, password } : { email_confirm: true })
       if (error) throw error
+      // A confirmed account's password just changed: its other sign-ins end, as after a reset.
+      if (withCode && account?.confirmed) await signOutEverywhere(existing)
     } else {
       const { error } = await authAdmin.createUser({
         email, password, email_confirm: true, user_metadata: { name: inv.manager_name },

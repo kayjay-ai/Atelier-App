@@ -406,6 +406,66 @@ export async function cancelAutopay(storeId, why = 'plan_cancelled') {
   }
 }
 
+/** After this many failed tries (one per 30-minute run: a day) a mandate is left for a person. */
+const ORPHAN_MAX_ATTEMPTS = 48
+
+/**
+ * Mandates whose b2b_autopay row was deleted with its store, for example by the
+ * admin portal (b2b_autopay_cancellations, autopay-cancel-queue.sql): cancel
+ * any renewal charge on it not debited yet, then the mandate itself, at
+ * Cashfree, and mark it done. A 4xx from Cashfree means there is nothing left to
+ * stop (already cancelled, never authorised). Runs every 30 minutes
+ * (jobs/reconcile.mjs).
+ */
+export async function cancelOrphanMandates({ max = 50 } = {}) {
+  const supabase = serviceDb()
+  const report = { checked: 0, cancelled: 0, failed: 0 }
+  if (!supabase || !cashfreeConfigured()) return { ...report, skipped: true }
+  const { data, error } = await supabase.from('b2b_autopay_cancellations')
+    .select('subscription_id, attempts').is('done_at', null).lt('attempts', ORPHAN_MAX_ATTEMPTS)
+    .order('queued_at').limit(max)
+  if (error) {
+    if (isMissingSchema(error)) return { ...report, skipped: true }
+    throw error
+  }
+  const stopped4xx = (err) => err?.status >= 400 && err?.status < 500
+  for (const row of data ?? []) {
+    report.checked++
+    try {
+      const { data: charges, error: chErr } = await supabase.from('b2b_payments').select('order_id')
+        .eq('autopay_subscription_id', row.subscription_id).eq('status', 'created')
+      if (chErr && !isMissingSchema(chErr)) throw chErr
+      for (const p of charges ?? []) {
+        try {
+          await cancelSubscriptionPayment(row.subscription_id, p.order_id)
+        } catch (err) {
+          if (!stopped4xx(err)) throw err
+        }
+        await supabase.from('b2b_payments').update({ status: 'failed', result: { error: 'store_deleted' } })
+          .eq('order_id', p.order_id).eq('status', 'created')
+      }
+      try {
+        await cancelSubscription(row.subscription_id)
+      } catch (err) {
+        if (!stopped4xx(err)) throw err
+        console.warn(`[Atelier] autopay ${row.subscription_id}: cancel at Cashfree answered ${err.status}: ${err.message}`)
+      }
+      await supabase.from('b2b_autopay_cancellations')
+        .update({ done_at: new Date().toISOString(), attempts: row.attempts + 1, last_error: null })
+        .eq('subscription_id', row.subscription_id)
+      report.cancelled++
+      console.log(`[Atelier] autopay ${row.subscription_id}: mandate of a deleted store cancelled`)
+    } catch (err) {
+      report.failed++
+      console.error(`[Atelier] autopay ${row.subscription_id}: cancelling the mandate of a deleted store failed:`, err?.message)
+      await supabase.from('b2b_autopay_cancellations')
+        .update({ attempts: row.attempts + 1, last_error: String(err?.message ?? err).slice(0, 300) })
+        .eq('subscription_id', row.subscription_id)
+    }
+  }
+  return report
+}
+
 /**
  * Daily job: raise the renewal charge of every store with automatic renewal on
  * whose cycle ends within RENEW_WINDOW_DAYS. One charge per cycle (a unique

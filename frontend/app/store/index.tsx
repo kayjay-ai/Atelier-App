@@ -122,6 +122,9 @@ export default function StoreHomeScreen() {
   // open only in that case): the server refuses try-ons and Size Assist until
   // it is renewed, so say so here instead of offering them.
   const planEnded = client.status === 'suspended' || storeStatus === 'suspended'
+  // No plan bought yet (heartbeat 'pending'): the server refuses try-ons and Size
+  // Assist until one is, which activates the store.
+  const notActivated = storeStatus === 'pending'
 
   function resetResult() {
     setPhase('idle'); setFailure(null); setResultImage(null); setResultId(null); setSaveError(null)
@@ -449,7 +452,13 @@ export default function StoreHomeScreen() {
                 actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
             )}
 
-            {phase === 'idle' && customer && garment && !planEnded && (
+            {phase === 'idle' && customer && garment && !planEnded && notActivated && (
+              <Notice tone="warning" title="Buy credits to activate your store"
+                text="Try-ons and Size Assist start once your store has a plan. You can add customers and their photos now."
+                actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
+            )}
+
+            {phase === 'idle' && customer && garment && !planEnded && !notActivated && (
               <View style={s.stack}>
                 {features.tryon && (
                   outOfCredits ? (

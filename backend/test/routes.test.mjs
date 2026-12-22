@@ -34,7 +34,7 @@ const ROUTES = [
   'POST /api/owner/profile/code', 'POST /api/owner/profile/password/code', 'POST /api/owner/profile/password', 'POST /api/owner/terms/accept', 'GET /api/owner/sessions', 'DELETE /api/owner/sessions',
   'GET /api/owner/notifications', 'GET /api/owner/notifications/unread-count', 'POST /api/owner/notifications/read-all',
   'PATCH /api/owner/notifications/:id', 'DELETE /api/owner/notifications/:id',
-  'GET /api/invites/:token', 'POST /api/invites/:token/accept',
+  'GET /api/invites/:token', 'POST /api/invites/:token/code', 'POST /api/invites/:token/accept',
   'POST /api/style', 'POST /api/color', 'POST /api/size', 'POST /api/verdict', 'POST /api/safety/check',
   'POST /api/garment/from-url', 'POST /api/tryon',
   // Sign-in on Cognito (routes/auth.mjs) and signed photo links (routes/files.mjs)

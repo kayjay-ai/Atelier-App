@@ -1,23 +1,24 @@
 import { useEffect, useState } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ApiError, acceptStoreInvite, fetchStoreInvite, type StoreInvite } from '../lib/api'
+import { ApiError, acceptStoreInvite, fetchStoreInvite, sendStoreInviteCode, type StoreInvite } from '../lib/api'
 import { dropOwnerSession, passwordOk, usePrefill } from '../lib/owner'
 import { auth } from '../lib/auth'
 import { useAccountStore } from '../lib/account'
 import { Colors, Typography, Space, Weight, themed, useTheme } from '../lib/theme'
 import { Loading } from '../lib/ui'
 import { AuthShell } from '../components/owner/AuthShell'
-import { Banner, Btn, Field, PasswordChecklist, PasswordField } from '../components/owner/kit'
+import { Banner, Btn, Field, OtpInput, PasswordChecklist, PasswordField } from '../components/owner/kit'
 
 // ─── A store manager accepts an owner's invite (/invite?token=…) ──────────────
 // Store and email come prefilled from the invite. Accepting sets up the store
 // login and moves the store Invited → Pending; the manager is then signed in to
 // the store app on Plan & Credits to buy a package.
-//   • A new email creates its password here.
-//   • An email that already has an Atelier account signs in with its current
-//     password to accept. The link alone doesn't prove who opened it (the owner
-//     can copy it), so it never changes an existing account's password.
+//   • The manager asks for a 6-digit code by email, then enters it with the
+//     password they choose. The code proves the inbox (the link alone doesn't:
+//     the owner can copy it), so it sets the password of a new email or of one
+//     that already has an Atelier account, as Forgot password would.
+//   • An existing account may instead accept with its current password.
 
 export default function AcceptInvite() {
   useTheme()
@@ -28,6 +29,18 @@ export default function AcceptInvite() {
   const [pw2, setPw2] = useState('')
   const [busy, setBusy] = useState(false)
   const existing = !!(invite?.signInRequired ?? invite?.hasAccount)
+  // An existing account chose to accept with its current password instead of a code.
+  const [useCurrent, setUseCurrent] = useState(false)
+  const [code, setCode] = useState('')
+  const [codeSent, setCodeSent] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [resendIn, setResendIn] = useState(0)
+
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resendIn])
 
   useEffect(() => {
     if (!token) { setProblem({ text: 'This invite is no longer valid. Ask the owner for a new one.', code: 'invalid_invite' }); return }
@@ -60,7 +73,7 @@ export default function AcceptInvite() {
     await dropOwnerSession()
     const { error } = await auth.signInWithPassword({ email: invite.managerEmail, password: pw })
     if (error) {
-      setProblem({ text: 'That password isn’t right. If you signed up with Google or Apple, or forgot it, set one with “Forgot password?” on the sign-in page, then open this link again.', code: 'bad_password' })
+      setProblem({ text: 'That password isn’t right. If you forgot it, choose “Set a new password with a code instead” below.', code: 'bad_password' })
       setBusy(false)
       return
     }
@@ -75,14 +88,30 @@ export default function AcceptInvite() {
     await openStoreApp(r.email, r.storeName)
   }
 
-  // A new login: choose its password here.
-  async function acceptNew() {
+  // Step 1 of the code way: email the manager a code.
+  async function sendCode() {
+    if (!token || sending || resendIn > 0) return
+    setSending(true); setProblem(null)
+    try {
+      const r = await sendStoreInviteCode(String(token))
+      setCodeSent(true)
+      setCode('')
+      setResendIn(r.resendInSec || 60)
+    } catch (e: any) {
+      setProblem({ text: e?.message ?? 'Couldn’t send the code. Try again.', code: e instanceof ApiError ? e.code : null })
+    } finally {
+      setSending(false)
+    }
+  }
+
+  // Step 2: the code and the chosen password set up the store login.
+  async function acceptWithCode() {
     if (!invite || !token) return
-    if (!passwordOk(pw) || pw !== pw2) return
+    if (code.length !== 6 || !passwordOk(pw) || pw !== pw2) return
     setBusy(true); setProblem(null)
     let r: Awaited<ReturnType<typeof acceptStoreInvite>>
     try {
-      r = await acceptStoreInvite(String(token), pw)
+      r = await acceptStoreInvite(String(token), pw, false, code)
     } catch (e: any) {
       setProblem({ text: e?.message ?? 'Couldn’t accept the invite. Try again.', code: e instanceof ApiError ? e.code : null })
       setBusy(false)
@@ -116,32 +145,56 @@ export default function AcceptInvite() {
       <Field label="Store" value={invite.storeName} editable={false} />
       <Field label="Your email (the store’s login)" value={invite.managerEmail} editable={false} />
 
-      {existing ? (
+      {existing && useCurrent ? (
         <>
           <View style={{ marginTop: Space.md }}>
             <Banner tone="info" text="This email already has an Atelier account. Enter its password to accept the invite. It stays the password for this email." />
           </View>
           <PasswordField label="Your Atelier password" value={pw} onChangeText={setPw} autoComplete="current-password" onSubmitEditing={acceptSignedIn} />
-          <Text style={s.switch} onPress={() => toSignIn(invite.managerEmail, 'Choose “Forgot password?” to set a password, then open the invite link again.')} accessibilityRole="link">
-            Forgot your password, or signed up with Google or Apple?
+          <Text style={s.switch} onPress={() => { setUseCurrent(false); setPw('') }} accessibilityRole="link">
+            Set a new password with a code instead
           </Text>
+        </>
+      ) : !codeSent ? (
+        <>
+          <View style={{ marginTop: Space.md }}>
+            <Banner tone="info" text={existing
+              ? `This email already has an Atelier account. We’ll email a 6-digit code to ${invite.managerEmail}; with it you set the password for this email.`
+              : `We’ll email a 6-digit code to ${invite.managerEmail} to confirm it’s yours. Then you choose your password.`} />
+          </View>
+          {existing && (
+            <Text style={s.switch} onPress={() => { setUseCurrent(true); setPw(''); setProblem(null) }} accessibilityRole="link">
+              I know my current password
+            </Text>
+          )}
         </>
       ) : (
         <>
-          <PasswordField label="Create a password" value={pw} onChangeText={setPw} autoComplete="new-password" />
+          <Text style={s.label}>Enter the 6-digit code we sent to {invite.managerEmail}.</Text>
+          <OtpInput value={code} onChange={setCode} onComplete={() => {}} disabled={busy} error={problem?.code === 'bad_code'} />
+          <Text style={[s.switch, resendIn > 0 && s.muted]} onPress={resendIn > 0 ? undefined : sendCode} accessibilityRole="link">
+            {resendIn > 0 ? `Send a new code in ${resendIn}s` : sending ? 'Sending…' : 'Send a new code'}
+          </Text>
+          <PasswordField label={existing ? 'New password' : 'Create a password'} value={pw} onChangeText={setPw} autoComplete="new-password" />
           <PasswordChecklist password={pw} />
           <PasswordField
             label="Confirm password" value={pw2} onChangeText={setPw2} autoComplete="new-password"
-            error={pw2.length > 0 && !match ? 'The passwords don’t match.' : null} onSubmitEditing={acceptNew}
+            error={pw2.length > 0 && !match ? 'The passwords don’t match.' : null} onSubmitEditing={acceptWithCode}
           />
         </>
       )}
 
       {problem && <View style={{ marginTop: Space.md }}><Banner tone="error" text={problem.text} /></View>}
-      <Btn
-        label="Accept invite" onPress={existing ? acceptSignedIn : acceptNew} loading={busy} style={{ marginTop: Space.lg }}
-        disabled={busy || (existing ? !pw : (!passwordOk(pw) || !match))}
-      />
+      {existing && useCurrent ? (
+        <Btn label="Accept invite" onPress={acceptSignedIn} loading={busy} style={{ marginTop: Space.lg }} disabled={busy || !pw} />
+      ) : !codeSent ? (
+        <Btn label="Send verification code" onPress={sendCode} loading={sending} style={{ marginTop: Space.lg }} disabled={sending} />
+      ) : (
+        <Btn
+          label="Set password and accept" onPress={acceptWithCode} loading={busy} style={{ marginTop: Space.lg }}
+          disabled={busy || code.length !== 6 || !passwordOk(pw) || !match}
+        />
+      )}
       <Text style={s.small}>Next, your store buys a credit package from Plan & Credits in the store app.</Text>
     </AuthShell>
   )
@@ -150,4 +203,6 @@ export default function AcceptInvite() {
 const s = themed(() => StyleSheet.create({
   small: { ...Typography.caption, color: Colors.textMuted, textAlign: 'center', marginTop: Space.md },
   switch: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', marginTop: Space.md, alignSelf: 'flex-start' },
+  muted: { color: Colors.textMuted, textDecorationLine: 'none' },
+  label: { ...Typography.bodySmall, color: Colors.text, marginTop: Space.md, marginBottom: Space.sm },
 }))

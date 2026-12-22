@@ -79,21 +79,17 @@ create table if not exists auth.refresh_tokens (
   created_at timestamptz default now()
 );
 
--- 2. Who is calling.
+-- 2. Who is calling. Only the two settings our API sets (lib/pg.mjs asUser),
+-- not request.jwt.claims: the admin API's requests fill that one in (role
+-- atelier_api), and both functions must stay empty for it, as they were.
 create or replace function auth.uid() returns uuid
 language sql stable as $$
-  select coalesce(
-    nullif(current_setting('request.jwt.claim.sub', true), ''),
-    (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
-  )::uuid
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
 $$;
 
 create or replace function auth.role() returns text
 language sql stable as $$
-  select coalesce(
-    nullif(current_setting('request.jwt.claim.role', true), ''),
-    (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')
-  )::text
+  select nullif(current_setting('request.jwt.claim.role', true), '')::text
 $$;
 
 create or replace function auth.jwt() returns jsonb

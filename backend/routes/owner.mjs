@@ -9,7 +9,7 @@ import {
 import { deleteCompanyAccount } from '../lib/ownerAccount.mjs'
 import {
   summary, queryStores, storeDetail, addStore, resendInvite, inviteLink, changeInviteEmail,
-  removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, acceptInvite, changeStorePlan, pauseAllStores,
+  removeInvitedStore, deactivateStore, removeDeactivatedStore, readInvite, sendInviteCode, acceptInvite, changeStorePlan, pauseAllStores,
 } from '../lib/ownerStores.mjs'
 import { listNotifications, unreadCount, setRead, markAllRead, deleteNotification } from '../lib/ownerNotify.mjs'
 
@@ -193,7 +193,11 @@ router.delete('/api/owner/notifications/:id', ownerRoute('owner notification del
 
 // ── Store manager: the invite link (/invite?token=… in the web app) ──────────
 router.get('/api/invites/:token', route('read invite', (req) => readInvite(req.params.token, clientOf(req))))
-// Body: { password } for a new login. An email that already has a confirmed
-// Atelier account accepts signed in as that account (its own Bearer token).
+// Emails the manager a code that lets the invite page set the login's password.
+router.post('/api/invites/:token/code', route('invite code', (req) => sendInviteCode(req.params.token, clientOf(req))))
+// Body: { password, code } — the emailed code sets the password, for a new email or
+// an existing account. Without a code (older app builds): { password } for a new
+// login; an email that already has a confirmed Atelier account accepts signed in
+// as that account (its own Bearer token).
 router.post('/api/invites/:token/accept', route('accept invite', async (req) =>
-  acceptInvite(req.params.token, { password: body(req).password }, { ...clientOf(req), user: (await callerOf(req)).user })))
+  acceptInvite(req.params.token, { password: body(req).password, code: body(req).code ?? null }, { ...clientOf(req), user: (await callerOf(req)).user })))

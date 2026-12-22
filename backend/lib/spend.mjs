@@ -49,7 +49,7 @@ const busy = (type, err) => ({
 const STORE_REFUSED = {
   trial_ended: 'Your free trial has ended — choose a plan in Plan & Credits.',
   expired: 'Your plan has expired — renew it in Plan & Credits.',
-  not_activated: 'Your store isn’t activated yet — contact Atelier support.',
+  not_activated: 'Buy credits in Plan & Credits first to activate your store — try-ons start once it’s active.',
   feature_disabled: 'This feature is switched off for your store — contact Atelier support.',
   paused: 'Your plan credits are paused and you have no top-up credits left — resume your plan credits in Plan & Credits to use them.',
   reserved: 'Your remaining plan credits are reserved for the end of your billing cycle — release them in Plan & Credits to use them now.',

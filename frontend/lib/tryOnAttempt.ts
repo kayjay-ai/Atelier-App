@@ -31,8 +31,8 @@ export async function runTryOnAttempt(ports: TryOnPorts): Promise<TryOnAttempt> 
   } catch (e: any) {
     // Network / server error: the server refunds a credit it took, so nothing is lost.
     const message = e?.message ?? 'The try-on could not be generated. No credit was used.'
-    // The store's plan or trial has ended: renewing is the way on, like running out of credits.
-    if (e?.reason === 'plan_ended') {
+    // The store's plan or trial has ended, or it has no plan yet: buying one is the way on, like running out of credits.
+    if (e?.reason === 'plan_ended' || e?.reason === 'not_activated') {
       return { outcome: { kind: 'paywall', message, result: { fallback: true, message } }, saved: null }
     }
     return { outcome: { kind: 'failed', message, retryable: false, result: { fallback: true, message } }, saved: null }
