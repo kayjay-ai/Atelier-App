@@ -1,7 +1,7 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
 
 // =============================================================================
-// The store app's Notifications tab (supabase/migrations/store-notifications.sql).
+// The store app's Notifications tab (database/migrations/store-notifications.sql).
 //
 // The feed merges two sources, newest first:
 //   • b2b_store_notifications: events this API posts for one store, when they

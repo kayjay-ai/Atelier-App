@@ -104,7 +104,7 @@ router.post('/api/b2b/notice/:id/dismiss', async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // B2B payments (Cashfree) — a store buys a plan or a credit top-up in the app.
-// Rules + trust model: lib/b2bBilling.mjs and supabase/migrations/b2b-payments.sql.
+// Rules + trust model: lib/b2bBilling.mjs and database/migrations/b2b-payments.sql.
 // ---------------------------------------------------------------------------
 
 // The signed-in store, or a response has been sent.

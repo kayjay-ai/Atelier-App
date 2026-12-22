@@ -18,11 +18,11 @@ import { serviceDb } from './db.mjs'
 //   admin: createUser, updateUserById (password, confirm, ban), getUserById,
 //          deleteUser, signOutEverywhere
 //
-// Each account is also a row in auth.users on RDS (supabase/aws/rds-compat.sql),
+// Each account is also a row in auth.users on RDS (database/rds/rds-compat.sql),
 // so the tables' links to auth.users, the signup triggers and auth.uid() in SQL
-// functions work as they did on Supabase. The account's id is that row's id;
+// functions work. The account's id is that row's id;
 // auth.users.cognito_sub says which Cognito user signs in as it. A new account
-// gets id = its Cognito sub. An account copied from Supabase keeps its old id
+// gets id = its Cognito sub. An account made before the move to AWS keeps its old id
 // and is linked to a Cognito user the first time its owner proves the email
 // (a reset code, an owner or invite code, or a verified sign-in).
 // In Cognito the username is the email address, so calls name users by email.
@@ -206,7 +206,7 @@ async function linkRow(row, sub) {
 
 /**
  * The account for this email, with a Cognito user that has this password
- * (made if missing, e.g. an account copied from Supabase). Only after the
+ * (made if missing, e.g. an account made before the move to AWS). Only after the
  * email is proven (a code), or by the server for a new account.
  */
 async function accountWithLogin(email, password, { confirmed, metadata = null }) {
@@ -407,7 +407,7 @@ export async function resetPasswordWithCode(email, code, password) {
   const row = await userByEmail(e)
   if (!row) throw new AuthError(400, 'otp_expired', 'That code isn’t right or has expired. Check it, or send a new one.')
   await checkCode(e, 'recovery', code)
-  // Supabase refused the same password; keep that rule.
+  // The new password must differ from the current one.
   const same = await signInWithPassword(e, password).catch(() => null)
   if (same) {
     await revoke(same.refresh_token)
@@ -415,7 +415,7 @@ export async function resetPasswordWithCode(email, code, password) {
   }
   await checkCode(e, 'recovery', code, { consume: true })
   // The code proves the inbox: the Cognito user is made if missing (an account
-  // copied from Supabase), marked verified and linked, as a sign-up code would.
+  // made before the move to AWS), marked verified and linked, as a sign-up code would.
   await accountWithLogin(e, String(password ?? ''), { confirmed: true })
   await signOutEverywhere(row.id)
   if (!row.email_confirmed_at) {
@@ -430,8 +430,8 @@ const ok = (data) => ({ data, error: null })
 const fail = (err) => ({ data: null, error: { status: err.status ?? 500, code: err.code ?? null, message: err.message } })
 
 /**
- * The account calls the server made through Supabase's auth admin, with the
- * same names and { data, error } answers, so owner and store code read as before.
+ * Account calls for the server's own code (owner and store sign-ups, invites,
+ * resets), each answering { data, error }.
  */
 export const authAdmin = {
   async createUser({ email, password, email_confirm: confirmed = false, user_metadata: metadata = {} }) {
@@ -500,7 +500,7 @@ export const authAdmin = {
     }
   },
 
-  /** A recovery code for this email (the caller emails it), as Supabase's generateLink gave one. */
+  /** A recovery code for this email (the caller emails it). */
   async generateLink({ type, email }) {
     try {
       if (type !== 'recovery') throw new AuthError(400, 'validation_failed', `Unsupported link type: ${type}`)

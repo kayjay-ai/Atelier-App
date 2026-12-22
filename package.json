@@ -1,7 +1,7 @@
 {
   "name": "atelier",
   "private": true,
-  "description": "Atelier: Expo app (frontend/) + Express API (backend/) + Supabase SQL (supabase/)",
+  "description": "Atelier: Expo app (frontend/) + Express API (backend/) + Postgres SQL (database/)",
   "workspaces": [
     "frontend",
     "backend"

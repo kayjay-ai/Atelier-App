@@ -8,7 +8,7 @@ import { BillingError, RENEW_WINDOW_DAYS, checkPlanPurchase, termsConfig, withGs
 import { notifyStore } from './storeNotify.mjs'
 
 // =============================================================================
-// Automatic renewal of B2B plans (supabase/migrations/b2b-autopay.sql). The
+// Automatic renewal of B2B plans (database/migrations/b2b-autopay.sql). The
 // policy: "Businesses subscribe to a monthly plan that renews automatically each
 // month until it is cancelled."
 //
@@ -82,9 +82,9 @@ export function mandateCovers(row, totalInr) {
 }
 
 /** Whether a plan payment needs a mandate first (setting b2b_autopay_required, default on). */
-export async function autopayRequired(supabase) {
+export async function autopayRequired(db) {
   if (!cashfreeConfigured()) return false
-  const { data, error } = await supabase.from('app_settings').select('value').eq('key', 'b2b_autopay_required').maybeSingle()
+  const { data, error } = await db.from('app_settings').select('value').eq('key', 'b2b_autopay_required').maybeSingle()
   if (error && !isMissingSchema(error)) throw error
   const v = data?.value
   return !(v != null && String(v).trim() !== '' && Number(v) === 0)
@@ -98,23 +98,23 @@ export const MANDATE_REQUIRED_MESSAGE =
  * authorised for at least this amount. No-op when not required or before
  * b2b-autopay.sql.
  */
-export async function requireMandateFor(supabase, storeId, totalInr) {
-  if (!await autopayRequired(supabase)) return
-  let row = await autopayRow(supabase, storeId)
+export async function requireMandateFor(db, storeId, totalInr) {
+  if (!await autopayRequired(db)) return
+  let row = await autopayRow(db, storeId)
   if (row === undefined) return
-  if (row && row.status !== 'ended' && row.status !== 'active') row = await refreshAutopay(supabase, row)
+  if (row && row.status !== 'ended' && row.status !== 'active') row = await refreshAutopay(db, row)
   if (!mandateCovers(row, totalInr)) throw new BillingError(409, MANDATE_REQUIRED_MESSAGE, 'autopay_required')
 }
 
-function db() {
+function requireDb() {
   const client = serviceDb()
   if (!client) throw new BillingError(503, 'Payments are not available right now.', 'no_database')
   return client
 }
 
 /** The store's mandate row; undefined when b2b-autopay.sql isn't applied. */
-export async function autopayRow(supabase, storeId) {
-  const { data, error } = await supabase.from('b2b_autopay').select('*').eq('store_id', storeId).maybeSingle()
+export async function autopayRow(db, storeId) {
+  const { data, error } = await db.from('b2b_autopay').select('*').eq('store_id', storeId).maybeSingle()
   if (error) {
     if (isMissingSchema(error)) return undefined
     throw error
@@ -175,8 +175,8 @@ export function autopaySummary({ row, store, planTotal, required = false, now = 
 const STORE_COLS = 'store_id, store_name, company_id, status, subscription_plan, renewal_at, activated_at, plan_cancelled_at, ' +
   'b2b_companies(status, company_name, brand_name, primary_contact)'
 
-async function loadStore(supabase, storeId) {
-  const { data, error } = await supabase.from('b2b_stores').select(STORE_COLS).eq('store_id', storeId).maybeSingle()
+async function loadStore(db, storeId) {
+  const { data, error } = await db.from('b2b_stores').select(STORE_COLS).eq('store_id', storeId).maybeSingle()
   if (error) {
     if (isMissingSchema(error)) throw new BillingError(503, 'Automatic renewal isn’t switched on yet — contact Atelier support.', 'not_set_up')
     throw error
@@ -185,9 +185,9 @@ async function loadStore(supabase, storeId) {
   return data
 }
 
-async function planOf(supabase, planId) {
+async function planOf(db, planId) {
   if (!planId) return null
-  const { data, error } = await supabase.from('b2b_plans').select('id, name, price_inr, credits_included, active').eq('id', planId).maybeSingle()
+  const { data, error } = await db.from('b2b_plans').select('id, name, price_inr, credits_included, active').eq('id', planId).maybeSingle()
   if (error) throw error
   return data ?? null
 }
@@ -204,9 +204,9 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
   if (acceptTerms !== true || termsVersion !== terms.version) {
     throw new BillingError(400, 'Please accept the Terms & Conditions to continue.', 'terms_required')
   }
-  const supabase = db()
-  const store = await loadStore(supabase, storeId)
-  let row = await autopayRow(supabase, storeId)
+  const db = requireDb()
+  const store = await loadStore(db, storeId)
+  let row = await autopayRow(db, storeId)
   if (row === undefined) throw new BillingError(503, 'Automatic renewal isn’t switched on yet — contact Atelier support.', 'not_set_up')
   let plan
   if (planId) {
@@ -216,9 +216,9 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
       throw new BillingError(409, 'Your account is paused — contact Atelier support.', 'not_allowed')
     }
     await checkPlanPurchase(storeId, planId) // throws when this plan can't be bought now
-    plan = await planOf(supabase, planId)
+    plan = await planOf(db, planId)
     if (!plan?.active) throw new BillingError(409, 'That plan is no longer available.', 'plan_retired')
-    if (row && row.status !== 'ended' && row.status !== 'active') row = await refreshAutopay(supabase, row)
+    if (row && row.status !== 'ended' && row.status !== 'active') row = await refreshAutopay(db, row)
     const total = withGst(plan.price_inr).total
     if (mandateCovers(row, total)) {
       // Already authorised for this amount: go straight to paying.
@@ -226,7 +226,7 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
         maxAmountInr: Number(row.max_amount_inr), methods: [], checkoutUrl: null }
     }
   } else {
-    plan = await planOf(supabase, store.subscription_plan)
+    plan = await planOf(db, store.subscription_plan)
     const summary = autopaySummary({ row, store, planTotal: plan ? withGst(plan.price_inr).total : null })
     if (!summary.canTurnOn) {
       throw new BillingError(409, summary.reason ?? 'Automatic renewal is already on.', summary.reason ? 'not_allowed' : 'already_on')
@@ -239,7 +239,7 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
   if (!phone && cashfreeMode() === 'production') {
     throw new BillingError(400, 'Your company has no valid contact phone on file — ask Atelier support to add one first.', 'no_phone')
   }
-  if (row && row.status !== 'ended') await endMandate(supabase, row, 'replaced')
+  if (row && row.status !== 'ended') await endMandate(db, row, 'replaced')
 
   // Letters, digits and _ only: the return pages accept nothing else.
   const subscriptionId = `b2bsub_${String(storeId).replace(/[^A-Za-z0-9]/g, '').slice(0, 40)}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
@@ -249,14 +249,14 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
     ? `${appBase}/store/plan?autopay=${subscriptionId}${planId ? `&buy=${encodeURIComponent(plan.id)}` : ''}`
     : webBase ? `${webBase}/pay/return?autopay=${subscriptionId}` : `${apiBase}/pay/b2b/return?autopay=${subscriptionId}`
 
-  const { error: upErr } = await supabase.from('b2b_autopay').upsert({
+  const { error: upErr } = await db.from('b2b_autopay').upsert({
     store_id: storeId, subscription_id: subscriptionId, cf_subscription_id: null, status: 'pending', cf_status: null,
     plan_id: plan.id, max_amount_inr: planTotal, payment_method: null, terms_version: terms.version,
     set_up_by: user.id, last_error: null, created_at: new Date().toISOString(), authorized_at: null, ended_at: null,
     updated_at: new Date().toISOString(),
   })
   if (upErr) throw upErr
-  const { error: termsErr } = await supabase.from('b2b_terms_acceptances').insert({
+  const { error: termsErr } = await db.from('b2b_terms_acceptances').insert({
     store_id: storeId, user_id: user.id, terms_version: terms.version, terms_url: terms.url, order_id: null,
     ip: ip ? String(ip).slice(0, 64) : null, user_agent: userAgent ? String(userAgent).slice(0, 300) : null,
   })
@@ -275,11 +275,11 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
       paymentMethods: methodsFor(planTotal),
     })
   } catch (err) {
-    await supabase.from('b2b_autopay').update({ status: 'ended', ended_at: new Date().toISOString(), last_error: null })
+    await db.from('b2b_autopay').update({ status: 'ended', ended_at: new Date().toISOString(), last_error: null })
       .eq('subscription_id', subscriptionId)
     throw err
   }
-  await supabase.from('b2b_autopay').update({ cf_subscription_id: sub.cfSubscriptionId, cf_status: sub.status ?? null })
+  await db.from('b2b_autopay').update({ cf_subscription_id: sub.cfSubscriptionId, cf_status: sub.status ?? null })
     .eq('subscription_id', subscriptionId)
   console.log(`[Atelier] autopay ${subscriptionId}: store ${storeId} ${plan.id} up to ₹${planTotal} (${cashfreeMode()})`)
 
@@ -294,7 +294,7 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
 }
 
 /** Ask Cashfree for the mandate's status and store it. Returns the updated row. */
-export async function refreshAutopay(supabase, row) {
+export async function refreshAutopay(db, row) {
   if (!row || !cashfreeConfigured()) return row
   let sub
   try {
@@ -312,7 +312,7 @@ export async function refreshAutopay(supabase, row) {
     ...(status === 'active' && !row.authorized_at ? { authorized_at: now } : {}),
     ...(status === 'ended' && !row.ended_at ? { ended_at: now } : {}),
   }
-  const { data, error } = await supabase.from('b2b_autopay').update(patch).eq('subscription_id', row.subscription_id).select('*').maybeSingle()
+  const { data, error } = await db.from('b2b_autopay').update(patch).eq('subscription_id', row.subscription_id).select('*').maybeSingle()
   if (error) throw error
   if (status === 'active' && row.status !== 'active') {
     console.log(`[Atelier] autopay ${row.subscription_id}: active for store ${row.store_id}`)
@@ -327,26 +327,26 @@ export async function refreshAutopay(supabase, row) {
 
 /** The store's mandate, refreshed from Cashfree when it isn't settled yet. */
 export async function autopayStatus(storeId) {
-  const supabase = db()
-  const row = await autopayRow(supabase, storeId)
+  const db = requireDb()
+  const row = await autopayRow(db, storeId)
   if (!row || row.status === 'ended') return row
-  return row.status === 'active' ? row : refreshAutopay(supabase, row)
+  return row.status === 'active' ? row : refreshAutopay(db, row)
 }
 
 /** A Cashfree subscription webhook named this subscription: refresh it. */
 export async function onSubscriptionEvent(subscriptionId) {
-  const supabase = serviceDb()
-  if (!supabase || !subscriptionId) return
-  const { data: row, error } = await supabase.from('b2b_autopay').select('*').eq('subscription_id', subscriptionId).maybeSingle()
+  const db = serviceDb()
+  if (!db || !subscriptionId) return
+  const { data: row, error } = await db.from('b2b_autopay').select('*').eq('subscription_id', subscriptionId).maybeSingle()
   if (error) {
     if (isMissingSchema(error)) return
     throw error
   }
-  if (row) await refreshAutopay(supabase, row)
+  if (row) await refreshAutopay(db, row)
 }
 
 /** Cancel a mandate at Cashfree (best effort) and mark it ended. */
-async function endMandate(supabase, row, why) {
+async function endMandate(db, row, why) {
   try {
     await cancelSubscription(row.subscription_id)
   } catch (err) {
@@ -354,7 +354,7 @@ async function endMandate(supabase, row, why) {
     if (!(err?.status >= 400 && err?.status < 500)) throw err
     console.warn(`[Atelier] autopay ${row.subscription_id}: cancel at Cashfree answered ${err.status}: ${err.message}`)
   }
-  const { error } = await supabase.from('b2b_autopay')
+  const { error } = await db.from('b2b_autopay')
     .update({ status: 'ended', ended_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('subscription_id', row.subscription_id)
   if (error) throw error
@@ -366,9 +366,9 @@ async function endMandate(supabase, row, why) {
  * them failed. `except` keeps the charge for this cycle end.
  */
 export async function cancelPendingCharges(storeId, { except = null, why = 'cancelled' } = {}) {
-  const supabase = serviceDb()
-  if (!supabase) return 0
-  let q = supabase.from('b2b_payments').select('order_id, autopay_subscription_id, renews_cycle_end')
+  const db = serviceDb()
+  if (!db) return 0
+  let q = db.from('b2b_payments').select('order_id, autopay_subscription_id, renews_cycle_end')
     .eq('store_id', storeId).eq('status', 'created').not('autopay_subscription_id', 'is', null)
   const { data, error } = await q
   if (error) {
@@ -383,7 +383,7 @@ export async function cancelPendingCharges(storeId, { except = null, why = 'canc
     } catch (err) {
       console.warn(`[Atelier] autopay charge ${p.order_id}: cancel at Cashfree failed: ${err?.message}`)
     }
-    await supabase.from('b2b_payments').update({ status: 'failed', result: { error: why } })
+    await db.from('b2b_payments').update({ status: 'failed', result: { error: why } })
       .eq('order_id', p.order_id).eq('status', 'created')
     n++
   }
@@ -395,11 +395,11 @@ export async function cancelPendingCharges(storeId, { except = null, why = 'canc
  * the mandate and any renewal charge not debited yet. Never throws.
  */
 export async function cancelAutopay(storeId, why = 'plan_cancelled') {
-  const supabase = serviceDb()
-  if (!supabase) return
+  const db = serviceDb()
+  if (!db) return
   try {
-    const row = await autopayRow(supabase, storeId)
-    if (row && row.status !== 'ended') await endMandate(supabase, row, why)
+    const row = await autopayRow(db, storeId)
+    if (row && row.status !== 'ended') await endMandate(db, row, why)
     await cancelPendingCharges(storeId, { why })
   } catch (err) {
     console.error(`[Atelier] cancelling automatic renewal for store ${storeId} failed:`, err?.message)
@@ -418,10 +418,10 @@ const ORPHAN_MAX_ATTEMPTS = 48
  * (jobs/reconcile.mjs).
  */
 export async function cancelOrphanMandates({ max = 50 } = {}) {
-  const supabase = serviceDb()
+  const db = serviceDb()
   const report = { checked: 0, cancelled: 0, failed: 0 }
-  if (!supabase || !cashfreeConfigured()) return { ...report, skipped: true }
-  const { data, error } = await supabase.from('b2b_autopay_cancellations')
+  if (!db || !cashfreeConfigured()) return { ...report, skipped: true }
+  const { data, error } = await db.from('b2b_autopay_cancellations')
     .select('subscription_id, attempts').is('done_at', null).lt('attempts', ORPHAN_MAX_ATTEMPTS)
     .order('queued_at').limit(max)
   if (error) {
@@ -432,7 +432,7 @@ export async function cancelOrphanMandates({ max = 50 } = {}) {
   for (const row of data ?? []) {
     report.checked++
     try {
-      const { data: charges, error: chErr } = await supabase.from('b2b_payments').select('order_id')
+      const { data: charges, error: chErr } = await db.from('b2b_payments').select('order_id')
         .eq('autopay_subscription_id', row.subscription_id).eq('status', 'created')
       if (chErr && !isMissingSchema(chErr)) throw chErr
       for (const p of charges ?? []) {
@@ -441,7 +441,7 @@ export async function cancelOrphanMandates({ max = 50 } = {}) {
         } catch (err) {
           if (!stopped4xx(err)) throw err
         }
-        await supabase.from('b2b_payments').update({ status: 'failed', result: { error: 'store_deleted' } })
+        await db.from('b2b_payments').update({ status: 'failed', result: { error: 'store_deleted' } })
           .eq('order_id', p.order_id).eq('status', 'created')
       }
       try {
@@ -450,7 +450,7 @@ export async function cancelOrphanMandates({ max = 50 } = {}) {
         if (!stopped4xx(err)) throw err
         console.warn(`[Atelier] autopay ${row.subscription_id}: cancel at Cashfree answered ${err.status}: ${err.message}`)
       }
-      await supabase.from('b2b_autopay_cancellations')
+      await db.from('b2b_autopay_cancellations')
         .update({ done_at: new Date().toISOString(), attempts: row.attempts + 1, last_error: null })
         .eq('subscription_id', row.subscription_id)
       report.cancelled++
@@ -458,7 +458,7 @@ export async function cancelOrphanMandates({ max = 50 } = {}) {
     } catch (err) {
       report.failed++
       console.error(`[Atelier] autopay ${row.subscription_id}: cancelling the mandate of a deleted store failed:`, err?.message)
-      await supabase.from('b2b_autopay_cancellations')
+      await db.from('b2b_autopay_cancellations')
         .update({ attempts: row.attempts + 1, last_error: String(err?.message ?? err).slice(0, 300) })
         .eq('subscription_id', row.subscription_id)
     }
@@ -472,9 +472,9 @@ export async function cancelOrphanMandates({ max = 50 } = {}) {
  * index on b2b_payments). Returns counts.
  */
 export async function chargeDueRenewals({ now = Date.now() } = {}) {
-  const supabase = serviceDb()
-  if (!supabase || !cashfreeConfigured()) return { skipped: true }
-  const { data: rows, error } = await supabase.from('b2b_autopay').select('*').eq('status', 'active')
+  const db = serviceDb()
+  if (!db || !cashfreeConfigured()) return { skipped: true }
+  const { data: rows, error } = await db.from('b2b_autopay').select('*').eq('status', 'active')
   if (error) {
     if (isMissingSchema(error)) return 'not set up'
     throw error
@@ -482,39 +482,39 @@ export async function chargeDueRenewals({ now = Date.now() } = {}) {
   const report = { due: 0, charged: 0, skipped: 0, failed: 0 }
   for (const row of rows ?? []) {
     try {
-      const r = await chargeOne(supabase, row, now)
+      const r = await chargeOne(db, row, now)
       if (r === 'charged') { report.due++; report.charged++ } else if (r === 'skipped') { report.due++; report.skipped++ }
     } catch (err) {
       report.failed++
       console.error(`[Atelier] autopay ${row.subscription_id}: renewal charge failed:`, err?.message, err?.body ?? '')
-      await supabase.from('b2b_autopay').update({ last_error: 'charge_failed', updated_at: new Date().toISOString() })
+      await db.from('b2b_autopay').update({ last_error: 'charge_failed', updated_at: new Date().toISOString() })
         .eq('subscription_id', row.subscription_id)
     }
   }
   return report
 }
 
-async function setLastError(supabase, row, code) {
+async function setLastError(db, row, code) {
   if (row.last_error === code) return
-  await supabase.from('b2b_autopay').update({ last_error: code, updated_at: new Date().toISOString() }).eq('subscription_id', row.subscription_id)
+  await db.from('b2b_autopay').update({ last_error: code, updated_at: new Date().toISOString() }).eq('subscription_id', row.subscription_id)
 }
 
 /** 'charged' | 'skipped' (due but can't be charged) | null (not due). */
-async function chargeOne(supabase, row, now) {
-  const store = await loadStore(supabase, row.store_id)
+async function chargeOne(db, row, now) {
+  const store = await loadStore(db, row.store_id)
   const renewalAt = store.renewal_at ? Date.parse(store.renewal_at) : null
   const inactive = store.status === 'inactive' || store.b2b_companies?.status === 'inactive'
   if (!store.subscription_plan || !renewalAt || renewalAt <= now || renewalAt - now > RENEW_WINDOW_DAYS * DAY_MS) return null
   if (inactive || store.plan_cancelled_at || !store.activated_at) return null
 
-  const { data: existing, error: exErr } = await supabase.from('b2b_payments').select('order_id')
+  const { data: existing, error: exErr } = await db.from('b2b_payments').select('order_id')
     .eq('store_id', row.store_id).eq('renews_cycle_end', store.renewal_at).not('autopay_subscription_id', 'is', null)
     .neq('status', 'failed').limit(1)
   if (exErr) throw exErr
   if (existing?.length) return null
 
   // The mandate must still be live at Cashfree.
-  const fresh = await refreshAutopay(supabase, row)
+  const fresh = await refreshAutopay(db, row)
   if (fresh?.status !== 'active') {
     notifyStore({
       storeId: row.store_id, category: 'plan', title: 'Your plan won’t renew by itself',
@@ -524,11 +524,11 @@ async function chargeOne(supabase, row, now) {
     return 'skipped'
   }
 
-  const plan = await planOf(supabase, store.subscription_plan)
-  if (!plan?.active) { await setLastError(supabase, row, 'plan_retired'); return 'skipped' }
+  const plan = await planOf(db, store.subscription_plan)
+  if (!plan?.active) { await setLastError(db, row, 'plan_retired'); return 'skipped' }
   const { base, gst, total } = withGst(plan.price_inr)
   if (total > Number(row.max_amount_inr)) {
-    await setLastError(supabase, row, 'above_mandate')
+    await setLastError(db, row, 'above_mandate')
     notifyStore({
       storeId: row.store_id, category: 'plan', title: 'Turn automatic renewal on again',
       body: `Your ${plan.name} plan costs more than your automatic renewal allows, so it won’t renew by itself on ${fmtDay(renewalAt)}. Turn automatic renewal on again in Plan & Credits, or renew there.`,
@@ -539,7 +539,7 @@ async function chargeOne(supabase, row, now) {
 
   const paymentId = `b2b_ap_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
   const scheduleDate = chargeDateFor(renewalAt, now)
-  const { error: insErr } = await supabase.from('b2b_payments').insert({
+  const { error: insErr } = await db.from('b2b_payments').insert({
     order_id: paymentId, store_id: row.store_id, company_id: store.company_id, user_id: row.set_up_by,
     kind: 'plan', item_id: plan.id, item_name: `${plan.name} plan (monthly, renewed automatically)`,
     amount_inr: total, base_amount_inr: base, gst_inr: gst, credits: plan.credits_included,
@@ -556,11 +556,11 @@ async function chargeOne(supabase, row, now) {
       remarks: `Atelier ${plan.name} plan renewal`,
     })
   } catch (err) {
-    await supabase.from('b2b_payments').update({ status: 'failed', result: { error: err.message } }).eq('order_id', paymentId)
+    await db.from('b2b_payments').update({ status: 'failed', result: { error: err.message } }).eq('order_id', paymentId)
     throw err
   }
-  await supabase.from('b2b_payments').update({ cf_order_id: charge.cfPaymentId }).eq('order_id', paymentId)
-  if (row.last_error) await setLastError(supabase, row, null)
+  await db.from('b2b_payments').update({ cf_order_id: charge.cfPaymentId }).eq('order_id', paymentId)
+  if (row.last_error) await setLastError(db, row, null)
   console.log(`[Atelier] autopay ${row.subscription_id}: renewal ${paymentId} ₹${total} scheduled for ${scheduleDate}`)
   notifyStore({
     storeId: row.store_id, category: 'payments', title: 'Your plan renews soon',

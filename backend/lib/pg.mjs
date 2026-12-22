@@ -2,8 +2,7 @@ import fs from 'node:fs'
 import pg from 'pg'
 
 // =============================================================================
-// The API's Postgres connection (AWS RDS), behind the same query calls the
-// code already uses (the subset of supabase-js it relies on):
+// The API's Postgres connection (AWS RDS), behind a small query builder:
 //
 //   db.from('t').select('a, b, rel(c)').eq('x', 1).order('a').limit(5).maybeSingle()
 //   db.from('t').insert(row).select('id').single()
@@ -13,7 +12,7 @@ import pg from 'pg'
 //   db.from('t').select('id', { count: 'exact', head: true })
 //   db.rpc('fn', { p_a: 1 })
 //
-// Every call resolves to { data, error, count } and never throws, as before.
+// Every call resolves to { data, error, count } and never throws.
 // Answers keep PostgREST's shapes: timestamps as ISO strings, bigint and
 // numeric as numbers, a function's scalar / row / set as PostgREST returns it,
 // error codes from Postgres (42703, 42P01, 42883, 23505…) or PGRST116 / PGRST202.
@@ -89,7 +88,7 @@ function dbError(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, details: null, hint: null, ...extra })
 }
 
-/** A Postgres error as supabase-js reported it: { code, message, details, hint }. */
+/** A Postgres error as { code, message, details, hint }. */
 function asError(err) {
   if (!err) return null
   // A missing table, column or function may be added by a migration later: look again next time.
@@ -500,7 +499,7 @@ class RpcCall {
 /**
  * A client over the pool. asUser(id) gives one whose every call runs in its own
  * transaction with request.jwt.claim.sub set, so SQL functions that ask
- * auth.uid() (supabase/aws/rds-compat.sql) see that user, as they did when the
+ * auth.uid() (database/rds/rds-compat.sql) see that user, as they did when the
  * app called them directly.
  */
 /** True when an error means the connection itself is unusable (not a SQL error). */

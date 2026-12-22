@@ -12,7 +12,7 @@ import {
 } from './ownerSecrets.mjs'
 
 // =============================================================================
-// Owner accounts (supabase/migrations/owner-portal.sql).
+// Owner accounts (database/migrations/owner-portal.sql).
 //
 // An owner activates once: store code (b2b_companies.company_code) + the email
 // Atelier registered for them (b2b_companies.manager_email) → a 6-digit code by
@@ -58,7 +58,7 @@ const PAUSED = 'Your organization’s Atelier access is paused — contact Ateli
 // b2b_owners.status is the admin panel's: 'blocked' stops activation, sign-in and every owner call.
 const BLOCKED = 'Your owner account is blocked — contact Atelier support.'
 
-function db() {
+function requireDb() {
   const client = serviceDb()
   if (!client) throw new OwnerError(503, 'no_database', 'The owner portal is not available right now.')
   return client
@@ -79,7 +79,7 @@ const ilikeExact = (s) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`)
 const COMPANY_COLS = 'company_id, company_name, brand_name, logo_url, company_code, manager_email, primary_contact_name, primary_contact, status'
 
 async function companyForEmail(email) {
-  const { data, error } = await db().from('b2b_companies').select(COMPANY_COLS)
+  const { data, error } = await requireDb().from('b2b_companies').select(COMPANY_COLS)
     .ilike('manager_email', ilikeExact(email)).limit(1)
   check(error)
   return data?.[0] ?? null
@@ -87,7 +87,7 @@ async function companyForEmail(email) {
 
 async function companyForCodeAndEmail(code, email) {
   if (!/^[A-Z0-9]{3,12}$/.test(code)) return null
-  const { data, error } = await db().from('b2b_companies').select(COMPANY_COLS).eq('company_code', code).limit(1)
+  const { data, error } = await requireDb().from('b2b_companies').select(COMPANY_COLS).eq('company_code', code).limit(1)
   check(error)
   const company = data?.[0]
   return company && normEmail(company.manager_email) === email ? company : null
@@ -97,19 +97,19 @@ const DELETED = 'This company’s Atelier account was deleted. Contact Atelier s
 
 /** Why an inactive company can't sign in: deleted by its owner, or paused by Atelier. */
 async function inactiveCompanyError(companyId) {
-  const { data, error } = await db().from('b2b_companies').select('deleted_at').eq('company_id', companyId).maybeSingle()
+  const { data, error } = await requireDb().from('b2b_companies').select('deleted_at').eq('company_id', companyId).maybeSingle()
   if (!error && data?.deleted_at) return new OwnerError(403, 'company_deleted', DELETED)
   return new OwnerError(403, 'company_inactive', PAUSED)
 }
 
 async function ownerForCompany(companyId) {
-  const { data, error } = await db().from('b2b_owners').select('*').eq('company_id', companyId).maybeSingle()
+  const { data, error } = await requireDb().from('b2b_owners').select('*').eq('company_id', companyId).maybeSingle()
   check(error)
   return data ?? null
 }
 
 async function isStoreLogin(email) {
-  const { data, error } = await db().from('b2b_stores').select('store_id').ilike('store_email', ilikeExact(email)).limit(1)
+  const { data, error } = await requireDb().from('b2b_stores').select('store_id').ilike('store_email', ilikeExact(email)).limit(1)
   check(error)
   return (data ?? []).length > 0
 }
@@ -117,7 +117,7 @@ async function isStoreLogin(email) {
 /** Write one audit row. Never throws. */
 export async function audit({ ownerId, companyId }, action, targetStoreId = null, metadata = null) {
   try {
-    const { error } = await db().from('b2b_owner_audit').insert({
+    const { error } = await requireDb().from('b2b_owner_audit').insert({
       owner_id: ownerId ?? null, company_id: companyId ?? null, action, target_store_id: targetStoreId, metadata,
     })
     if (error) throw error
@@ -153,23 +153,23 @@ const CODE_EMAIL = {
 }
 
 async function issueCode(companyId, email, purpose) {
-  const supabase = db()
+  const db = requireDb()
   const now = new Date()
   // One active code per email: a new one voids the others.
-  check((await supabase.from('b2b_owner_otps').update({ consumed_at: now.toISOString() })
+  check((await db.from('b2b_owner_otps').update({ consumed_at: now.toISOString() })
     .eq('email', email).eq('purpose', purpose).is('consumed_at', null)).error)
   const code = newOtp()
-  const { data: row, error } = await supabase.from('b2b_owner_otps').insert({
+  const { data: row, error } = await db.from('b2b_owner_otps').insert({
     company_id: companyId, email, purpose, code_hash: otpHash(email, purpose, code),
     expires_at: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
   }).select('id').single()
   if (error?.code === '23514' && purpose === 'profile') {
     // 23514: the purpose check still predates migrations/owner-profile-code.sql.
-    console.error('[Atelier] owner profile codes need supabase/migrations/owner-profile-code.sql:', error.message)
+    console.error('[Atelier] owner profile codes need database/migrations/owner-profile-code.sql:', error.message)
     throw new OwnerError(503, 'not_set_up', 'Changing your details isn’t available yet — contact Atelier support.')
   }
   if (error?.code === '23514' && purpose === 'delete_account') {
-    console.error('[Atelier] deleting a company account needs supabase/migrations/b2b-account-deletion.sql:', error.message)
+    console.error('[Atelier] deleting a company account needs database/migrations/b2b-account-deletion.sql:', error.message)
     throw new OwnerError(503, 'not_set_up', 'Deleting your company account isn’t available yet — contact Atelier support.')
   }
   check(error)
@@ -185,7 +185,7 @@ async function issueCode(companyId, email, purpose) {
   // The code only ever travels by email. Locally, with no email set up, it's
   // printed to the API log (lib/email.mjs) so the flow can still be tried.
   if (sent.status !== 'sent' && !(sent.status === 'skipped' && process.env.NODE_ENV !== 'production')) {
-    await supabase.from('b2b_owner_otps').update({ consumed_at: new Date().toISOString() }).eq('id', row.id)
+    await db.from('b2b_owner_otps').update({ consumed_at: new Date().toISOString() }).eq('id', row.id)
     console.error('[Atelier] owner code email not sent:', sent.error)
     throw new OwnerError(503, 'email_failed', 'We couldn’t send the code right now. Try again in a few minutes.')
   }
@@ -224,16 +224,16 @@ export async function startVerification({ code, email, purpose, ip }) {
     throw new OwnerError(409, 'store_login', 'This email is used as a store login, so it can’t also be the owner login. Ask Atelier support to change the owner email.')
   }
 
-  const supabase = db()
+  const db = requireDb()
   if (!owner) {
-    const { error } = await supabase.from('b2b_owners').insert({
+    const { error } = await db.from('b2b_owners').insert({
       company_id: company.company_id, email: e,
       name: company.primary_contact_name || null, phone: company.primary_contact || null,
       notify_prefs: prefsOf(null),
     })
     if (error && error.code !== '23505') check(error) // 23505: created by a parallel request
   } else if (!owner.activated_at && owner.email !== e) {
-    check((await supabase.from('b2b_owners').update({ email: e, updated_at: new Date().toISOString() }).eq('owner_id', owner.owner_id)).error)
+    check((await db.from('b2b_owners').update({ email: e, updated_at: new Date().toISOString() }).eq('owner_id', owner.owner_id)).error)
   }
   return issueCode(company.company_id, e, purpose)
 }
@@ -244,7 +244,7 @@ export async function resendCode({ email, purpose, ip }) {
   if (!isEmail(e) || !['activation', 'reset'].includes(purpose)) throw new OwnerError(400, 'restart', 'Start again — enter your store code and email.')
   limit('owner-resend-ip', ip, 15)
   const since = new Date(Date.now() - 30 * MIN).toISOString()
-  const { data: rows, error } = await db().from('b2b_owner_otps')
+  const { data: rows, error } = await requireDb().from('b2b_owner_otps')
     .select('id, company_id, created_at, token_hash').eq('email', e).eq('purpose', purpose)
     .gte('created_at', since).order('created_at', { ascending: false }).limit(10)
   check(error)
@@ -268,9 +268,9 @@ export async function confirmCode({ email, code, purpose, ip }) {
   limit('owner-confirm-ip', ip, 40)
   limit('owner-confirm-email', e, 15)
 
-  const supabase = db()
+  const db = requireDb()
   const since = new Date(Date.now() - 30 * MIN).toISOString()
-  const { data: rows, error } = await supabase.from('b2b_owner_otps')
+  const { data: rows, error } = await db.from('b2b_owner_otps')
     .select('id, code_hash, expires_at, attempts, consumed_at, token_hash, created_at').eq('email', e).eq('purpose', purpose)
     .gte('created_at', since).order('created_at', { ascending: false }).limit(10)
   check(error)
@@ -278,7 +278,7 @@ export async function confirmCode({ email, code, purpose, ip }) {
   const expired = () => new OwnerError(410, 'expired', 'This code has expired. Send a new one.')
   if (!live) throw expired()
   if (Date.parse(live.expires_at) <= Date.now()) {
-    await supabase.from('b2b_owner_otps').update({ consumed_at: new Date().toISOString() }).eq('id', live.id)
+    await db.from('b2b_owner_otps').update({ consumed_at: new Date().toISOString() }).eq('id', live.id)
     throw expired()
   }
   const hash = /^\d{6}$/.test(c) ? otpHash(e, purpose, c) : null
@@ -287,7 +287,7 @@ export async function confirmCode({ email, code, purpose, ip }) {
     if (hash && (rows ?? []).some((r) => r.id !== live.id && sameSecret(hash, r.code_hash))) throw expired()
     const attempts = live.attempts + 1
     const left = OTP_MAX_ATTEMPTS - attempts
-    await supabase.from('b2b_owner_otps').update({
+    await db.from('b2b_owner_otps').update({
       attempts, ...(left <= 0 ? { consumed_at: new Date().toISOString() } : {}),
     }).eq('id', live.id)
     if (left <= 0) throw new OwnerError(400, 'too_many_tries', 'That code isn’t right, and it can’t be used again. Send a new one.')
@@ -295,7 +295,7 @@ export async function confirmCode({ email, code, purpose, ip }) {
   }
   // A profile code only confirms the change in hand: no token for Screen C.
   const token = TOKEN_PURPOSES.includes(purpose) ? newSecret() : null
-  const { data: used, error: uErr } = await supabase.from('b2b_owner_otps').update({
+  const { data: used, error: uErr } = await db.from('b2b_owner_otps').update({
     consumed_at: new Date().toISOString(),
     ...(token ? { token_hash: keyedHash('token', token), token_expires_at: new Date(Date.now() + TOKEN_TTL_MS).toISOString() } : {}),
   }).eq('id', live.id).is('consumed_at', null).select('id')
@@ -306,7 +306,7 @@ export async function confirmCode({ email, code, purpose, ip }) {
 
 async function tokenRow(token) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null
-  const { data, error } = await db().from('b2b_owner_otps').select('*')
+  const { data, error } = await requireDb().from('b2b_owner_otps').select('*')
     .eq('token_hash', keyedHash('token', token)).maybeSingle()
   check(error)
   return data ?? null
@@ -362,16 +362,16 @@ async function passwordIsCurrent(email, password) {
 async function startOwnerSession(owner, session, { remember, userAgent, ip, alertNewDevice }) {
   const sid = sessionIdOf(session.access_token)
   if (!sid) throw new Error('owner sign-in: the token has no origin_jti (turn on token revocation in the Cognito app client)')
-  const supabase = db()
+  const db = requireDb()
   const device = describeUserAgent(userAgent)
   let known = true
   if (alertNewDevice) {
-    const { data: prior } = await supabase.from('b2b_owner_sessions').select('user_agent')
+    const { data: prior } = await db.from('b2b_owner_sessions').select('user_agent')
       .eq('owner_id', owner.owner_id).order('created_at', { ascending: false }).limit(50)
     known = !prior?.length || prior.some((p) => describeUserAgent(p.user_agent) === device)
   }
   const expiresAt = new Date(Date.now() + (remember ? SESSION_LONG_MS : SESSION_SHORT_MS)).toISOString()
-  check((await supabase.from('b2b_owner_sessions').insert({
+  check((await db.from('b2b_owner_sessions').insert({
     session_id: sid, owner_id: owner.owner_id, user_id: session.user.id, remember: !!remember,
     expires_at: expiresAt, user_agent: userAgent ? String(userAgent).slice(0, 400) : null, ip: ip ? String(ip).slice(0, 64) : null,
   })).error)
@@ -395,9 +395,9 @@ async function startOwnerSession(owner, session, { remember, userAgent, ip, aler
  * Used by lib/identity.mjs (ownerOf).
  */
 export async function findOwnerSession(userId, sessionId) {
-  const supabase = serviceDb()
-  if (!supabase || !userId || !sessionId || !/^[0-9a-f-]{36}$/i.test(sessionId)) return null
-  const { data: row, error } = await supabase.from('b2b_owner_sessions')
+  const db = serviceDb()
+  if (!db || !userId || !sessionId || !/^[0-9a-f-]{36}$/i.test(sessionId)) return null
+  const { data: row, error } = await db.from('b2b_owner_sessions')
     .select('*, b2b_owners(*, b2b_companies(' + COMPANY_COLS + '))').eq('session_id', sessionId).maybeSingle()
   if (error) {
     if (isMissingSchema(error)) return null
@@ -407,7 +407,7 @@ export async function findOwnerSession(userId, sessionId) {
   const owner = row.b2b_owners
   if (!owner?.activated_at || owner.user_id !== userId || !owner.b2b_companies || owner.status === 'blocked') return null
   if (Date.now() - Date.parse(row.last_seen_at) > 5 * MIN) {
-    supabase.from('b2b_owner_sessions').update({ last_seen_at: new Date().toISOString() }).eq('session_id', sessionId)
+    db.from('b2b_owner_sessions').update({ last_seen_at: new Date().toISOString() }).eq('session_id', sessionId)
       .then(({ error: e }) => { if (e) console.warn('[Atelier] owner session touch failed:', e.message) })
   }
   const { b2b_companies: company, ...ownerRow } = owner
@@ -426,7 +426,7 @@ export async function setPassword({ token, password, userAgent, ip }) {
   const row = await tokenRow(token)
   const expired = new OwnerError(410, 'token_expired', 'Your session expired. Verify again.')
   if (!row || !TOKEN_PURPOSES.includes(row.purpose) || Date.parse(row.token_expires_at ?? 0) <= Date.now()) throw expired
-  const company = (await db().from('b2b_companies').select(COMPANY_COLS).eq('company_id', row.company_id).maybeSingle()).data
+  const company = (await requireDb().from('b2b_companies').select(COMPANY_COLS).eq('company_id', row.company_id).maybeSingle()).data
   const owner = await ownerForCompany(row.company_id)
   if (!company || !owner) throw expired
   if (row.purpose === 'activation' && owner.activated_at) {
@@ -440,9 +440,9 @@ export async function setPassword({ token, password, userAgent, ip }) {
     throw new OwnerError(400, 'same_password', 'Your new password can’t be the same as your current one.')
   }
 
-  const supabase = db()
+  const db = requireDb()
   // Use the token exactly once, even with two tabs submitting together.
-  const { data: claimed, error: cErr } = await supabase.from('b2b_owner_otps')
+  const { data: claimed, error: cErr } = await db.from('b2b_owner_otps')
     .update({ token_used_at: new Date().toISOString() }).eq('id', row.id).is('token_used_at', null).select('id')
   check(cErr)
   if (!claimed?.length) {
@@ -450,7 +450,7 @@ export async function setPassword({ token, password, userAgent, ip }) {
     if (row.purpose === 'activation' && again?.activated_at) throw new OwnerError(409, 'already_active', 'Your account is already active. Log in instead.')
     throw expired
   }
-  const release = () => supabase.from('b2b_owner_otps').update({ token_used_at: null }).eq('id', row.id)
+  const release = () => db.from('b2b_owner_otps').update({ token_used_at: null }).eq('id', row.id)
 
   if (row.purpose === 'activation') {
     let userId
@@ -467,7 +467,7 @@ export async function setPassword({ token, password, userAgent, ip }) {
         if (error) throw error
         userId = data.user.id
       }
-      const { error: oErr } = await supabase.from('b2b_owners').update({
+      const { error: oErr } = await db.from('b2b_owners').update({
         user_id: userId, email: row.email, activated_at: new Date().toISOString(), email_verified_at: new Date().toISOString(),
         failed_logins: 0, failed_login_since: null, locked_until: null, updated_at: new Date().toISOString(),
       }).eq('owner_id', owner.owner_id)
@@ -498,9 +498,9 @@ export async function setPassword({ token, password, userAgent, ip }) {
       throw err
     }
     await signOutEverywhere(owner.user_id)
-    await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
+    await db.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
       .eq('owner_id', owner.owner_id).is('revoked_at', null)
-    await supabase.from('b2b_owners').update({
+    await db.from('b2b_owners').update({
       failed_logins: 0, failed_login_since: null, locked_until: null, updated_at: new Date().toISOString(),
     }).eq('owner_id', owner.owner_id)
     await audit({ ownerId: owner.owner_id, companyId: owner.company_id }, 'password_reset')
@@ -534,14 +534,14 @@ export async function login({ email, password, remember, userAgent, ip }) {
     throw new OwnerError(429, 'locked', TOO_MANY, { retryInSec: Math.ceil((Date.parse(owner.locked_until) - Date.now()) / 1000) })
   }
 
-  const supabase = db()
+  const db = requireDb()
   const session = await passwordSession(owner.email, password)
   if (!session || session.user?.id !== owner.user_id) {
     if (session) await revoke(session.refresh_token)
     const inWindow = owner.failed_login_since && Date.now() - Date.parse(owner.failed_login_since) < WINDOW_MS
     const count = (inWindow ? owner.failed_logins : 0) + 1
     const locks = count >= LOGIN_MAX_FAILS
-    await supabase.from('b2b_owners').update(locks
+    await db.from('b2b_owners').update(locks
       ? { failed_logins: 0, failed_login_since: null, locked_until: new Date(Date.now() + LOCK_MS).toISOString() }
       : { failed_logins: count, failed_login_since: inWindow ? owner.failed_login_since : new Date().toISOString() },
     ).eq('owner_id', owner.owner_id)
@@ -556,22 +556,22 @@ export async function login({ email, password, remember, userAgent, ip }) {
     }
     throw new OwnerError(401, 'bad_credentials', BAD_LOGIN)
   }
-  await supabase.from('b2b_owners').update({
+  await db.from('b2b_owners').update({
     failed_logins: 0, failed_login_since: null, locked_until: null, last_login_at: new Date().toISOString(),
   }).eq('owner_id', owner.owner_id)
   return { session: await startOwnerSession(owner, session, { remember, userAgent, ip, alertNewDevice: true }) }
 }
 
 export async function logout(ctx) {
-  const supabase = db()
-  await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() }).eq('session_id', ctx.session.session_id)
+  const db = requireDb()
+  await db.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() }).eq('session_id', ctx.session.session_id)
   // The app then ends the sign-in itself (POST /api/auth/sign-out with its refresh token).
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
 
 export async function getProfile(ctx) {
-  const { count, error } = await db().from('b2b_stores').select('store_id', { count: 'exact', head: true })
+  const { count, error } = await requireDb().from('b2b_stores').select('store_id', { count: 'exact', head: true })
     .eq('company_id', ctx.company.company_id)
   check(error)
   const o = ctx.owner
@@ -598,11 +598,11 @@ export async function setCompanyLogo(ctx, dataUri) {
   const logo = prepareLogo(companyId, dataUri)
   if (logo.error === 'too_big') throw new OwnerError(400, 'logo_too_big', `Choose a logo under ${LOGO_MAX_BYTES / 1024 / 1024} MB.`)
   if (logo.error) throw new OwnerError(400, 'logo_not_image', 'Choose a PNG, JPEG or WebP image for the logo.')
-  const storage = db().storage.from(LOGO_BUCKET)
+  const storage = requireDb().storage.from(LOGO_BUCKET)
   const { error: upErr } = await storage.upload(logo.path, logo.bytes, { contentType: logo.contentType, upsert: true })
   if (upErr) throw new Error(`logo upload: ${upErr.message}`)
   const old = storedLogoPath(ctx.company.logo_url, companyId)
-  const { error } = await db().from('b2b_companies').update({ logo_url: logo.value }).eq('company_id', companyId)
+  const { error } = await requireDb().from('b2b_companies').update({ logo_url: logo.value }).eq('company_id', companyId)
   if (error) {
     await storage.remove([logo.path]).catch(() => {})
     throw error
@@ -617,20 +617,20 @@ export async function setCompanyLogo(ctx, dataUri) {
 export async function removeCompanyLogo(ctx) {
   const companyId = ctx.company.company_id
   const old = storedLogoPath(ctx.company.logo_url, companyId)
-  const { error } = await db().from('b2b_companies').update({ logo_url: null }).eq('company_id', companyId)
+  const { error } = await requireDb().from('b2b_companies').update({ logo_url: null }).eq('company_id', companyId)
   if (error) throw error
   ctx.company.logo_url = null
-  if (old) await db().storage.from(LOGO_BUCKET).remove([old]).catch((err) => console.warn('[Atelier] old company logo not removed:', err?.message))
+  if (old) await requireDb().storage.from(LOGO_BUCKET).remove([old]).catch((err) => console.warn('[Atelier] old company logo not removed:', err?.message))
   await audit(auditCtx(ctx), 'logo_removed')
   return { logoUrl: null }
 }
 
 // ── Customer Data Protection Terms ───────────────────────────────────────────
 // The organization (the business, "the Customer") accepts the terms through its
-// owner (supabase/migrations/data-protection-terms.sql). The text is the web
+// owner (database/migrations/data-protection-terms.sql). The text is the web
 // app's /data-protection page (frontend/lib/legal.ts): a new version there
 // means a new version here, and every organization is asked to accept again.
-export const DATA_TERMS = { document: 'data_protection', version: '2026-12-18', path: '/data-protection' }
+export const DATA_TERMS = { document: 'data_protection', version: '2026-12-22', path: '/data-protection' }
 
 /**
  * Whether the organization accepted the current version:
@@ -639,7 +639,7 @@ export const DATA_TERMS = { document: 'data_protection', version: '2026-12-18', 
  */
 export async function dataTermsStatus(ctx) {
   const base = { version: DATA_TERMS.version, path: DATA_TERMS.path }
-  const { data, error } = await db().from('b2b_data_terms_acceptances')
+  const { data, error } = await requireDb().from('b2b_data_terms_acceptances')
     .select('accepted_at, accepted_name, accepted_email')
     .eq('company_id', ctx.company.company_id).eq('document', DATA_TERMS.document).eq('version', DATA_TERMS.version)
     .maybeSingle()
@@ -665,7 +665,7 @@ export async function acceptDataTerms(ctx, { version, accept, ip, userAgent }) {
     throw new OwnerError(503, 'not_set_up', 'Accepting the terms isn’t available yet. Try again later or contact Atelier support.')
   }
   if (status.accepted) return getProfile(ctx) // already accepted: nothing to do
-  const { error } = await db().from('b2b_data_terms_acceptances').insert({
+  const { error } = await requireDb().from('b2b_data_terms_acceptances').insert({
     company_id: ctx.company.company_id,
     owner_id: ctx.owner.owner_id,
     document: DATA_TERMS.document,
@@ -727,7 +727,7 @@ export async function updateProfile(ctx, { name, phone, notifyPrefs, code, ip })
     await confirmCode({ email: ctx.owner.email, code, purpose: 'profile', ip })
   }
   patch.updated_at = new Date().toISOString()
-  const { data, error } = await db().from('b2b_owners').update(patch).eq('owner_id', ctx.owner.owner_id).select('*').single()
+  const { data, error } = await requireDb().from('b2b_owners').update(patch).eq('owner_id', ctx.owner.owner_id).select('*').single()
   check(error)
   if (changed.length) {
     await audit(auditCtx(ctx), 'profile_updated', null, { ...details, verified: 'email_code' })
@@ -787,7 +787,7 @@ export async function changePassword(ctx, { current, next, code, ip }) {
 }
 
 export async function listSessions(ctx) {
-  const { data, error } = await db().from('b2b_owner_sessions').select('*')
+  const { data, error } = await requireDb().from('b2b_owner_sessions').select('*')
     .eq('owner_id', ctx.owner.owner_id).is('revoked_at', null).gt('expires_at', new Date().toISOString())
     .order('last_seen_at', { ascending: false }).limit(50)
   check(error)
@@ -802,8 +802,8 @@ export async function listSessions(ctx) {
 export async function revokeOtherSessions(ctx, { quiet = false } = {}) {
   // Cognito can't end some sign-ins and keep one, so the other sessions end
   // here: every owner request checks its b2b_owner_sessions row (findOwnerSession).
-  const supabase = db()
-  check((await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
+  const db = requireDb()
+  check((await db.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
     .eq('owner_id', ctx.owner.owner_id).neq('session_id', ctx.session.session_id).is('revoked_at', null)).error)
   if (!quiet) await audit(auditCtx(ctx), 'sessions_revoked')
 }
@@ -824,8 +824,8 @@ export function confirmDeleteAccountCode(ctx, code, ip) {
 
 /** End every session of the owner, this one included (the account is gone). */
 export async function endAllOwnerSessions(ctx) {
-  const supabase = db()
+  const db = requireDb()
   await signOutEverywhere(ctx.user.id)
-  check((await supabase.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
+  check((await db.from('b2b_owner_sessions').update({ revoked_at: new Date().toISOString() })
     .eq('owner_id', ctx.owner.owner_id).is('revoked_at', null)).error)
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { compileForTest, parseSelect } from '../lib/pg.mjs'
 
-// lib/pg.mjs turns the supabase-js style calls the code makes into SQL.
+// lib/pg.mjs turns the query-builder calls the code makes into SQL.
 
 test('filters, or() text, order and limit compile to parameterised SQL', async () => {
   const q = await compileForTest((db) => db.from('b2b_payments').select('order_id, status')

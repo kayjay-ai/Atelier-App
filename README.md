@@ -6,7 +6,7 @@ Virtual try-on and styling for shoppers (B2C) and in-store iPads (B2B).
 |---|---|---|
 | [`frontend/`](frontend/) | Expo app (expo-router) for iOS, Android and web | web: Cloudflare · native: EAS |
 | [`backend/`](backend/) | Express API: sign-in, data, photos, Gemini AI, credits, Cashfree payments, embed SSO, daily job | DigitalOcean Droplet (data on AWS) |
-| [`supabase/`](supabase/) | SQL migrations and schema snapshots (the folder keeps its old name); `supabase/aws/` sets up RDS | psql / RDS query editor |
+| [`database/`](database/) | SQL migrations and the schema snapshot; `database/rds/` sets up RDS | psql / RDS query editor |
 | [`docs/design/`](docs/design/) | Design mockups the app's theme follows | not deployed |
 
 The repo is one npm workspace: a single `npm install` at the root installs both apps, and
@@ -54,9 +54,9 @@ To add a package, name the workspace: `npm install <pkg> -w backend`, or
 ## Database
 
 The data is in Postgres on AWS RDS; accounts are in Amazon Cognito; photos are in three
-private S3 buckets (one per former Supabase bucket). There is no migration runner: run a file from `supabase/migrations/`
+private S3 buckets. There is no migration runner: run a file from `database/migrations/`
 against RDS (psql or the RDS query editor). A fresh database first needs
-`supabase/aws/rds-compat.sql` and `supabase/aws/app-login.sql` (instructions inside). Every migration is idempotent (safe to
+`database/rds/rds-compat.sql` and `database/rds/app-login.sql` (instructions inside). Every migration is idempotent (safe to
 re-run), and the backend keeps working when a newer migration hasn't been applied yet. New
 migrations must keep both properties.
 
@@ -64,8 +64,8 @@ migrations must keep both properties.
 
 - The app talks only to the API at `EXPO_PUBLIC_API_URL`: data through `frontend/lib/api.ts`,
   sign-in through `frontend/lib/auth.ts` (`/api/auth/*`). It never reaches the database or S3.
-- The API reaches Postgres only through `backend/lib/db.mjs` (`lib/pg.mjs` speaks the
-  supabase-js query style over `pg`), Cognito through `lib/auth.mjs`, and S3 through
+- The API reaches Postgres only through `backend/lib/db.mjs` (`lib/pg.mjs` is a small query
+  builder over `pg`: `from().select().eq()`, `rpc()`), Cognito through `lib/auth.mjs`, and S3 through
   `lib/objectStore.mjs`. Photos go out as the API's own signed links (`/f/<token>`).
   It is the only writer of credits, payments and membership.
 - Payments: the API creates Cashfree orders and verifies them server-to-server; the app never

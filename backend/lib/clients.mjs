@@ -1,7 +1,7 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
 
 // =============================================================================
-// B2B stores (supabase/migrations/b2b-integration.sql, on the admin schema
+// B2B stores (database/migrations/b2b-integration.sql, on the admin schema
 // b2b_companies → b2b_stores → b2b_devices). A login is a store account iff its
 // confirmed email is a b2b_stores.store_email. The store's credit pool is spent
 // and refunded only here (service role) — never by the app.
@@ -14,7 +14,7 @@ export const CLIENT_FEATURES = ['tryon', 'style', 'size']
 
 /**
  * A store's status and spendable credits, from the database (one implementation:
- * the b2b_store_credits view, supabase/migrations/b2b-store-credits.sql). Before
+ * the b2b_store_credits view, database/migrations/b2b-store-credits.sql). Before
  * that migration: status from store_effective_status() and the raw balance.
  */
 async function storeState(db, storeId, rawBalance) {
@@ -83,7 +83,7 @@ export function clientActive(ctx) {
  * Refuses ended trials and plans past their cycle end (no grace days).
  * Returns { allowed, reason, creditsBalance }; reason ∈ no_credits | inactive |
  * not_activated | trial_ended | expired | feature_disabled | unknown_store
- * (supabase/migrations/store-credit-functions.sql).
+ * (database/migrations/store-credit-functions.sql).
  */
 export async function consumeClientCredit(clientId, { feature = 'tryon', deviceId = null } = {}) {
   const db = serviceDb()
@@ -115,7 +115,7 @@ export async function refundClientCredit(clientId, { feature = 'tryon', deviceId
 
 // ─── Devices (iPads) — b2b_devices, tracked, never limited ───────────────────
 // The app registers the tablet first (register_store_device(), found again by
-// its Android ID / IDFV — supabase/migrations/device-identity.sql) and sends
+// its Android ID / IDFV — database/migrations/device-identity.sql) and sends
 // the row's device_key in the X-Atelier-Device header.
 // b2b_devices.status: 'inactive' = blocked by the admin (the app shows
 // "blocked"), 'sign_out_requested' = remote sign-out.

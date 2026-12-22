@@ -1,7 +1,7 @@
 import { serviceDb, isMissingSchema } from './db.mjs'
 
 // =============================================================================
-// Shopper consent and age (the Atelier app, D2C; supabase/migrations/shopper-consent.sql).
+// Shopper consent and age (the Atelier app, D2C; database/migrations/shopper-consent.sql).
 // The privacy policy: "Atelier asks you to confirm that you are 18 or older"
 // and "we ask for your consent before processing your photos and measurements.
 // You can withdraw it at any time by deleting your photos or contacting us."
@@ -13,7 +13,7 @@ import { serviceDb, isMissingSchema } from './db.mjs'
 // =============================================================================
 
 /** The privacy policy version a shopper agrees to (frontend/lib/legal.ts PRIVACY_POLICY.effective). */
-export const CONSENT_VERSION = '2026-12-18'
+export const CONSENT_VERSION = '2026-12-22'
 
 /** Atelier is for people aged 18 and over. */
 export const MIN_AGE = 18

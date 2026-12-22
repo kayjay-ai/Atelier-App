@@ -4,7 +4,7 @@ import {
 } from '@aws-sdk/client-s3'
 
 // =============================================================================
-// Photo storage on S3: one private bucket for each former Supabase bucket, and
+// Photo storage on S3: one private bucket for each bucket name below, and
 // the same paths inside it, so the paths saved in the database don't change:
 //   user-photos      → S3_BUCKET_USER_PHOTOS      <user id>/reference.jpg
 //   try-on-results   → S3_BUCKET_TRYON_RESULTS    <user id>/<file>.jpg
@@ -142,7 +142,7 @@ function bucketApi(bucket) {
       }
     },
 
-    /** Files directly inside a folder: [{ name }], like Supabase's list(). */
+    /** Files directly inside a folder: [{ name }]. */
     async list(prefix = '', opts = {}) {
       if (!storageConfigured(bucket)) return { data: null, error: notConfigured(bucket) }
       try {

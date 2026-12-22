@@ -1,8 +1,9 @@
 // ─── Legal: the Privacy Policy and the Customer Data Protection Terms ─────────
-// The published wording: the privacy policy effective Dec 18, 2026 and the
-// Customer Data Protection Terms version 2026-12-18. That version updates the
-// Dec 17 launch text: every AI feature that uses Gemini, Resend for emails,
-// and the app's cancel and pause controls. A new Data Protection Terms version means a new
+// The published wording: the privacy policy effective Dec 22, 2026 and the
+// Customer Data Protection Terms version 2026-12-22. That version names Amazon
+// Web Services (database, file storage, backups and sign-in) in place of
+// Supabase. The Dec 18 version before it added every AI feature that uses
+// Gemini, Resend for emails, and the app's cancel and pause controls. A new Data Protection Terms version means a new
 // DATA_TERMS version in backend/lib/ownerAuth.mjs, so every organization is
 // shown it in the owner portal and asked to accept it.
 // Change the text only when a new version is issued, and update the dates with
@@ -64,7 +65,7 @@ export const PRIVACY_POLICY: LegalDoc = {
   path: LEGAL_PATHS.privacy,
   title: 'Atelier privacy policy',
   linkLabel: 'Privacy Policy',
-  effective: 'Dec 18, 2026',
+  effective: 'Dec 22, 2026',
   description: 'How NexoQuasar Innovates Private Limited uses, protects, keeps and deletes personal data in Atelier, how plans, credits and payments work, and how to exercise your privacy rights.',
   audience: 'For everyone who uses Atelier',
   intro: [
@@ -105,7 +106,8 @@ export const PRIVACY_POLICY: LegalDoc = {
           '**Google Play** to distribute the Atelier app',
           '**Cloudflare** for frontend hosting, content delivery and network security',
           '**DigitalOcean** for backend hosting',
-          '**Supabase** for database and private file storage (we plan to move this to **Amazon Web Services** and will update this policy when we do)',
+          '**Amazon Web Services** (in India, Mumbai region) for the database, private file storage, backups and account sign-in',
+          '**Supabase**, our previous database provider, only until we delete the copy of data it still holds from before Dec 22, 2026',
           '**Google Gemini** for try-on previews and Atelier’s other AI features (style, colour, size and fit guidance)',
           '**Cashfree Payments** for payment processing',
           '**Resend** to send account and service emails, such as verification codes, invitations and notices',
@@ -184,8 +186,8 @@ export const DATA_PROTECTION_TERMS: LegalDoc = {
   path: LEGAL_PATHS.dataProtection,
   title: 'Atelier Customer Data Protection Terms',
   linkLabel: 'Data Protection Terms',
-  effective: 'Dec 18, 2026',
-  version: '2026-12-18',
+  effective: 'Dec 22, 2026',
+  version: '2026-12-22',
   description: 'The data protection terms between NexoQuasar Innovates Private Limited and businesses that use Atelier: roles, purposes, photo protection, providers, safeguards, retention, subscriptions and credits, and incidents.',
   audience: 'For businesses using Atelier',
   intro: [],
@@ -232,12 +234,12 @@ export const DATA_PROTECTION_TERMS: LegalDoc = {
           ['Cloudflare', 'Frontend hosting, content delivery, DNS and network security', 'IP addresses, device and request metadata, and content passing through the frontend'],
           ['DigitalOcean', 'Backend application hosting and processing', 'Data handled by Atelier’s backend while it is processed'],
           ['Google (Gemini API)', 'Try-on previews, and style, colour, size and fit guidance, including an automatic check that uploaded garment images are suitable', 'For each request, what that feature needs: the selected photo, measurements and preferences, and relevant product images and details'],
-          ['Supabase (current)', 'Database, file storage and backups', 'Account records, end-user data, and photos and previews'],
-          ['Amazon Web Services (planned)', 'Replacement for Supabase for data storage', 'The same data as Supabase, once migration is complete'],
+          ['Amazon Web Services', 'Database, file storage, backups and account sign-in (Amazon Cognito), in India (Mumbai region)', 'Account records and sign-in details, end-user data, and photos and previews'],
+          ['Supabase (previous provider)', 'Holds a copy of data from before Dec 22, 2026, only until NexoQuasar deletes it', 'Account records, end-user data, and photos and previews stored before Dec 22, 2026'],
           ['Cashfree Payments', 'Subscription and top-up payments', 'Billing contact and payment details'],
           ['Resend', 'Sending service emails', 'Email addresses of the Customer’s authorised users, and the content of service emails such as verification codes, invitations and notices'],
         ]),
-        p('**Planned move to AWS.** NexoQuasar intends to move data storage from Supabase to Amazon Web Services and will notify Customers before the move.'),
+        p('**Move to AWS.** On Dec 22, 2026 NexoQuasar moved data storage and sign-in from Supabase to Amazon Web Services. Supabase keeps its copy only until NexoQuasar deletes it once the move is complete.'),
         p('**Changes to providers.** NexoQuasar may add or replace providers and will update this list when it does.'),
         p('**Transfers.** Provider processing may take place outside India. NexoQuasar will comply with any restrictions on transferring personal data outside India that the Central Government notifies under the Digital Personal Data Protection Act, 2023.'),
       ],

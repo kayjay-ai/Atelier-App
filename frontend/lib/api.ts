@@ -480,7 +480,7 @@ export interface B2BTopupPack {
 }
 
 /**
- * The store's top-up rules (supabase/migrations/b2b-topup-rules.sql): on a
+ * The store's top-up rules (database/migrations/b2b-topup-rules.sql): on a
  * running monthly plan that isn't cancelled, once plan credits are at
  * thresholdPct% or less, after the last top-up is used up, at most
  * maxPerCycle a billing month. The server decides; this only explains it.
@@ -581,7 +581,7 @@ export interface B2BAutopayStart {
 }
 
 /**
- * A store's cancel / pause / reserve state (supabase/migrations/store-plan-controls.sql).
+ * A store's cancel / pause / reserve state (database/migrations/store-plan-controls.sql).
  * The can* flags say which buttons to offer; the server re-checks every change.
  */
 export interface B2BPlanControls {

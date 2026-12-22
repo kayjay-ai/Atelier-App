@@ -6,7 +6,7 @@ import { authUserFor, deleteStoreFolders } from './ownerStores.mjs'
 import { cancelAutopay } from './autopay.mjs'
 
 // =============================================================================
-// Profile → Delete company account (supabase/migrations/b2b-account-deletion.sql).
+// Profile → Delete company account (database/migrations/b2b-account-deletion.sql).
 // The Customer Data Protection Terms: "If the Customer deletes its account, all
 // remaining credits, including top-up credits, are lost and cannot be restored
 // or transferred. End-user data is then deleted ...".
@@ -37,27 +37,27 @@ export async function deleteCompanyAccount(ctx, { code, confirmName, ip }) {
   if (typeof code !== 'string' || !code) {
     throw new OwnerError(400, 'code_required', 'Enter the code we emailed you.', { field: 'code' })
   }
-  const supabase = serviceDb()
-  if (!supabase) throw new OwnerError(503, 'no_database', 'This isn’t available right now. Try again in a few minutes.')
+  const db = serviceDb()
+  if (!db) throw new OwnerError(503, 'no_database', 'This isn’t available right now. Try again in a few minutes.')
   const companyId = ctx.company.company_id
   // Nothing is deleted unless the whole deletion can run (b2b-account-deletion.sql applied).
-  const { error: preErr } = await supabase.from('b2b_companies').select('deleted_at').eq('company_id', companyId).maybeSingle()
+  const { error: preErr } = await db.from('b2b_companies').select('deleted_at').eq('company_id', companyId).maybeSingle()
   if (preErr) {
     if (isMissingSchema(preErr)) throw new OwnerError(503, 'not_set_up', 'Deleting your company account isn’t available yet — contact Atelier support.')
     throw preErr
   }
   await confirmDeleteAccountCode(ctx, code, ip)
 
-  const { data: stores, error } = await supabase.from('b2b_stores').select('store_id, store_email').eq('company_id', companyId)
+  const { data: stores, error } = await db.from('b2b_stores').select('store_id, store_email').eq('company_id', companyId)
   if (error) throw error
 
   let folders = 0
   for (const s of stores ?? []) {
     await cancelAutopay(s.store_id, 'company account deleted')
-    folders += await deleteStoreFolders(supabase, s.store_id)
+    folders += await deleteStoreFolders(db, s.store_id)
   }
 
-  const { data: res, error: delErr } = await supabase.rpc('delete_b2b_company', { p_company_id: companyId, p_by: ctx.owner.email })
+  const { data: res, error: delErr } = await db.rpc('delete_b2b_company', { p_company_id: companyId, p_by: ctx.owner.email })
   if (delErr) {
     if (isMissingSchema(delErr)) {
       throw new OwnerError(503, 'not_set_up', 'Deleting your company account isn’t available yet — contact Atelier support.')

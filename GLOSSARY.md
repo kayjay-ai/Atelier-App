@@ -15,7 +15,7 @@ these terms; when one changes meaning, update it here.
   per store, found again by the tablet's identifier (`hardware_id`: Android ID, or
   the iPad's IDFV kept in the Keychain), so it keeps its UUID (`device_id`) and its
   6-digit **device code** across sign-ins and reinstalls. `frontend/lib/device.ts`,
-  `supabase/migrations/device-identity.sql`.
+  `database/migrations/device-identity.sql`.
 - **Owner**: the person who runs a company (the "Organization" in the owner portal
   flow doc). Signs in to the owner portal (`/owner`) to invite stores and follow
   their status, devices, credits and payments. One per company. `b2b_owners`,
@@ -28,7 +28,7 @@ these terms; when one changes meaning, update it here.
   manages one store. `b2b_store_invites`, `backend/lib/ownerStores.mjs`.
 - **Owner status**: a store as the owner sees it: invited, pending, active, low
   credits, expired, invite expired or deactivated. Computed only by the
-  `b2b_owner_stores` view (`supabase/migrations/owner-portal.sql`).
+  `b2b_owner_stores` view (`database/migrations/owner-portal.sql`).
 - **Embed partner**: a website that embeds Atelier (white-label iframe). Pays per AI
   call from its own pool. `companies` + `credit_ledger`, `backend/lib/credits.mjs`.
   (Not the same as a B2B company.)
@@ -47,7 +47,7 @@ these terms; when one changes meaning, update it here.
   suspended or revoked. Computed only in the database (`store_effective_status()`).
 - **Cancelled plan**: a store's paid plan marked not to continue
   (`b2b_stores.plan_cancelled_at`). It ends at the end of its cycle with no grace
-  days; a new plan payment clears it. `supabase/migrations/store-plan-controls.sql`.
+  days; a new plan payment clears it. `database/migrations/store-plan-controls.sql`.
 - **Paused store**: turned off by the store or its owner (`paused_at`): every AI
   feature is refused and its credits are on hold. Not a suspension: the cycle
   keeps running and plan credits still expire at its end.
@@ -56,7 +56,7 @@ these terms; when one changes meaning, update it here.
   already bought stay usable. Undone from the Premium page.
 - **Paused account (shopper)**: a shopper turned AI features off
   (`memberships.paused_at`). If still paused when a calendar month ends (India
-  time), the credits left expire. `supabase/migrations/member-plan-controls.sql`.
+  time), the credits left expire. `database/migrations/member-plan-controls.sql`.
 - **Reserved credits**: credits a store set aside for the last days of its cycle.
   Held (not spendable) until `b2b_reserve_release_days` before the cycle ends.
 - **Spendable credits**: what a try-on may spend now: usable credits minus held

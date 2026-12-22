@@ -87,4 +87,4 @@ Photos are processed ephemerally by Gemini for each AI feature but **stored** by
 - [ ] Web app deployed, so https://atelierbyquasar.in/delete-account opens
 - [ ] Cashfree production keys on the server (otherwise every purchase says payments aren't configured)
 - [ ] The two reviewer accounts work in a release build
-- [ ] The privacy policy names the providers the app uses on the day of review (it still says Supabase, with AWS as planned)
+- [ ] The privacy policy names the providers the app uses on the day of review (Amazon Web Services since the Dec 22, 2026 version)

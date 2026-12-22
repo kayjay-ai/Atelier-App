@@ -8,7 +8,7 @@ import { apiCall } from './api'
 // ─── This tablet's identity (B2B device tracking) ─────────────────────────────
 // Every store sign-in (and app start) looks the tablet up in b2b_devices by its
 // own identifier, so the same tablet keeps the same 6-digit device code across
-// sign-ins, app resets and reinstalls (supabase/migrations/device-identity.sql):
+// sign-ins, app resets and reinstalls (database/migrations/device-identity.sql):
 //   Android  the Android ID (same until a factory reset)
 //   iOS/iPad the IDFV, kept in the Keychain: iOS resets the IDFV once every
 //            app of ours is uninstalled, the Keychain entry survives that

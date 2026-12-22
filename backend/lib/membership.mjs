@@ -57,7 +57,7 @@ function shape(row) {
     freeCreditsUsed: !!row?.free_credits_used,
     // legacy field kept for older clients; premium is effectively unlimited.
     remaining: isPremium ? null : creditsBalance,
-    // Cancel and pause (supabase/migrations/member-plan-controls.sql).
+    // Cancel and pause (database/migrations/member-plan-controls.sql).
     /** Paused: AI features are off; credits left expire if still paused when the month ends. */
     paused,
     pausedAt: row?.paused_at ?? null,
@@ -75,7 +75,7 @@ export function nextMonthStartIst(now = Date.now()) {
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1) - IST_MS).toISOString()
 }
 
-// Columns added by supabase/migrations/credit-packs.sql. If that migration hasn't
+// Columns added by database/migrations/credit-packs.sql. If that migration hasn't
 // run, selecting them errors — degrade so nothing crashes.
 const CREDIT_COLS = 'plan, credits_balance, free_credits_used'
 const isMissingCreditCol = (msg) => !!msg && /credits_balance|free_credits_used|column .* does not exist|schema cache/i.test(msg)
@@ -138,7 +138,7 @@ export async function reserveTryOn(userId) {
   }
 }
 
-// ── Cancel and pause (supabase/migrations/member-plan-controls.sql) ─────────
+// ── Cancel and pause (database/migrations/member-plan-controls.sql) ─────────
 
 export const MEMBER_CONTROL_ACTIONS = ['cancel', 'undo_cancel', 'pause', 'resume']
 

@@ -6,7 +6,7 @@ import { storePaidNotice } from './storeNotify.mjs'
 
 // =============================================================================
 // B2B in-app payments — a store pays for a plan or a credit top-up through
-// Cashfree (supabase/migrations/b2b-payments.sql has the billing rules).
+// Cashfree (database/migrations/b2b-payments.sql has the billing rules).
 //
 // Trust model: the server decides WHAT is bought and for HOW MUCH (from the
 // b2b_plans / b2b_topup_packs tables) and writes it to b2b_payments, which no
@@ -57,7 +57,7 @@ export function termsConfig(apiBase) {
   return { url: `${apiBase.replace(/\/$/, '')}/legal/b2b-terms`, version: BUILTIN_TERMS_VERSION }
 }
 
-function db() {
+function requireDb() {
   const client = serviceDb()
   if (!client) throw new BillingError(503, 'Payments are not available right now.', 'no_database')
   return client
@@ -71,8 +71,8 @@ const STORE_COLS = 'store_id, store_name, company_id, status, subscription_plan,
   'b2b_companies(status, company_name, brand_name, primary_contact, manager_email)'
 
 /** The store row; `noMigration` is true when b2b-payments.sql hasn't been applied. */
-async function loadStore(supabase, storeId) {
-  const query = (cols) => supabase.from('b2b_stores').select(cols).eq('store_id', storeId).maybeSingle()
+async function loadStore(db, storeId) {
+  const query = (cols) => db.from('b2b_stores').select(cols).eq('store_id', storeId).maybeSingle()
   let noMigration = false
   let { data, error } = await query(`${STORE_COLS}, topup_credits, activated_at`)
   if (error && isMissingSchema(error)) {
@@ -85,7 +85,7 @@ async function loadStore(supabase, storeId) {
   // migration. The cancel / pause / reserve columns need store-plan-controls.sql.
   let credits = null
   if (!noMigration) {
-    const view = (cols) => supabase.from('b2b_store_credits').select(cols).eq('store_id', storeId).maybeSingle()
+    const view = (cols) => db.from('b2b_store_credits').select(cols).eq('store_id', storeId).maybeSingle()
     let { data: c, error: cErr } = await view(`${CREDIT_COLS}, ${CONTROL_COLS}`)
     if (cErr && isMissingSchema(cErr)) ({ data: c, error: cErr } = await view(CREDIT_COLS))
     if (cErr && !isMissingSchema(cErr)) throw cErr
@@ -103,17 +103,17 @@ export function settingNumber(v, fallback) {
   return v != null && v !== '' && Number.isFinite(n) ? n : fallback
 }
 
-async function loadCatalog(supabase, currentPlanId) {
-  const planQuery = (cols) => supabase.from('b2b_plans').select(cols).eq('active', true).order('price_inr')
+async function loadCatalog(db, currentPlanId) {
+  const planQuery = (cols) => db.from('b2b_plans').select(cols).eq('active', true).order('price_inr')
   const [plans, packs, current, grace, release] = await Promise.all([
     planQuery('id, name, price_inr, cycle, credits_included, topup_packs')
       .then((r) => (r.error && isMissingSchema(r.error) ? planQuery('id, name, price_inr, cycle, credits_included') : r)),
-    supabase.from('b2b_topup_packs').select('id, credits, price_inr').eq('active', true).order('credits'),
+    db.from('b2b_topup_packs').select('id, credits, price_inr').eq('active', true).order('credits'),
     currentPlanId
-      ? supabase.from('b2b_plans').select('id, name, price_inr, credits_included').eq('id', currentPlanId).maybeSingle()
+      ? db.from('b2b_plans').select('id, name, price_inr, credits_included').eq('id', currentPlanId).maybeSingle()
       : Promise.resolve({ data: null }),
-    supabase.from('app_settings').select('value').eq('key', 'b2b_grace_days').maybeSingle(),
-    supabase.from('app_settings').select('value').eq('key', 'b2b_reserve_release_days').maybeSingle(),
+    db.from('app_settings').select('value').eq('key', 'b2b_grace_days').maybeSingle(),
+    db.from('app_settings').select('value').eq('key', 'b2b_reserve_release_days').maybeSingle(),
   ])
   if (plans.error) throw plans.error
   if (packs.error && !isMissingSchema(packs.error)) throw packs.error
@@ -127,14 +127,14 @@ async function loadCatalog(supabase, currentPlanId) {
   }
 }
 
-// ── Top-ups (supabase/migrations/b2b-topup-rules.sql) ────────────────────────
+// ── Top-ups (database/migrations/b2b-topup-rules.sql) ────────────────────────
 // The rules live in store_topup_status(); apply_b2b_payment() re-checks them
 // when a payment arrives. Here: what the Plan & Credits screen shows, and the
 // check before an order is created.
 
 /** The store's top-up state from the database, or null before b2b-topup-rules.sql. */
-async function topupStatusOf(supabase, storeId) {
-  const { data, error } = await supabase.rpc('store_topup_status', { p_store_id: storeId })
+async function topupStatusOf(db, storeId) {
+  const { data, error } = await db.rpc('store_topup_status', { p_store_id: storeId })
   if (error) {
     if (isMissingSchema(error)) return null
     throw error
@@ -194,8 +194,8 @@ export function topupOptions({ packs, plans, status, blocked = null }) {
 }
 
 /** True when a suspended store was suspended because its plan or trial ran out (not by an admin). */
-export async function suspendedByExpiry(supabase, storeId) {
-  const { data, error } = await supabase.rpc('store_suspended_by_expiry', { p_store_id: storeId })
+export async function suspendedByExpiry(db, storeId) {
+  const { data, error } = await db.rpc('store_suspended_by_expiry', { p_store_id: storeId })
   if (error) {
     if (isMissingSchema(error)) return false
     throw error
@@ -257,8 +257,8 @@ function balances(store) {
   return { planCredits: total - topup, topupCredits: topup, totalCredits: total }
 }
 
-async function recentPayments(supabase, storeId) {
-  const { data, error } = await supabase
+async function recentPayments(db, storeId) {
+  const { data, error } = await db
     .from('b2b_payments')
     .select('order_id, kind, item_id, item_name, amount_inr, credits, status, created_at, paid_at')
     .eq('store_id', storeId).in('status', ['paid', 'failed', 'review'])
@@ -272,20 +272,20 @@ async function recentPayments(supabase, storeId) {
 
 /** Everything the Plan & Credits screen needs, for the signed-in store. */
 export async function billingOverview(storeId, { apiBase } = {}) {
-  const supabase = db()
-  const store = await loadStore(supabase, storeId)
+  const db = requireDb()
+  const store = await loadStore(db, storeId)
   const { autopayStatus, autopaySummary, autopayRequired } = await import('./autopay.mjs')
   const [catalog, byExpiry, payments, topupStatus, autopayRow, renewalCharge, mandateRequired] = await Promise.all([
-    loadCatalog(supabase, store.subscription_plan),
-    store.status === 'suspended' ? suspendedByExpiry(supabase, storeId) : false,
-    store.noMigration ? [] : recentPayments(supabase, storeId),
-    store.noMigration ? null : topupStatusOf(supabase, storeId),
+    loadCatalog(db, store.subscription_plan),
+    store.status === 'suspended' ? suspendedByExpiry(db, storeId) : false,
+    store.noMigration ? [] : recentPayments(db, storeId),
+    store.noMigration ? null : topupStatusOf(db, storeId),
     store.noMigration ? undefined : autopayStatus(storeId).catch((err) => {
       console.warn(`[Atelier] automatic renewal status of ${storeId} unavailable:`, err?.message)
       return undefined
     }),
-    store.noMigration ? null : renewalChargeOf(supabase, store),
-    store.noMigration ? false : autopayRequired(supabase).catch(() => true),
+    store.noMigration ? null : renewalChargeOf(db, store),
+    store.noMigration ? false : autopayRequired(db).catch(() => true),
   ])
   let { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus, renewalCharge)
   if (store.noMigration) {
@@ -350,12 +350,12 @@ export async function billingOverview(storeId, { apiBase } = {}) {
  * store never authorises a mandate for a plan it then can't pay for.
  */
 export async function checkPlanPurchase(storeId, planId) {
-  const supabase = db()
-  const store = await loadStore(supabase, storeId)
+  const db = requireDb()
+  const store = await loadStore(db, storeId)
   if (store.noMigration) throw new BillingError(503, 'Payments are not set up yet.', 'no_migration')
-  const catalog = await loadCatalog(supabase, store.subscription_plan)
-  const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(supabase, storeId) : false
-  const { plans } = eligibility(store, catalog, byExpiry, null, await renewalChargeOf(supabase, store))
+  const catalog = await loadCatalog(db, store.subscription_plan)
+  const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(db, storeId) : false
+  const { plans } = eligibility(store, catalog, byExpiry, null, await renewalChargeOf(db, store))
   const item = plans.find((p) => p.id === planId)
   if (!item) throw new BillingError(400, 'That option is no longer available.', 'unknown_item')
   if (!item.allowed) throw new BillingError(409, item.reason || 'That option is not available right now.', 'not_allowed')
@@ -363,9 +363,9 @@ export async function checkPlanPurchase(storeId, planId) {
 }
 
 /** This cycle's automatic renewal charge ({ order_id, status }), if one was raised and hasn't failed. */
-async function renewalChargeOf(supabase, store) {
+async function renewalChargeOf(db, store) {
   if (!store.renewal_at) return null
-  const { data, error } = await supabase.from('b2b_payments').select('order_id, status')
+  const { data, error } = await db.from('b2b_payments').select('order_id, status')
     .eq('store_id', store.store_id).eq('renews_cycle_end', store.renewal_at)
     .not('autopay_subscription_id', 'is', null).in('status', ['created', 'paid', 'review']).limit(1)
   if (error) {
@@ -375,7 +375,7 @@ async function renewalChargeOf(supabase, store) {
   return data?.[0] ?? null
 }
 
-// ── Cancel, pause and reserve (supabase/migrations/store-plan-controls.sql) ──
+// ── Cancel, pause and reserve (database/migrations/store-plan-controls.sql) ──
 // The rules live in store_plan_control() and consume_store_credit(); this only
 // says which buttons to offer and turns the database's refusals into messages.
 
@@ -417,10 +417,10 @@ function controlsOf(store, catalog) {
 
 /** The controls of one store (the owner portal's drawer). null before the migration. */
 export async function planControls(storeId) {
-  const supabase = db()
-  const store = await loadStore(supabase, storeId)
+  const db = requireDb()
+  const store = await loadStore(db, storeId)
   if (store.noMigration) return null
-  return controlsOf(store, await loadCatalog(supabase, store.subscription_plan))
+  return controlsOf(store, await loadCatalog(db, store.subscription_plan))
 }
 
 const PLAN_CONTROL_ERRORS = {
@@ -447,7 +447,7 @@ export async function setPlanControl(storeId, action, { credits = null, actor = 
     n = credits == null || credits === '' ? NaN : Number(credits)
     if (!Number.isInteger(n) || n < 0 || n > 10_000_000) throw new BillingError(400, PLAN_CONTROL_ERRORS.bad_credits[1], 'bad_credits')
   }
-  const { data, error } = await db().rpc('store_plan_control', {
+  const { data, error } = await requireDb().rpc('store_plan_control', {
     p_store_id: storeId, p_action: action, p_credits: n, p_actor: actor, p_actor_id: actorId ? String(actorId) : null,
   })
   if (error) {
@@ -489,13 +489,13 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
   if (kind !== 'plan' && kind !== 'topup') throw new BillingError(400, 'Unknown purchase.', 'bad_kind')
   if (typeof itemId !== 'string' || !itemId) throw new BillingError(400, 'Unknown purchase.', 'bad_item')
 
-  const supabase = db()
-  const store = await loadStore(supabase, storeId)
+  const db = requireDb()
+  const store = await loadStore(db, storeId)
   if (store.noMigration) throw new BillingError(503, 'Payments are not set up yet.', 'no_migration')
-  const catalog = await loadCatalog(supabase, store.subscription_plan)
-  const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(supabase, storeId) : false
-  const topupStatus = kind === 'topup' ? await topupStatusOf(supabase, storeId) : null
-  const renewalCharge = kind === 'plan' ? await renewalChargeOf(supabase, store) : null
+  const catalog = await loadCatalog(db, store.subscription_plan)
+  const byExpiry = store.status === 'suspended' ? await suspendedByExpiry(db, storeId) : false
+  const topupStatus = kind === 'topup' ? await topupStatusOf(db, storeId) : null
+  const renewalCharge = kind === 'plan' ? await renewalChargeOf(db, store) : null
   const { plans, packs } = eligibility(store, catalog, byExpiry, topupStatus, renewalCharge)
 
   const item = kind === 'plan' ? plans.find((p) => p.id === itemId) : packs.find((k) => k.id === itemId)
@@ -506,7 +506,7 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
   // Plans renew automatically: the mandate is authorised before the first payment.
   if (kind === 'plan') {
     const { requireMandateFor } = await import('./autopay.mjs')
-    await requireMandateFor(supabase, storeId, amount)
+    await requireMandateFor(db, storeId, amount)
   }
   const credits = kind === 'plan' ? item.credits_included : item.credits
   const itemName = kind === 'plan' ? `${item.name} plan (monthly)` : `${item.credits.toLocaleString('en-IN')} top-up credits`
@@ -515,13 +515,13 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
 
   // Record the order and the Terms acceptance BEFORE Cashfree knows about it, so
   // a payment can never arrive for an order we have no row for.
-  const { error: payErr } = await supabase.from('b2b_payments').insert({
+  const { error: payErr } = await db.from('b2b_payments').insert({
     order_id: orderId, store_id: storeId, company_id: store.company_id, user_id: user.id,
     kind, item_id: itemId, item_name: itemName, amount_inr: amount, base_amount_inr: base, gst_inr: gst,
     credits, terms_version: terms.version,
   })
   if (payErr) throw payErr
-  const { error: termsErr } = await supabase.from('b2b_terms_acceptances').insert({
+  const { error: termsErr } = await db.from('b2b_terms_acceptances').insert({
     store_id: storeId, user_id: user.id, terms_version: terms.version, terms_url: terms.url, order_id: orderId,
     ip: ip ? String(ip).slice(0, 64) : null, user_agent: userAgent ? String(userAgent).slice(0, 300) : null,
   })
@@ -546,10 +546,10 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
       returnUrl, notifyUrl, orderNote: `Atelier B2B — ${itemName}`,
     })
   } catch (err) {
-    await supabase.from('b2b_payments').update({ status: 'failed', result: { error: err.message } }).eq('order_id', orderId)
+    await db.from('b2b_payments').update({ status: 'failed', result: { error: err.message } }).eq('order_id', orderId)
     throw err
   }
-  await supabase.from('b2b_payments').update({ cf_order_id: order.cfOrderId ?? null }).eq('order_id', orderId)
+  await db.from('b2b_payments').update({ cf_order_id: order.cfOrderId ?? null }).eq('order_id', orderId)
 
   console.log(`[Atelier] b2b order ${orderId}: store ${storeId} ${kind} ${itemId} ₹${base} + GST ₹${gst} = ₹${amount} → +${credits} (${cashfreeMode()})`)
   const session = encodeURIComponent(order.paymentSessionId ?? '')
@@ -569,12 +569,12 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
 const PAY_COLS = 'order_id, store_id, kind, amount_inr, status, result, autopay_subscription_id, renews_cycle_end'
 
 export async function verifyAndApplyB2BOrder(orderId, { storeId } = {}) {
-  const supabase = db()
-  return applyVerified(supabase, orderId, { storeId })
+  const db = requireDb()
+  return applyVerified(db, orderId, { storeId })
 }
 
-async function applyVerified(supabase, orderId, { storeId }) {
-  const { data: pay, error } = await supabase
+async function applyVerified(db, orderId, { storeId }) {
+  const { data: pay, error } = await db
     .from('b2b_payments').select(PAY_COLS).eq('order_id', orderId).maybeSingle()
   if (error) {
     if (isMissingSchema(error)) throw new BillingError(404, 'Order not found.', 'unknown_order')
@@ -585,7 +585,7 @@ async function applyVerified(supabase, orderId, { storeId }) {
   if (pay.status === 'paid') return { status: 'paid', result: pay.result }
   // Held for Atelier to check by hand — don't re-fetch or re-log it every poll.
   if (pay.status === 'review') return { status: 'review', result: null }
-  if (pay.autopay_subscription_id) return applyRenewalCharge(supabase, pay)
+  if (pay.autopay_subscription_id) return applyRenewalCharge(db, pay)
 
   const order = await getOrder(orderId)
   const cfStatus = String(order.orderStatus || '').toUpperCase()
@@ -595,15 +595,15 @@ async function applyVerified(supabase, orderId, { storeId }) {
       // Never grant on a mismatch — hold it for manual review instead.
       console.error(`[Atelier] b2b order ${orderId}: AMOUNT MISMATCH paid=${order.orderAmount} ${currency} expected=${pay.amount_inr} INR — held for review`)
       const result = { error: 'amount_mismatch', paid: order.orderAmount, currency }
-      const { error: holdErr } = await supabase.from('b2b_payments')
+      const { error: holdErr } = await db.from('b2b_payments')
         .update({ status: 'review', result }).eq('order_id', orderId).eq('status', 'created')
       if (holdErr) {
         // Older b2b-payments.sql without the 'review' status: keep the evidence at least.
-        await supabase.from('b2b_payments').update({ result }).eq('order_id', orderId)
+        await db.from('b2b_payments').update({ result }).eq('order_id', orderId)
       }
       return { status: 'review', result: null }
     }
-    const r = await applyPaid(supabase, orderId)
+    const r = await applyPaid(db, orderId)
     // A plan paid by hand starts a new cycle: a renewal charge already raised
     // by automatic renewal would then charge twice, so it is cancelled.
     if (r.status === 'paid' && pay.kind === 'plan') {
@@ -614,15 +614,15 @@ async function applyVerified(supabase, orderId, { storeId }) {
     return r
   }
   if (cfStatus === 'EXPIRED' || cfStatus === 'TERMINATED') {
-    await supabase.from('b2b_payments').update({ status: 'failed' }).eq('order_id', orderId).eq('status', 'created')
+    await db.from('b2b_payments').update({ status: 'failed' }).eq('order_id', orderId).eq('status', 'created')
     return { status: 'failed', result: null }
   }
   return { status: 'pending', result: null }
 }
 
 /** apply_b2b_payment() for an order Cashfree confirmed paid (amount already checked). */
-async function applyPaid(supabase, orderId) {
-  const { data, error: applyErr } = await supabase.rpc('apply_b2b_payment', { p_order_id: orderId })
+async function applyPaid(db, orderId) {
+  const { data, error: applyErr } = await db.rpc('apply_b2b_payment', { p_order_id: orderId })
   if (applyErr) throw applyErr
   if (data?.held) {
     console.error(`[Atelier] b2b order ${orderId}: PAID but held for review`, JSON.stringify(data.result))
@@ -637,8 +637,8 @@ async function applyPaid(supabase, orderId) {
 }
 
 /** Hold a paid order for Atelier to check (and refund) by hand. */
-async function holdForReview(supabase, orderId, result) {
-  const { error } = await supabase.from('b2b_payments').update({ status: 'review', result }).eq('order_id', orderId).eq('status', 'created')
+async function holdForReview(db, orderId, result) {
+  const { error } = await db.from('b2b_payments').update({ status: 'review', result }).eq('order_id', orderId).eq('status', 'created')
   if (error) throw error
   return { status: 'review', result: null }
 }
@@ -649,25 +649,25 @@ async function holdForReview(supabase, orderId, result) {
  * A charge for a cycle the store has since renewed another way is held for a
  * refund instead of starting yet another cycle.
  */
-async function applyRenewalCharge(supabase, pay) {
+async function applyRenewalCharge(db, pay) {
   const charge = await getSubscriptionPayment(pay.autopay_subscription_id, pay.order_id)
   if (charge.status === 'SUCCESS') {
     if (paise(charge.amount) !== paise(pay.amount_inr)) {
       console.error(`[Atelier] b2b renewal ${pay.order_id}: AMOUNT MISMATCH paid=${charge.amount} expected=${pay.amount_inr} — held for review`)
-      return holdForReview(supabase, pay.order_id, { error: 'amount_mismatch', paid: charge.amount, currency: 'INR' })
+      return holdForReview(db, pay.order_id, { error: 'amount_mismatch', paid: charge.amount, currency: 'INR' })
     }
-    const { data: store, error } = await supabase.from('b2b_stores').select('renewal_at').eq('store_id', pay.store_id).maybeSingle()
+    const { data: store, error } = await db.from('b2b_stores').select('renewal_at').eq('store_id', pay.store_id).maybeSingle()
     if (error) throw error
     const current = store?.renewal_at ? Date.parse(store.renewal_at) : null
     const renews = pay.renews_cycle_end ? Date.parse(pay.renews_cycle_end) : null
     if (current && renews && current !== renews && current > Date.now()) {
       console.error(`[Atelier] b2b renewal ${pay.order_id}: the store already started another cycle — held for a refund`)
-      return holdForReview(supabase, pay.order_id, { error: 'cycle_changed', renews_cycle_end: pay.renews_cycle_end })
+      return holdForReview(db, pay.order_id, { error: 'cycle_changed', renews_cycle_end: pay.renews_cycle_end })
     }
-    return applyPaid(supabase, pay.order_id)
+    return applyPaid(db, pay.order_id)
   }
   if (charge.status === 'FAILED' || charge.status === 'CANCELLED') {
-    await supabase.from('b2b_payments').update({ status: 'failed', result: { error: charge.failureReason ?? charge.status.toLowerCase() } })
+    await db.from('b2b_payments').update({ status: 'failed', result: { error: charge.failureReason ?? charge.status.toLowerCase() } })
       .eq('order_id', pay.order_id).eq('status', 'created')
     return { status: 'failed', result: null }
   }
@@ -682,14 +682,14 @@ export const isB2BOrderId = (orderId) => typeof orderId === 'string' && orderId.
  * only. Best-effort; never throws.
  */
 export async function recordPaymentMethod(orderId, payment) {
-  const supabase = serviceDb()
-  if (!supabase || !isB2BOrderId(orderId) || !payment) return
+  const db = serviceDb()
+  if (!db || !isB2BOrderId(orderId) || !payment) return
   const group = typeof payment.payment_group === 'string' ? payment.payment_group.slice(0, 40) : null
   const card = payment.payment_method?.card?.card_number
   const last4 = typeof card === 'string' && /\d{4}$/.test(card) ? card.slice(-4) : null
   if (!group && !last4) return
   try {
-    const { error } = await supabase.from('b2b_payments')
+    const { error } = await db.from('b2b_payments')
       .update({ payment_method: group, method_last4: last4 }).eq('order_id', orderId)
     if (error && !isMissingSchema(error)) throw error
   } catch (err) {

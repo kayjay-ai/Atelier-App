@@ -72,7 +72,7 @@ router.get('/api/membership', async (req, res) => {
 // A shopper cancels (buying credits off; credits kept) or pauses the account
 // (AI features off; credits expire if still paused when the month ends).
 // Answers the membership, plus `expired` (credits removed on resume).
-// Rules: supabase/migrations/member-plan-controls.sql.
+// Rules: database/migrations/member-plan-controls.sql.
 // ---------------------------------------------------------------------------
 router.post('/api/membership/controls', async (req, res) => {
   const { user, store } = await callerOf(req)

@@ -39,7 +39,7 @@ export const PRICING = {
 }
 
 // The admin can rename and re-price the three plans in public.premium_plans
-// (supabase/migrations/b2c-app.sql). The table overrides PRICING above; when it
+// (database/migrations/b2c-app.sql). The table overrides PRICING above; when it
 // is missing or unreachable, PRICING is used unchanged. Cached for a minute.
 const CACHE_MS = 60_000
 let cache = { at: 0, options: null }

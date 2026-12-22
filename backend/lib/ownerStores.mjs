@@ -13,7 +13,7 @@ import {
 // The owner's stores: dashboard numbers, the store table and detail drawer,
 // Add Store (store + manager invite in one step) and the invite lifecycle.
 // Store status comes from the database view b2b_owner_stores
-// (supabase/migrations/owner-portal.sql) — never re-derived here. Every call
+// (database/migrations/owner-portal.sql) — never re-derived here. Every call
 // is scoped to the owner's organization: a store id from another company is
 // "not found".
 //
@@ -32,7 +32,7 @@ const NOT_SET_UP = 'The owner portal isn’t set up yet — contact Atelier supp
 const INVALID_INVITE = 'This invite is no longer valid. Ask the owner for a new one.'
 const IST_MS = 5.5 * 3_600_000
 
-function db() {
+function requireDb() {
   const client = serviceDb()
   if (!client) throw new OwnerError(503, 'no_database', 'The owner portal is not available right now.')
   return client
@@ -95,7 +95,7 @@ function toRow(r) {
 
 async function loadRows(companyId) {
   const [{ data, error }, removed] = await Promise.all([
-    db().from('b2b_owner_stores').select('*').eq('company_id', companyId),
+    requireDb().from('b2b_owner_stores').select('*').eq('company_id', companyId),
     removedStoreIds(companyId),
   ])
   check(error)
@@ -107,7 +107,7 @@ async function loadRows(companyId) {
  * records (b2b_owner_removed_stores). Empty until that migration is applied.
  */
 async function removedStoreIds(companyId) {
-  const { data, error } = await db().from('b2b_owner_removed_stores').select('store_id').eq('company_id', companyId)
+  const { data, error } = await requireDb().from('b2b_owner_removed_stores').select('store_id').eq('company_id', companyId)
   if (isMissingSchema(error)) return new Set()
   check(error)
   return new Set((data ?? []).map((r) => r.store_id))
@@ -118,7 +118,7 @@ async function rowFor(ctx, storeId) {
     throw new OwnerError(404, 'not_found', 'This store isn’t in your organization.')
   }
   const [{ data, error }, removed] = await Promise.all([
-    db().from('b2b_owner_stores').select('*').eq('company_id', ctx.company.company_id).eq('store_id', storeId).maybeSingle(),
+    requireDb().from('b2b_owner_stores').select('*').eq('company_id', ctx.company.company_id).eq('store_id', storeId).maybeSingle(),
     removedStoreIds(ctx.company.company_id),
   ])
   check(error)
@@ -133,7 +133,7 @@ function monthStartIso() {
 }
 
 async function usageSince(companyId, sinceIso, storeId = null) {
-  const { data, error } = await db().rpc('owner_credit_usage', { p_company_id: companyId, p_since: sinceIso, p_store_id: storeId })
+  const { data, error } = await requireDb().rpc('owner_credit_usage', { p_company_id: companyId, p_since: sinceIso, p_store_id: storeId })
   check(error)
   return data ?? []
 }
@@ -149,7 +149,7 @@ const pausable = (r) => !!r.activatedAt && r.status !== 'deactivated'
  */
 async function pausedStoreIds(storeIds) {
   if (!storeIds.length) return new Set()
-  const { data, error } = await db().from('b2b_store_credits').select('store_id').in('store_id', storeIds).eq('paused', true)
+  const { data, error } = await requireDb().from('b2b_store_credits').select('store_id').in('store_id', storeIds).eq('paused', true)
   if (isMissingSchema(error)) return null
   check(error)
   return new Set((data ?? []).map((r) => r.store_id))
@@ -261,13 +261,13 @@ const istDay = (ms) => new Date(ms + IST_MS).toISOString().slice(0, 10)
 
 export async function storeDetail(ctx, storeId) {
   const r = await rowFor(ctx, storeId)
-  const supabase = db()
+  const db = requireDb()
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
   const [devices, subs, pays, usage, controls] = await Promise.all([
-    supabase.from('b2b_devices').select('*').eq('store_id', storeId).order('last_seen', { ascending: false, nullsFirst: false }).limit(200),
-    supabase.from('b2b_subscriptions').select('plan_id, started_at, renewal_at, payment_ref, invoice_url')
+    db.from('b2b_devices').select('*').eq('store_id', storeId).order('last_seen', { ascending: false, nullsFirst: false }).limit(200),
+    db.from('b2b_subscriptions').select('plan_id, started_at, renewal_at, payment_ref, invoice_url')
       .eq('store_id', storeId).order('started_at', { ascending: false }).limit(100),
-    supabase.from('b2b_payments').select('*').eq('store_id', storeId).in('status', ['paid', 'failed', 'review'])
+    db.from('b2b_payments').select('*').eq('store_id', storeId).in('status', ['paid', 'failed', 'review'])
       .order('created_at', { ascending: false }).limit(100),
     usageSince(ctx.company.company_id, since, storeId),
     // Cancel / pause / reserve state; the drawer still opens if it can't be read.
@@ -388,12 +388,12 @@ export function validateStoreForm(input, ownerEmail) {
 
 /** Is this email already a login elsewhere on Atelier (another company's store, an owner, or an Atelier admin)? */
 async function emailTakenElsewhere(email, companyId) {
-  const supabase = db()
+  const db = requireDb()
   const [stores, owners, admins] = await Promise.all([
-    supabase.from('b2b_stores').select('store_id, company_id').ilike('store_email', ilikeExact(email)).limit(1),
-    supabase.from('b2b_companies').select('company_id').ilike('manager_email', ilikeExact(email)).limit(1),
+    db.from('b2b_stores').select('store_id, company_id').ilike('store_email', ilikeExact(email)).limit(1),
+    db.from('b2b_companies').select('company_id').ilike('manager_email', ilikeExact(email)).limit(1),
     // The admin dashboard's logins (a live-only table: tolerated when missing).
-    supabase.from('admins').select('id').ilike('email', ilikeExact(email)).limit(1),
+    db.from('admins').select('id').ilike('email', ilikeExact(email)).limit(1),
   ])
   check(stores.error)
   check(owners.error)
@@ -457,7 +457,7 @@ async function sendInviteEmail(ctx, invite, store, appBase) {
 
 /** Send (or re-send) an invite with a fresh link; the old link stops working. */
 async function issueInvite(ctx, store, { inviteId, managerName, managerEmail, managerPhone, note }, appBase) {
-  const supabase = db()
+  const db = requireDb()
   const nonce = newSecret(24)
   const now = new Date()
   const fields = {
@@ -466,18 +466,18 @@ async function issueInvite(ctx, store, { inviteId, managerName, managerEmail, ma
     sent_at: now.toISOString(), expires_at: new Date(now.getTime() + INVITE_MS).toISOString(),
   }
   const { data: invite, error } = inviteId
-    ? await supabase.from('b2b_store_invites').update(fields).eq('id', inviteId).select('*').single()
-    : await supabase.from('b2b_store_invites').insert({
+    ? await db.from('b2b_store_invites').update(fields).eq('id', inviteId).select('*').single()
+    : await db.from('b2b_store_invites').insert({
       ...fields, store_id: store.store_id, company_id: ctx.company.company_id, note: note || null, created_by: ctx.owner.owner_id,
     }).select('*').single()
   check(error)
   const sent = await sendInviteEmail(ctx, invite, store, appBase)
   const emailStatus = deliveryOf(sent)
   if (emailStatus !== 'sent') {
-    await supabase.from('b2b_store_invites').update({ email_status: emailStatus, email_error: sent.error?.slice(0, 300) ?? null }).eq('id', invite.id)
+    await db.from('b2b_store_invites').update({ email_status: emailStatus, email_error: sent.error?.slice(0, 300) ?? null }).eq('id', invite.id)
     if (emailStatus === 'failed') console.warn(`[Atelier] invite email for ${store.store_id} not delivered:`, sent.error)
   }
-  await supabase.from('b2b_stores').update({ invited_at: now.toISOString() }).eq('store_id', store.store_id)
+  await db.from('b2b_stores').update({ invited_at: now.toISOString() }).eq('store_id', store.store_id)
   return { inviteId: invite.id, emailStatus }
 }
 
@@ -503,15 +503,15 @@ export async function addStore(ctx, input, { appBase }) {
     throw new OwnerError(409, 'email_in_use', 'This email is already used by another Atelier account. Use a different one.', { fields: { managerEmail: 'Already used by another Atelier account.' } })
   }
 
-  const supabase = db()
+  const db = requireDb()
   let store = null
   for (let attempt = 0; attempt < 2 && !store; attempt++) {
-    const { data: storeId, error: idErr } = await supabase.rpc('owner_new_store_id', { p_company_id: ctx.company.company_id, p_city: v.city })
+    const { data: storeId, error: idErr } = await db.rpc('owner_new_store_id', { p_company_id: ctx.company.company_id, p_city: v.city })
     if (idErr && /company_code/.test(idErr.message)) {
       throw new OwnerError(409, 'no_company_code', 'Your organization has no store code yet — contact Atelier support.')
     }
     check(idErr)
-    const { data, error } = await supabase.from('b2b_stores').insert({
+    const { data, error } = await db.from('b2b_stores').insert({
       store_id: storeId, company_id: ctx.company.company_id, store_name: v.storeName, store_email: v.managerEmail,
       store_address: v.address || null, city: v.city, state: v.state, pincode: v.pincode || null,
       manager_name: v.managerName, manager_phone: v.phone, subscription_plan: null, invited_at: new Date().toISOString(),
@@ -533,7 +533,7 @@ export async function addStore(ctx, input, { appBase }) {
       managerName: v.managerName, managerEmail: v.managerEmail, managerPhone: v.phone, note: v.note,
     }, appBase)
   } catch (err) {
-    await supabase.from('b2b_stores').delete().eq('store_id', store.store_id).is('activated_at', null)
+    await db.from('b2b_stores').delete().eq('store_id', store.store_id).is('activated_at', null)
     throw err
   }
   await audit(auditCtx(ctx), 'invite_sent', store.store_id, { email: v.managerEmail, emailStatus: sent.emailStatus })
@@ -563,7 +563,7 @@ export async function inviteLink(ctx, storeId, { appBase }) {
   if (r.owner_status !== 'invited' || !r.invite_id) {
     throw new OwnerError(409, 'not_invited', 'There’s no open invite for this store. Resend it to get a new link.')
   }
-  const { data, error } = await db().from('b2b_store_invites').select('id, token_nonce').eq('id', r.invite_id).single()
+  const { data, error } = await requireDb().from('b2b_store_invites').select('id, token_nonce').eq('id', r.invite_id).single()
   check(error)
   return { url: inviteUrl(appBase, data.id, data.token_nonce), expiresAt: r.invite_expires_at }
 }
@@ -581,7 +581,7 @@ export async function changeInviteEmail(ctx, storeId, email, { appBase }) {
   if (await emailTakenElsewhere(e, ctx.company.company_id)) {
     throw new OwnerError(409, 'email_in_use', 'This email is already used by another Atelier account.', { fields: { managerEmail: 'Already used by another Atelier account.' } })
   }
-  const { error } = await db().from('b2b_stores').update({ store_email: e, updated_at: new Date().toISOString() })
+  const { error } = await requireDb().from('b2b_stores').update({ store_email: e, updated_at: new Date().toISOString() })
     .eq('store_id', storeId).is('activated_at', null)
   if (error?.code === '23505') throw new OwnerError(409, 'email_in_use', 'This email is already used by another Atelier account.')
   check(error)
@@ -599,9 +599,9 @@ export async function removeInvitedStore(ctx, storeId, { action }) {
   if (!allowed.includes(r.owner_status) || r.activated_at) {
     throw new OwnerError(409, 'not_invited', 'Only stores whose invite hasn’t been accepted can be removed.')
   }
-  const supabase = db()
-  if (r.invite_id) await supabase.from('b2b_store_invites').update({ status: 'revoked' }).eq('id', r.invite_id)
-  const { error } = await supabase.from('b2b_stores').delete().eq('store_id', storeId)
+  const db = requireDb()
+  if (r.invite_id) await db.from('b2b_store_invites').update({ status: 'revoked' }).eq('id', r.invite_id)
+  const { error } = await db.from('b2b_stores').delete().eq('store_id', storeId)
     .eq('company_id', ctx.company.company_id).is('activated_at', null)
   check(error)
   await audit(auditCtx(ctx), action === 'revoke' ? 'invite_revoked' : 'store_deleted', storeId, { name: r.store_name, email: r.manager_email })
@@ -614,13 +614,13 @@ export async function deactivateStore(ctx, storeId) {
   if (!['active', 'pending', 'low_credits', 'expired'].includes(r.owner_status)) {
     throw new OwnerError(409, 'cannot_deactivate', 'This store can’t be deactivated.')
   }
-  const supabase = db()
-  const { error } = await supabase.rpc('set_store_status', {
+  const db = requireDb()
+  const { error } = await db.rpc('set_store_status', {
     p_store_id: storeId, p_status: 'inactive', p_admin_id: null, p_note: `deactivated by owner ${ctx.owner.email}`, p_trial_ends_at: null,
   })
   check(error)
-  await supabase.from('b2b_stores').update({ deactivated_at: new Date().toISOString() }).eq('store_id', storeId)
-  const { data: devices } = await supabase.from('b2b_devices').update({ status: 'sign_out_requested' })
+  await db.from('b2b_stores').update({ deactivated_at: new Date().toISOString() }).eq('store_id', storeId)
+  const { data: devices } = await db.from('b2b_devices').update({ status: 'sign_out_requested' })
     .eq('store_id', storeId).eq('status', 'active').select('device_id')
   await audit(auditCtx(ctx), 'store_deactivated', storeId, {
     name: r.store_name, devicesSignedOut: devices?.length ?? 0, creditsFrozen: r.usable_credits,
@@ -631,19 +631,19 @@ export async function deactivateStore(ctx, storeId) {
 const PHOTO_BUCKET = 'customer-photos'
 
 /** Deletes a store's customer folders and their photos (as the daily expiry job does). */
-export async function deleteStoreFolders(supabase, storeId) {
-  const { data: folders, error } = await supabase.from('customer_folders').select('id').eq('store_id', storeId)
+export async function deleteStoreFolders(db, storeId) {
+  const { data: folders, error } = await db.from('customer_folders').select('id').eq('store_id', storeId)
   if (isMissingSchema(error)) return 0
   check(error)
   for (const f of folders ?? []) {
     const prefix = `${storeId}/${f.id}`
-    const { data: files, error: listErr } = await supabase.storage.from(PHOTO_BUCKET).list(prefix, { limit: 1000 })
+    const { data: files, error: listErr } = await db.storage.from(PHOTO_BUCKET).list(prefix, { limit: 1000 })
     if (listErr) throw listErr
     if (files?.length) {
-      const { error: rmErr } = await supabase.storage.from(PHOTO_BUCKET).remove(files.map((x) => `${prefix}/${x.name}`))
+      const { error: rmErr } = await db.storage.from(PHOTO_BUCKET).remove(files.map((x) => `${prefix}/${x.name}`))
       if (rmErr) throw rmErr
     }
-    const { error: delErr } = await supabase.from('customer_folders').delete().eq('id', f.id)
+    const { error: delErr } = await db.from('customer_folders').delete().eq('id', f.id)
     check(delErr)
   }
   return folders?.length ?? 0
@@ -661,15 +661,15 @@ export async function removeDeactivatedStore(ctx, storeId) {
   if (r.owner_status !== 'deactivated') {
     throw new OwnerError(409, 'not_deactivated', 'Deactivate the store before removing it.')
   }
-  const supabase = db()
-  const folders = await deleteStoreFolders(supabase, storeId)
+  const db = requireDb()
+  const folders = await deleteStoreFolders(db, storeId)
 
-  const { error: delErr } = await supabase.from('b2b_stores').delete()
+  const { error: delErr } = await db.from('b2b_stores').delete()
     .eq('store_id', storeId).eq('company_id', ctx.company.company_id).eq('status', 'inactive')
   let kept = false
   if (delErr) {
     if (delErr.code !== '23503') check(delErr) // 23503: payment / Terms records refer to it
-    const { error: hideErr } = await supabase.from('b2b_owner_removed_stores').upsert({
+    const { error: hideErr } = await db.from('b2b_owner_removed_stores').upsert({
       store_id: storeId, company_id: ctx.company.company_id, removed_by: ctx.owner.email,
     })
     if (isMissingSchema(hideErr)) {
@@ -687,7 +687,7 @@ export async function removeDeactivatedStore(ctx, storeId) {
 async function inviteForToken(token) {
   const id = inviteIdOf(token)
   if (!id) return null
-  const { data, error } = await db().from('b2b_store_invites')
+  const { data, error } = await requireDb().from('b2b_store_invites')
     .select('*, b2b_stores(store_id, store_name, city, store_email, activated_at, status, company_id), b2b_companies(company_name, brand_name)')
     .eq('id', id).maybeSingle()
   check(error)
@@ -806,8 +806,8 @@ export async function acceptInvite(token, { password, code = null }, { ip, user 
     }
   }
 
-  const supabase = db()
-  const { data: claimed, error: cErr } = await supabase.from('b2b_store_invites')
+  const db = requireDb()
+  const { data: claimed, error: cErr } = await db.from('b2b_store_invites')
     .update({ status: 'accepted', accepted_at: new Date().toISOString() }).eq('id', inv.id).eq('status', 'sent').select('id')
   check(cErr)
   if (!claimed?.length) throw new OwnerError(410, 'invalid_invite', INVALID_INVITE)
@@ -826,12 +826,12 @@ export async function acceptInvite(token, { password, code = null }, { ip, user 
       })
       if (error) throw error
     }
-    const { error: sErr } = await supabase.from('b2b_stores')
+    const { error: sErr } = await db.from('b2b_stores')
       .update({ activated_at: new Date().toISOString(), manager_name: inv.manager_name, updated_at: new Date().toISOString() })
       .eq('store_id', inv.store_id).is('activated_at', null)
     check(sErr)
   } catch (err) {
-    await supabase.from('b2b_store_invites').update({ status: 'sent', accepted_at: null }).eq('id', inv.id)
+    await db.from('b2b_store_invites').update({ status: 'sent', accepted_at: null }).eq('id', inv.id)
     throw err
   }
 

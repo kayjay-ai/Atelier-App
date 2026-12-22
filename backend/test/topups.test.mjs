@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { topupOptions, topupBlockMessage, TOPUPS_NOT_SET_UP } from '../lib/b2bBilling.mjs'
 
 // The rules themselves are in the database (store_topup_status() in
-// supabase/migrations/b2b-topup-rules.sql). These tests cover what the API
+// database/migrations/b2b-topup-rules.sql). These tests cover what the API
 // makes of its answer: which packs a plan offers, and what the store reads.
 
 const PACKS = [

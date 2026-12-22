@@ -115,7 +115,7 @@ export async function sendNotification({
   recipientType, recipientId, channels, template, trigger = 'auto', subject, body, sentBy = null, force = false,
 }) {
   const db = serviceDb()
-  if (!db) return { sent: false, reason: 'supabase_not_configured' }
+  if (!db) return { sent: false, reason: 'database_not_configured' }
   if (!['b2b_store', 'b2c_user'].includes(recipientType)) return { sent: false, reason: 'bad_recipient_type' }
   if (!TEMPLATES[template] && template !== 'custom') return { sent: false, reason: 'bad_template' }
 
