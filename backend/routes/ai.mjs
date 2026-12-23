@@ -1,7 +1,7 @@
 import express from 'express'
 import fs from 'fs'
 import path from 'path'
-import { TRYON_DIR } from '../lib/catalog.mjs'
+import { TRYON_DIR, catalogOrNull, catalogPromptLines, groundPicks } from '../lib/catalog.mjs'
 import { styleSystemPrompt, sizeSystemPrompt, sizeImageSystemPrompt, colorSystemPrompt, verdictSystemPrompt, paletteSystemPrompt } from '../lib/prompts.mjs'
 import { recommendSize } from '../lib/sizeHeuristic.mjs'
 import { STYLE_FALLBACK, COLOR_FALLBACK, ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
@@ -215,32 +215,43 @@ async function textFeature(req, res, { feature, validate, ask, fallback }) {
 }
 
 // ── Style ("Style me") ──────────────────────────────────────────────────────
-router.post('/api/style', (req, res) => textFeature(req, res, {
-  feature: 'style',
-  ask: ({ measurements, occasion, photoBase64 }) => askJson({
-    label: 'Style',
-    system: styleSystemPrompt(),
-    parts: [
-      ...(photoBase64 ? [imagePart(photoBase64)] : []),
-      {
-        text: `${measurementsLine(measurements, 'Measurements') ?? 'No measurements provided.'}
+// "picks" are products from Atelier's own catalog (backend/data/products.json),
+// so only Atelier's shoppers get them: an embed partner's customers shop the
+// partner's catalog, not ours. The model sees the catalog in the prompt, and
+// groundPicks keeps only real products, filled in from the catalog.
+const ownShopper = (req) => !embedSessionOf(req) && !creditContextFromBody(req.body || {}).companyId
+
+router.post('/api/style', (req, res) => {
+  const catalog = ownShopper(req) ? catalogOrNull() : null
+  return textFeature(req, res, {
+    feature: 'style',
+    ask: ({ measurements, occasion, photoBase64 }) => askJson({
+      label: 'Style',
+      system: styleSystemPrompt(catalog ? catalogPromptLines(catalog) : null),
+      parts: [
+        ...(photoBase64 ? [imagePart(photoBase64)] : []),
+        {
+          text: `${measurementsLine(measurements, 'Measurements') ?? 'No measurements provided.'}
 Occasion: ${occasion || 'everyday'}
 ${photoBase64 ? 'A photo of the client is attached — read their colouring and proportions directly from it.' : 'No photo provided — work from measurements alone.'}
 
 Please give me your stylist's read on what I should be wearing.`,
+        },
+      ],
+      accept: (d) => {
+        if (!d.archetype) return false
+        const { picks, dropped } = groundPicks(d.picks, catalog)
+        if (dropped.length) console.warn(`[Atelier] Style: dropped ${dropped.length} pick(s) not in the catalog: ${dropped.join(', ')}`)
+        d.picks = picks
+        if (Array.isArray(d.palettes)) {
+          d.palettes = d.palettes.map((p) => ({ ...p, colors: cleanSwatches(p?.colors) })).filter((p) => p.name && p.colors.length)
+        }
+        return true
       },
-    ],
-    accept: (d) => {
-      if (!d.archetype) return false
-      if (!Array.isArray(d.picks)) d.picks = []
-      if (Array.isArray(d.palettes)) {
-        d.palettes = d.palettes.map((p) => ({ ...p, colors: cleanSwatches(p?.colors) })).filter((p) => p.name && p.colors.length)
-      }
-      return true
-    },
-  }),
-  fallback: () => STYLE_FALLBACK,
-}))
+    }),
+    fallback: () => STYLE_FALLBACK,
+  })
+})
 
 // ── Colour analysis ─────────────────────────────────────────────────────────
 router.post('/api/color', (req, res) => textFeature(req, res, {
@@ -252,7 +263,7 @@ router.post('/api/color', (req, res) => textFeature(req, res, {
     parts: [imagePart(photoBase64), { text: 'Please analyse my colouring and recommend a palette.' }],
     accept: (d) => {
       if (!d.undertone) return false
-      if (!Array.isArray(d.picks)) d.picks = []
+      d.picks = [] // this prompt has no catalog, so any pick would be made up
       d.flatteringColors = cleanSwatches(d.flatteringColors)
       d.avoid = cleanSwatches(d.avoid)
       return d.flatteringColors.length > 0

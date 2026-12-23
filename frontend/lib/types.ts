@@ -143,7 +143,18 @@ export interface StyleResult extends AiFallbackFlags {
   lengths?: string[]
   patterns?: string[]
   outfits?: { name: string; pieces: string }[]
-  picks: any[]
+  /** Catalog products for this client; the server keeps only real ones (empty on older reports). */
+  picks: StylePick[]
+}
+
+/** One product the Style Assistant picked: name and category come from the catalog, not the model. */
+export interface StylePick {
+  id: string
+  name: string
+  category: string
+  /** One of the colours the product is made in, when the stylist named one. */
+  color?: string
+  why?: string
 }
 
 /** The saved "Style me" report (profiles.style_profile). */

@@ -18,7 +18,8 @@ import type { ColorSwatch, StyleReport } from '../../lib/types'
 // button on the charcoal stage → a saved report read from the profile photo,
 // in white cards: colours that suit / to avoid (with why), fits and
 // silhouettes to wear / avoid, necklines, lengths and patterns, archetype +
-// 3 outfit ideas. "Refresh my style" reruns it (e.g. after a new photo).
+// 3 outfit ideas, then up to 4 picks from the Atelier catalog (real products
+// only: the server checks them). "Refresh my style" reruns it (e.g. after a new photo).
 
 // The rings behind the button breathe slowly — the one ambient motion in the
 // app, and still for anyone who asked their device for less motion.
@@ -285,6 +286,21 @@ export default function StyleScreen() {
           </View>
         </ReportCard>
       )}
+
+      {!!style?.picks?.length && (
+        <ReportCard label="PICKED FOR YOU" heading="From the Atelier collection">
+          <View style={s.outfitGrid}>
+            {style.picks.map((p) => (
+              <View key={p.id} style={s.outfit} accessible
+                accessibilityLabel={`${p.name}, ${p.category}${p.color ? `, in ${p.color}` : ''}${p.why ? `. ${p.why}` : ''}`}>
+                <Text style={s.pickMeta}>{p.category}{p.color ? ` · ${p.color}` : ''}</Text>
+                <Text style={s.pickName}>{p.name}</Text>
+                {!!p.why && <Text style={s.bodySmall}>{p.why}</Text>}
+              </View>
+            ))}
+          </View>
+        </ReportCard>
+      )}
     </Page>
   )
 }
@@ -342,4 +358,6 @@ const s = themed(() => StyleSheet.create({
 
   outfitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.md },
   outfit:     { flexBasis: 180, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.lg, padding: Space.base, gap: Space.xs },
+  pickMeta:   { ...Typography.label, color: Colors.accentInk },
+  pickName:   { ...Typography.h3, color: Colors.text },
 }))
