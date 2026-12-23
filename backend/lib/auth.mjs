@@ -3,7 +3,7 @@ import {
   CognitoIdentityProviderClient,
   AdminCreateUserCommand, AdminSetUserPasswordCommand, AdminUpdateUserAttributesCommand,
   AdminInitiateAuthCommand, AdminUserGlobalSignOutCommand, AdminDisableUserCommand, AdminEnableUserCommand,
-  AdminDeleteUserCommand, AdminGetUserCommand, RevokeTokenCommand,
+  AdminDeleteUserCommand, AdminGetUserCommand, AdminLinkProviderForUserCommand, ListUsersCommand, RevokeTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider'
 import { CognitoJwtVerifier } from 'aws-jwt-verify'
 import { serviceDb } from './db.mjs'
@@ -17,6 +17,8 @@ import { serviceDb } from './db.mjs'
 //   recovery code → new password                         (forgot / change password)
 //   admin: createUser, updateUserById (password, confirm, ban), getUserById,
 //          deleteUser, signOutEverywhere
+//   Google (shoppers): Cognito's own Google sign-in (federation); the API
+//          swaps the code for tokens (signInWithGoogle, routes/auth.mjs)
 //
 // Each account is also a row in auth.users on RDS (database/rds/rds-compat.sql),
 // so the tables' links to auth.users, the signup triggers and auth.uid() in SQL
@@ -31,7 +33,9 @@ import { serviceDb } from './db.mjs'
 //
 // Env: COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID (an app client with no secret,
 // ALLOW_ADMIN_USER_PASSWORD_AUTH + ALLOW_REFRESH_TOKEN_AUTH, token revocation
-// on), AWS_REGION. AWS credentials: the API's key (AWS_ACCESS_KEY_ID /
+// on), AWS_REGION. Google also needs COGNITO_DOMAIN (the pool's domain, with
+// Google added as a provider and the code grant on the app client; see
+// signInWithGoogle). AWS credentials: the API's key (AWS_ACCESS_KEY_ID /
 // AWS_SECRET_ACCESS_KEY) or a local AWS profile.
 // =============================================================================
 
@@ -224,7 +228,7 @@ async function cognitoUser(username) {
   try {
     const out = await idp().send(new AdminGetUserCommand({ UserPoolId: poolId(), Username: username }))
     const attrs = Object.fromEntries((out.UserAttributes ?? []).map((a) => [a.Name, a.Value]))
-    return { sub: attrs.sub, email: attrs.email, verified: attrs.email_verified === 'true', enabled: out.Enabled !== false }
+    return { username: out.Username, sub: attrs.sub, email: attrs.email, verified: attrs.email_verified === 'true', enabled: out.Enabled !== false }
   } catch (err) {
     if (err?.name === 'UserNotFoundException') return null
     throw mapCognitoError(err)
@@ -248,6 +252,19 @@ async function ensureCognitoUser(email, password, { confirmed }) {
   return found.sub
 }
 
+/**
+ * The Cognito username an account signs in as, or null when it has no login.
+ * An email user's username is its email; a Google-only account's is Cognito's
+ * own ("google_…"), found by its sub.
+ */
+async function loginNameOf(row) {
+  if (!row?.cognito_sub) return null
+  const byEmail = row.email ? await cognitoUser(row.email) : null
+  if (byEmail?.sub === row.cognito_sub) return row.email
+  const out = await send(new ListUsersCommand({ UserPoolId: poolId(), Filter: `sub = "${row.cognito_sub.replace(/[^0-9a-f-]/gi, '')}"`, Limit: 1 }))
+  return out.Users?.[0]?.Username ?? null
+}
+
 // ── emailed codes (auth_email_codes) ─────────────────────────────────────────
 
 const CODE_TTL_MIN = 60
@@ -261,6 +278,31 @@ function codeSecret() {
 }
 const hashCode = (email, purpose, code) =>
   crypto.createHmac('sha256', codeSecret()).update(`${purpose}:${normEmail(email)}:${code}`).digest('hex')
+
+// Short-lived sign-in state the API hands out and takes back (the Google flow's
+// cookie and its handoff to the app): encrypted and authenticated, so it can't
+// be read or changed on the way.
+const sealKey = () => crypto.createHash('sha256').update(`atelier-signin-seal:${codeSecret()}`).digest()
+
+export function seal(value) {
+  const iv = crypto.randomBytes(12)
+  const cipher = crypto.createCipheriv('aes-256-gcm', sealKey(), iv)
+  const body = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()])
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url')
+}
+
+/** The sealed value, or null when it is missing, changed or not ours. */
+export function unseal(text) {
+  try {
+    const raw = Buffer.from(String(text ?? ''), 'base64url')
+    if (raw.length < 29) return null
+    const decipher = crypto.createDecipheriv('aes-256-gcm', sealKey(), raw.subarray(0, 12))
+    decipher.setAuthTag(raw.subarray(12, 28))
+    return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'))
+  } catch {
+    return null
+  }
+}
 
 /** A new 6-digit code for this email and purpose; older unused ones stop working. */
 export async function issueCode(email, purpose) {
@@ -360,8 +402,8 @@ export async function revoke(refreshToken) {
 export async function signOutEverywhere(userId) {
   if (!userId || !authConfigured()) return
   try {
-    const row = await userById(userId)
-    if (row?.cognito_sub) await idp().send(new AdminUserGlobalSignOutCommand({ UserPoolId: poolId(), Username: row.email }))
+    const login = await loginNameOf(await userById(userId))
+    if (login) await idp().send(new AdminUserGlobalSignOutCommand({ UserPoolId: poolId(), Username: login }))
   } catch (err) {
     if (err?.name !== 'UserNotFoundException') console.warn('[Atelier] global sign-out failed:', err?.name, err?.message)
   }
@@ -424,6 +466,170 @@ export async function resetPasswordWithCode(email, code, password) {
   return signInWithPassword(e, password)
 }
 
+// ── Google (shoppers) ────────────────────────────────────────────────────────
+//
+// Cognito does the Google part (Google is a provider on the pool, the app client
+// has the authorization-code grant with PKCE and the scopes openid, email and
+// profile, and the API's /api/auth/google/callback is its callback URL). The
+// browser goes API → Cognito → Google → Cognito → API, and the API swaps the
+// code for the user's Cognito tokens here.
+//
+// The first Google sign-in makes a Cognito user of its own ("google_…").
+//   • No account with that email: a new shopper account, id = that user's sub.
+//   • An account with an email login (password): Google is linked to that login
+//     (AdminLinkProviderForUser) and the browser goes round once more, so the
+//     tokens are the email login's and the account stays one account.
+//   • An account with no login yet (made before the move to AWS): Google
+//     becomes its login.
+// Google has proven the email in every case. A password set on an unconfirmed
+// sign-up is replaced first: someone else may have typed that email.
+
+const cognitoDomain = () => (process.env.COGNITO_DOMAIN || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')
+
+/** True when "Continue with Google" can work (Cognito and its domain set). */
+export function googleConfigured() {
+  return authConfigured() && !!cognitoDomain()
+}
+
+/** Where the browser starts: Cognito's authorize page, straight on to Google. */
+export function googleAuthorizeUrl({ redirectUri, state, codeChallenge }) {
+  const q = new URLSearchParams({
+    response_type: 'code', client_id: clientId(), redirect_uri: redirectUri,
+    identity_provider: 'Google', scope: 'openid email profile',
+    state, code_challenge: codeChallenge, code_challenge_method: 'S256',
+  })
+  return `https://${cognitoDomain()}/oauth2/authorize?${q}`
+}
+
+let idVerifier = null
+let idVerifierFor = ''
+function idTokenVerifier() {
+  const key = `${poolId()}|${clientId()}`
+  if (!idVerifier || idVerifierFor !== key) {
+    idVerifier = CognitoJwtVerifier.create({ userPoolId: poolId(), tokenUse: 'id', clientId: clientId() })
+    idVerifierFor = key
+  }
+  return idVerifier
+}
+
+const googleFailed = () => new AuthError(400, 'google_failed', 'Google sign-in didn’t finish. Try again.')
+
+async function exchangeCode({ code, redirectUri, codeVerifier }) {
+  let res
+  try {
+    res = await fetch(`https://${cognitoDomain()}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId(), code: String(code ?? ''), redirect_uri: redirectUri, code_verifier: codeVerifier }),
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch (err) {
+    console.error('[Atelier] Cognito token endpoint unreachable:', err?.message)
+    throw unavailable()
+  }
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok || !json.access_token || !json.id_token) {
+    console.warn(`[Atelier] Google code exchange failed (${res.status}): ${json.error ?? 'no tokens'}`)
+    throw googleFailed()
+  }
+  return { AccessToken: json.access_token, IdToken: json.id_token, RefreshToken: json.refresh_token, ExpiresIn: json.expires_in }
+}
+
+/** Remove the Cognito user a first Google sign-in made (its tokens first). Best-effort. */
+async function dropGoogleUser(tokens, username) {
+  await revoke(tokens.RefreshToken)
+  try {
+    if (username) await idp().send(new AdminDeleteUserCommand({ UserPoolId: poolId(), Username: username }))
+  } catch (err) {
+    if (err?.name !== 'UserNotFoundException') console.warn('[Atelier] removing a Google login failed:', err?.name, err?.message)
+  }
+}
+
+/**
+ * Finish a Google sign-in from Cognito's callback code.
+ * allowEmail(email) says whether this email may sign in with Google (shoppers only).
+ * Returns { session } or { again: true } (linked to the email login: go round once more).
+ * Throws AuthError (google_failed, google_email_unverified, google_not_allowed, user_banned…).
+ */
+export async function signInWithGoogle({ code, redirectUri, codeVerifier, allowEmail }) {
+  if (!googleConfigured()) throw unavailable()
+  const tokens = await exchangeCode({ code, redirectUri, codeVerifier })
+  let id
+  try {
+    id = await idTokenVerifier().verify(tokens.IdToken)
+    await tokenVerifier().verify(tokens.AccessToken)
+  } catch (err) {
+    console.warn('[Atelier] Google sign-in tokens did not verify:', err?.message)
+    throw googleFailed()
+  }
+  const sub = id.sub
+  const email = normEmail(id.email)
+  const username = id['cognito:username']
+  const google = (Array.isArray(id.identities) ? id.identities : []).find((i) => /^google$/i.test(i?.providerName ?? ''))
+  let row = await userBySub(sub)
+  // Only a new Google login (not one already linked to an email login) is removed on a refusal.
+  const ownLogin = !!google && !row
+  const refuse = async (err) => {
+    if (ownLogin) await dropGoogleUser(tokens, username)
+    else await revoke(tokens.RefreshToken)
+    throw err
+  }
+
+  if (!email || !(id.email_verified === true || id.email_verified === 'true')) {
+    return refuse(new AuthError(400, 'google_email_unverified', 'Your Google account’s email isn’t verified. Sign in with your email and password instead.'))
+  }
+  const checkEmail = row?.email ?? email
+  if (!(await allowEmail(checkEmail))) {
+    return refuse(new AuthError(403, 'google_not_allowed', 'This email is a store or owner login. Sign in with its email and password.'))
+  }
+
+  if (!row) {
+    row = await userByEmail(email)
+    const emailLogin = row ? await cognitoUser(email) : null
+    if (row && emailLogin && emailLogin.sub !== sub) {
+      if (!google?.userId) return refuse(googleFailed())
+      if (!row.email_confirmed_at || !emailLogin.verified) {
+        // An unfinished sign-up: its password may not be this person's. Replace it
+        // (they can choose one later with "Forgot password?").
+        await send(new AdminSetUserPasswordCommand({
+          UserPoolId: poolId(), Username: emailLogin.username, Permanent: true,
+          Password: `${crypto.randomBytes(24).toString('base64url')}aA1!`,
+        }))
+        await db().query('update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now() where id = $1', [row.id])
+      }
+      if (!emailLogin.verified) {
+        await send(new AdminUpdateUserAttributesCommand({ UserPoolId: poolId(), Username: emailLogin.username, UserAttributes: [{ Name: 'email_verified', Value: 'true' }] }))
+      }
+      // Cognito links only a Google identity that has no user of its own.
+      await dropGoogleUser(tokens, username)
+      await send(new AdminLinkProviderForUserCommand({
+        UserPoolId: poolId(),
+        DestinationUser: { ProviderName: 'Cognito', ProviderAttributeValue: emailLogin.username },
+        SourceUser: { ProviderName: 'Google', ProviderAttributeName: 'Cognito_Subject', ProviderAttributeValue: String(google.userId) },
+      }))
+      await linkRow(row, emailLogin.sub)
+      return { again: true }
+    }
+    if (row) {
+      await linkRow(row, sub)
+      if (!row.email_confirmed_at) {
+        await db().query('update auth.users set email_confirmed_at = now(), updated_at = now() where id = $1 and email_confirmed_at is null', [row.id])
+      }
+    } else {
+      await saveUserRow({ id: sub, email, confirmed: true, metadata: id.name ? { name: String(id.name).slice(0, 120) } : null })
+    }
+    row = await userBySub(sub)
+    if (!row) throw unavailable()
+  }
+
+  if (row.banned_until && Date.parse(row.banned_until) > Date.now()) {
+    await revoke(tokens.RefreshToken)
+    throw new AuthError(400, 'user_banned', 'This login has been switched off. Contact support.')
+  }
+  db().query('update auth.users set last_sign_in_at = now() where id = $1', [row.id]).catch(() => {})
+  return { session: await toSession(tokens) }
+}
+
 // ── admin (server-side account management) ───────────────────────────────────
 
 const ok = (data) => ({ data, error: null })
@@ -453,16 +659,16 @@ export const authAdmin = {
       // Callers set a password only after the email is proven (owner or invite
       // code), so the Cognito user is made and linked here when missing.
       if (password) await accountWithLogin(row.email, password, { confirmed: !!confirm || !!row.email_confirmed_at })
-      else if (confirm && row.cognito_sub) {
-        await send(new AdminUpdateUserAttributesCommand({ UserPoolId: poolId(), Username: row.email, UserAttributes: [{ Name: 'email_verified', Value: 'true' }] }))
+      const login = (confirm || ban) ? await loginNameOf(password ? await userById(id) : row) : null
+      if (confirm && !password && login) {
+        await send(new AdminUpdateUserAttributesCommand({ UserPoolId: poolId(), Username: login, UserAttributes: [{ Name: 'email_verified', Value: 'true' }] }))
       }
       if (confirm) await db().query('update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where id = $1', [id])
-      const hasLogin = !!(password || row.cognito_sub)
       if (ban === 'none') {
-        if (hasLogin) await send(new AdminEnableUserCommand({ UserPoolId: poolId(), Username: row.email }))
+        if (login) await send(new AdminEnableUserCommand({ UserPoolId: poolId(), Username: login }))
         await db().query('update auth.users set banned_until = null where id = $1', [id])
       } else if (ban) {
-        if (hasLogin) await send(new AdminDisableUserCommand({ UserPoolId: poolId(), Username: row.email }))
+        if (login) await send(new AdminDisableUserCommand({ UserPoolId: poolId(), Username: login }))
         await db().query(`update auth.users set banned_until = now() + interval '100 years' where id = $1`, [id])
         await signOutEverywhere(id)
       }
@@ -487,10 +693,14 @@ export const authAdmin = {
   async deleteUser(id) {
     try {
       const row = await userById(id)
-      try {
-        if (row?.email) await idp().send(new AdminDeleteUserCommand({ UserPoolId: poolId(), Username: row.email }))
-      } catch (err) {
-        if (err?.name !== 'UserNotFoundException') throw mapCognitoError(err)
+      // Its own login (a Google-only account's too), and an email login that isn't linked yet.
+      const logins = new Set([await loginNameOf(row).catch(() => null), row?.email].filter(Boolean))
+      for (const login of logins) {
+        try {
+          await idp().send(new AdminDeleteUserCommand({ UserPoolId: poolId(), Username: login }))
+        } catch (err) {
+          if (err?.name !== 'UserNotFoundException') throw mapCognitoError(err)
+        }
       }
       await db().query('delete from auth.users where id = $1', [id])
       forgetCachedUser(id)

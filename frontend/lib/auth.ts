@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Platform } from 'react-native'
+import * as Crypto from 'expo-crypto'
+import * as Linking from 'expo-linking'
+import * as WebBrowser from 'expo-web-browser'
 
 // ─── Sign-in ──────────────────────────────────────────────────────────────────
 // The app's session, kept on the device and renewed through the Atelier API
@@ -10,6 +13,13 @@ import { Platform } from 'react-native'
 //   auth.getSession()  auth.onAuthStateChange(cb)  auth.signInWithPassword()
 //   auth.signUp()  auth.verifyOtp()  auth.resend()  auth.updateUser({ password })
 //   auth.setSession()  auth.signOut()
+//   auth.googleAvailable()  auth.signInWithGoogle()  auth.takeGoogleReturn() (web)
+//
+// Google (shoppers): the browser goes to the API, which sends it through
+// Google and back to atelier://auth (phone) or this site's /auth page (web)
+// with a one-time handoff after #. The handoff only works with a secret this
+// device made for that sign-in (kept in memory, or this tab's sessionStorage on
+// the web, which leaves the page and comes back).
 
 const BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787'
 const STORAGE_KEY = 'atelier.auth.session'
@@ -133,6 +143,42 @@ async function call<T>(path: string, body: unknown): Promise<T> {
   return json as T
 }
 
+// ── Google ───────────────────────────────────────────────────────────────────
+
+const GOOGLE_SECRET_KEY = 'atelier.auth.google'
+let googleOptions: Promise<boolean> | null = null
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+const base64url = (b64: string) => b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+/** The part after # as key → value (no URLSearchParams: React Native's can't read). */
+function hashParams(url: string): Record<string, string> {
+  const i = url.indexOf('#')
+  const out: Record<string, string> = {}
+  if (i < 0) return out
+  for (const pair of url.slice(i + 1).split('&')) {
+    const [k, v = ''] = pair.split('=')
+    try { if (k) out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' ')) } catch { /* bad escape */ }
+  }
+  return out
+}
+
+async function finishGoogle(url: string, verifier: string | null): Promise<Result<{ session: Session | null }>> {
+  const p = hashParams(url)
+  if (p.google_error) {
+    if (p.google_error === 'google_cancelled') return { data: { session: null }, error: null }
+    return { data: { session: null }, error: new AuthError(p.message || 'Google sign-in didn’t finish. Try again.', 400, p.google_error) }
+  }
+  if (!p.google || !verifier) return { data: { session: null }, error: new AuthError('Google sign-in didn’t finish. Try again.', 400, 'google_failed') }
+  try {
+    const { session } = await call<{ session: Session }>('/api/auth/google/finish', { handoff: p.google, verifier })
+    await setCurrent(session, 'SIGNED_IN')
+    return { data: { session }, error: null }
+  } catch (e) {
+    return { data: { session: null }, error: asAuthError(e) }
+  }
+}
+
 const asAuthError = (e: unknown) => (e instanceof AuthError ? e : new AuthError((e as Error)?.message ?? 'Something went wrong.', 0, null))
 
 async function refreshNow(s: Session): Promise<Session | null> {
@@ -250,6 +296,53 @@ export const auth = {
     } catch (e) {
       return { data: { session: null }, error: asAuthError(e) }
     }
+  },
+
+  /** Whether the API offers "Continue with Google" (asked once per app start). */
+  googleAvailable(): Promise<boolean> {
+    if (!googleOptions) {
+      googleOptions = fetch(`${BASE}/api/auth/options`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => j?.google === true)
+        .catch(() => { googleOptions = null; return false })
+    }
+    return googleOptions
+  },
+
+  /**
+   * Shoppers' Google sign-in. Phone: a browser sheet, then the session (or null
+   * when it was closed). Web: this page goes to Google and comes back to /auth,
+   * where takeGoogleReturn() finishes it.
+   */
+  async signInWithGoogle(): Promise<Result<{ session: Session | null }>> {
+    try {
+      const verifier = hex(Crypto.getRandomBytes(32))
+      const challenge = base64url(await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 }))
+      const back = Platform.OS === 'web' ? `${window.location.origin}/auth` : Linking.createURL('auth')
+      const start = `${BASE}/api/auth/google/start?to=${encodeURIComponent(back)}&challenge=${challenge}`
+      if (Platform.OS === 'web') {
+        window.sessionStorage.setItem(GOOGLE_SECRET_KEY, verifier)
+        window.location.assign(start)
+        return { data: { session: null }, error: null }
+      }
+      const result = await WebBrowser.openAuthSessionAsync(start, back)
+      if (result.type !== 'success') return { data: { session: null }, error: null } // closed
+      return finishGoogle(result.url, verifier)
+    } catch (e) {
+      return { data: { session: null }, error: asAuthError(e) }
+    }
+  },
+
+  /** Web: finish a Google sign-in this page came back from (null when it didn't). */
+  async takeGoogleReturn(): Promise<Result<{ session: Session | null }> | null> {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return null
+    const url = window.location.href
+    const p = hashParams(url)
+    if (!p.google && !p.google_error) return null
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    const verifier = window.sessionStorage.getItem(GOOGLE_SECRET_KEY)
+    window.sessionStorage.removeItem(GOOGLE_SECRET_KEY)
+    return finishGoogle(url, verifier)
   },
 
   /** Sign out on this device: the sign-in is ended on the server too. */

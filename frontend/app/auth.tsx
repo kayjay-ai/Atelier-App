@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, StyleSheet, type TextInput } from 'react-native'
+import { View, Text, StyleSheet, Platform, type TextInput } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { auth } from '../lib/auth'
 import { useAccountStore, homeFor, isCompanyLogin } from '../lib/account'
@@ -101,6 +101,17 @@ export default function AuthScreen() {
   // Reset: the code was accepted (we hold a recovery session), only the password is left.
   const [resetVerified, setResetVerified] = useState(false)
   const [resendIn, setResendIn] = useState(0)
+  // "Continue with Google": shoppers only, when the API offers it. Not on iPhone /
+  // iPad yet: Apple asks for Sign in with Apple wherever Google sign-in is offered.
+  const [googleOn, setGoogleOn] = useState(false)
+  const [googleLoading, setGoogleLoading] = useState(false)
+
+  useEffect(() => {
+    if (Platform.OS === 'ios') return
+    let live = true
+    auth.googleAvailable().then((on) => { if (live) setGoogleOn(on) })
+    return () => { live = false }
+  }, [])
 
   useEffect(() => {
     if (resendIn <= 0) return
@@ -129,6 +140,10 @@ export default function AuthScreen() {
     if (notice) setInfo(notice)
     ;(async () => {
       try {
+        // Web: back from Google (the page left for it and came back here).
+        const back = await auth.takeGoogleReturn()
+        if (back?.error) setError(back.error.message)
+        if (back?.data.session) { await enterApp({ as: 'personal' }); return }
         const { data: { session } } = await auth.getSession()
         if (session && await isOwnerSession()) { router.replace('/owner/home'); return }
         if (session) { await enterApp(); return }
@@ -182,7 +197,7 @@ export default function AuthScreen() {
         if (error) throw error
         if (data.session) { await enterApp({ as: 'personal', dob: dateOfBirth }); return } // email confirmation switched off
         setMode('verify')
-        setInfo(`We sent a verification code to ${email.trim()}.`)
+        setInfo(`We sent a verification code to ${email.trim()}. If this email already has an Atelier account (for example, made with Google), we’ve emailed you how to sign in instead.`)
       } else if (mode === 'forgot') {
         const target = email.trim()
         if (!looksLikeEmail(target)) throw new Error('Enter the email you sign in with.')
@@ -226,6 +241,21 @@ export default function AuthScreen() {
     }
   }
 
+  async function continueWithGoogle() {
+    setGoogleLoading(true)
+    setError(null)
+    setInfo(null)
+    try {
+      const { data, error } = await auth.signInWithGoogle()
+      if (error) throw error
+      if (data.session) await enterApp({ as: 'personal' })
+    } catch (e: any) {
+      setError(e?.message ?? 'Google sign-in didn’t finish. Try again.')
+    } finally {
+      setGoogleLoading(false)
+    }
+  }
+
   async function resendCode() {
     setError(null)
     const { error } = await auth.resend({ type: 'signup', email: email.trim() })
@@ -263,7 +293,8 @@ export default function AuthScreen() {
       : mode === 'signup'
         ? 'New accounts start with 3 free try-ons.'
         : 'Enter the code from the email to finish signing up.'
-  const busy = loading
+  const busy = loading || googleLoading
+  const showGoogle = googleOn && !company && entry
 
   return (
     <AuthFrame
@@ -281,13 +312,28 @@ export default function AuthScreen() {
         />
       ) : undefined}
     >
+      {showGoogle && (
+        <>
+          <PillButton
+            label="Continue with Google" icon="google" variant="outline" size="md"
+            onPress={continueWithGoogle} loading={googleLoading} disabled={busy}
+            style={{ marginTop: Space.lg }}
+          />
+          <View style={s.or} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={s.orLine} />
+            <Text style={s.orText}>or use your email</Text>
+            <View style={s.orLine} />
+          </View>
+        </>
+      )}
+
       {entry && (
         <>
           <Field
             label="Email" value={email} onChangeText={setEmail}
             placeholder={company ? 'store@yourcompany.com' : 'you@example.com'}
             keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email"
-            containerStyle={{ marginTop: Space.lg }}
+            containerStyle={{ marginTop: showGoogle ? 0 : Space.lg }}
           />
           <PasswordField
             label="Password" value={password} onChangeText={setPassword}
@@ -369,7 +415,7 @@ export default function AuthScreen() {
         label={mode === 'login' ? 'Sign in' : mode === 'signup' ? 'Create account'
           : mode === 'forgot' ? 'Send code' : mode === 'reset' ? 'Set new password' : 'Verify and continue'}
         onPress={submit} loading={loading} trailingIcon="arrowRight"
-        disabled={loading || ((mode === 'verify' || mode === 'reset') && code.length < 6) || (mode === 'reset' && !password)}
+        disabled={busy || ((mode === 'verify' || mode === 'reset') && code.length < 6) || (mode === 'reset' && !password)}
         style={{ marginTop: Space.lg }}
       />
 
@@ -405,6 +451,10 @@ const s = themed(() => StyleSheet.create({
   dobNeeded: { borderLeftWidth: 3, borderLeftColor: Colors.secondary, paddingLeft: Space.md },
   fieldHint: { ...Typography.caption, marginBottom: Space.xs },
   codeInput: { fontSize: 22, letterSpacing: 8, textAlign: 'center' },
+
+  or:     { flexDirection: 'row', alignItems: 'center', gap: Space.md, marginTop: Space.lg, marginBottom: Space.xs },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: Colors.border },
+  orText: { ...Typography.caption, color: Colors.textMuted },
 
   notice: { marginTop: Space.base },
   footer: { paddingVertical: Space.lg, alignItems: 'center' },

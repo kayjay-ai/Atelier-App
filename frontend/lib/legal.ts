@@ -1,5 +1,5 @@
 // ─── Legal: the Privacy Policy and the Customer Data Protection Terms ─────────
-// The published wording: the privacy policy effective Dec 22, 2026 and the
+// The published wording: the privacy policy effective Dec 23, 2026 (Google sign-in added) and the
 // Customer Data Protection Terms version 2026-12-22. That version names Amazon
 // Web Services (database, file storage, backups and sign-in) in place of
 // Supabase. The Dec 18 version before it added every AI feature that uses
@@ -65,7 +65,7 @@ export const PRIVACY_POLICY: LegalDoc = {
   path: LEGAL_PATHS.privacy,
   title: 'Atelier privacy policy',
   linkLabel: 'Privacy Policy',
-  effective: 'Dec 22, 2026',
+  effective: 'Dec 23, 2026',
   description: 'How NexoQuasar Innovates Private Limited uses, protects, keeps and deletes personal data in Atelier, how plans, credits and payments work, and how to exercise your privacy rights.',
   audience: 'For everyone who uses Atelier',
   intro: [
@@ -81,7 +81,7 @@ export const PRIVACY_POLICY: LegalDoc = {
       title: 'Information we use',
       blocks: [
         p('For try-on, we use the photo you choose and the selected product details. Upload only photos you have permission to share. Atelier asks you to confirm that you are 18 or older. Size and style tools use the measurements and preferences you enter and the related product information.'),
-        p('**App accounts.** If you use the Atelier app, we use your name, email address or phone number and login details to create and secure your account, and app activity and device information to run, support and secure the app.'),
+        p('**App accounts.** If you use the Atelier app, we use your name, email address or phone number and login details to create and secure your account, and app activity and device information to run, support and secure the app. If you choose to sign in with Google, Google shares your name and email address with us, and we use them only to create and sign you in to your Atelier account. We don’t receive your Google password.'),
         p('**Business accounts.** For businesses using Atelier, we use the names, work email addresses, roles and permissions of their team members, along with account references, product configuration, billing references and activity records.'),
         p('**Order measurement.** If a business enables order measurement and you permit analytics, Atelier can link fitting-room activity to that business’s orders or returns through a private session reference. These measurement records are kept for up to 90 days.'),
         p('**Consent.** In the Atelier app, we ask for your consent before processing your photos and measurements. You can withdraw it at any time by deleting your photos or contacting us. Withdrawing consent does not affect processing that took place before.'),

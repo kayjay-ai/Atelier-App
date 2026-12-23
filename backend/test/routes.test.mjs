@@ -43,6 +43,7 @@ const ROUTES = [
   // Sign-in on Cognito (routes/auth.mjs) and signed photo links (routes/files.mjs)
   'POST /api/auth/sign-up', 'POST /api/auth/verify', 'POST /api/auth/resend', 'POST /api/auth/sign-in', 'POST /api/auth/refresh',
   'POST /api/auth/sign-out', 'POST /api/auth/recovery/check', 'POST /api/auth/recovery/complete', 'GET /f/:token',
+  'GET /api/auth/options', 'GET /api/auth/google/start', 'GET /api/auth/google/callback', 'POST /api/auth/google/finish',
   // What the app read and wrote in the database directly (routes/appData.mjs)
   ...APP_DATA_ROUTES,
 ]
@@ -118,6 +119,38 @@ test('signed-in-only routes refuse anonymous callers', async () => {
   assert.equal((await post(app.url, '/api/account/photos/delete', {})).status, 401, 'delete my photos needs a sign-in')
   assert.equal((await post(app.url, '/api/account/consent', { adult: true, accept: true })).status, 401, 'consent needs a sign-in')
   assert.equal((await post(app.url, '/api/ai/report', { feature: 'tryon', reason: 'offensive' })).status, 401, 'reporting an AI result needs a sign-in')
+})
+
+test('Google sign-in: off without COGNITO_DOMAIN, only back to the app or web app, needs its cookie and secret', async () => {
+  assert.deepEqual((await get(app.url, '/api/auth/options')).body, { google: false })
+  const start = (q) => fetch(`${app.url}/api/auth/google/start?${new URLSearchParams(q)}`, { redirect: 'manual' })
+  const challenge = 'a'.repeat(43)
+  assert.equal((await start({ to: 'https://evil.example/auth', challenge })).status, 400, 'no open redirect')
+  assert.equal((await start({ to: 'atelier://elsewhere', challenge })).status, 400)
+  const off = await start({ to: 'atelier://auth', challenge })
+  assert.equal(off.status, 302)
+  assert.match(off.headers.get('location'), /^atelier:\/\/auth#google_error=auth_unavailable&message=/)
+  const noChallenge = await start({ to: 'atelier://auth' })
+  assert.match(noChallenge.headers.get('location'), /#google_error=google_failed/)
+  const cb = await fetch(`${app.url}/api/auth/google/callback?code=x&state=y`, { redirect: 'manual' })
+  assert.equal(cb.status, 400, 'no flow cookie: no redirect anywhere')
+  const fin = await post(app.url, '/api/auth/google/finish', { handoff: 'nope', verifier: 'x' })
+  assert.equal(fin.status, 400)
+  assert.equal(fin.body.code, 'google_failed')
+})
+
+test('Google sign-in: the handoff works only with the app secret, once', async () => {
+  const crypto = await import('node:crypto')
+  const { seal } = await import('../lib/auth.mjs')
+  const verifier = 'v'.repeat(43)
+  const ac = crypto.createHash('sha256').update(verifier).digest('base64url')
+  const handoff = seal({ rt: 'refresh', ac, exp: Date.now() + 60_000 })
+  assert.equal((await post(app.url, '/api/auth/google/finish', { handoff, verifier: 'w'.repeat(43) })).status, 400, 'wrong secret')
+  // Right secret: it gets as far as the refresh, which needs Cognito (not configured here).
+  assert.equal((await post(app.url, '/api/auth/google/finish', { handoff, verifier })).status, 503)
+  assert.equal((await post(app.url, '/api/auth/google/finish', { handoff, verifier })).status, 400, 'used once')
+  const old = seal({ rt: 'refresh', ac, exp: Date.now() - 1 })
+  assert.equal((await post(app.url, '/api/auth/google/finish', { handoff: old, verifier })).status, 400, 'expired')
 })
 
 test('password reset checks the email, then needs the database', async () => {

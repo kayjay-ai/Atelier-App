@@ -1,9 +1,12 @@
+import crypto from 'node:crypto'
 import express from 'express'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { sendEmail } from '../lib/email.mjs'
+import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import {
   AuthError, signUp, resendSignupCode, confirmSignup, signInWithPassword,
   refreshSession, revoke, checkCode, resetPasswordWithCode,
+  googleConfigured, googleAuthorizeUrl, signInWithGoogle, seal, unseal,
 } from '../lib/auth.mjs'
 
 // =============================================================================
@@ -19,6 +22,17 @@ import {
 //   POST /api/auth/recovery/check     { email, code }            → { ok: true }
 //   POST /api/auth/recovery/complete  { email, code, password }  → { session }
 //
+//   GET  /api/auth/options            → { google }  (show "Continue with Google"?)
+//   GET  /api/auth/google/start?to=&challenge=   browser → Cognito → Google
+//   GET  /api/auth/google/callback    Cognito's callback; back to `to` with
+//                                     #google=<handoff> or #google_error=<code>&message=
+//   POST /api/auth/google/finish      { handoff, verifier }      → { session }
+//
+// Google is for shoppers only: a store or owner login's email is refused.
+// `to` is the app (atelier://auth) or the web app's /auth page. The app makes a
+// secret (verifier) and sends only its SHA-256 (challenge) to start; the handoff
+// works once, for 3 minutes, and only with that secret, so a link caught on the
+// way back is no use to anyone else.
 // Recovery codes are emailed by POST /api/auth/password-reset (routes/account.mjs).
 // =============================================================================
 
@@ -71,6 +85,19 @@ async function emailSignupCode(email, code) {
   }
 }
 
+async function emailAccountExists(email) {
+  const base = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '')
+  const r = await sendEmail({
+    to: email, subject: 'You already have an Atelier account',
+    body: 'Someone, probably you, tried to create an Atelier account with this email. You already have one, so no new account was made.\n\n' +
+      'To get in, sign in on the Atelier sign-in page. If you made your account with Google, choose “Continue with Google”. ' +
+      'If you don’t remember your password, choose “Forgot password?” to set one.\n\n' +
+      'If this wasn’t you, you can ignore this email — nothing has changed.',
+    link: base ? { url: `${base}/auth`, label: 'Sign in to Atelier' } : null,
+  })
+  if (r.status !== 'sent' && r.status !== 'skipped') throw new Error(r.error ?? r.status)
+}
+
 router.post('/api/auth/sign-up', handle('sign-up', async (req) => {
   const email = emailOf(req)
   const password = passwordOf(req)
@@ -81,6 +108,10 @@ router.post('/api/auth/sign-up', handle('sign-up', async (req) => {
   if (codeSent && code) {
     allow('signup-resend', email, 1, RESEND_COOLDOWN_SEC * 1000) // starts the resend cooldown
     await emailSignupCode(email, code)
+  } else if (!codeSent && allow('signup-exists', email, 1, 15 * 60_000)) {
+    // Already an account (e.g. made with Google): tell the inbox's owner how to get in.
+    // The app's answer stays the same, so the form can't show who has an account.
+    await emailAccountExists(email).catch((err) => console.error('[Atelier] account-exists email not sent:', err?.message))
   }
   // The same answer whether or not the email already had an account.
   return { session: null, codeSent: true, resendInSec: RESEND_COOLDOWN_SEC }
@@ -144,4 +175,147 @@ router.post('/api/auth/recovery/complete', handle('password reset', async (req) 
   const password = passwordOf(req)
   limited('recovery-ip', clientIp(req), 30, 15 * 60_000)
   return { session: await resetPasswordWithCode(email, req.body?.code, password) }
+}))
+
+// ── Google (shoppers) ────────────────────────────────────────────────────────
+
+const GOOGLE_COOKIE = 'atelier_google'
+const GOOGLE_FLOW_MS = 10 * 60_000
+const HANDOFF_MS = 3 * 60_000
+const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('base64url')
+const dev = () => process.env.NODE_ENV !== 'production'
+
+const apiBase = (req) => (process.env.API_PUBLIC_URL || '').trim().replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+/** Registered in Cognito as the app client's callback URL. */
+const callbackUrl = (req) => `${apiBase(req)}/api/auth/google/callback`
+
+function webOrigins() {
+  const out = []
+  for (const s of [...(process.env.CORS_ALLOWED_ORIGINS || '').split(','), process.env.APP_PUBLIC_URL || '']) {
+    try { if (s.trim()) out.push(new URL(s.trim()).origin) } catch { /* not a URL */ }
+  }
+  return out
+}
+
+/** Where a Google sign-in may go back to, or null: the app, or the web app's /auth page. */
+export function returnTarget(raw) {
+  const to = String(raw ?? '')
+  if (!to || to.length > 300) return null
+  if (/^atelier:\/\/\/?auth$/.test(to)) return to
+  let u
+  try { u = new URL(to) } catch { return null }
+  if (u.search || u.hash || u.username || u.password) return null
+  if (dev() && u.protocol === 'exp:' && u.pathname.endsWith('/--/auth')) return to // Expo Go
+  if (u.pathname !== '/auth') return null
+  if (dev() && u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname)) return to
+  if (u.protocol === 'https:' && webOrigins().includes(u.origin)) return to
+  return null
+}
+
+function readCookie(req, name) {
+  for (const part of String(req.headers.cookie ?? '').split(';')) {
+    const [k, ...v] = part.trim().split('=')
+    if (k === name) return v.join('=')
+  }
+  return null
+}
+
+function setFlowCookie(res, value, maxAgeSec) {
+  res.setHeader('Set-Cookie', `${GOOGLE_COOKIE}=${value}; Path=/api/auth/google; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${dev() ? '' : '; Secure'}`)
+}
+
+/** Back to the app or web page, with the answer after # (never sent to a server or logged). */
+function backTo(res, to, params) {
+  res.setHeader('Cache-Control', 'no-store')
+  return res.redirect(302, `${to}#${new URLSearchParams(params)}`)
+}
+
+const flowExpired = (res) => res.status(400).type('text/plain; charset=utf-8')
+  .send('This Google sign-in took too long, or was opened in another browser. Go back to Atelier and try again.')
+
+function goToGoogle(req, res, { to, challenge, round }) {
+  const verifier = crypto.randomBytes(32).toString('base64url')
+  const state = crypto.randomBytes(16).toString('base64url')
+  setFlowCookie(res, seal({ s: state, v: verifier, to, ac: challenge, r: round, exp: Date.now() + GOOGLE_FLOW_MS }), GOOGLE_FLOW_MS / 1000)
+  res.setHeader('Cache-Control', 'no-store')
+  return res.redirect(302, googleAuthorizeUrl({ redirectUri: callbackUrl(req), state, codeChallenge: sha256(verifier) }))
+}
+
+const ilikeExact = (s) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+
+/** Shoppers only: not an organization owner's email, not a store login. */
+async function isShopperEmail(email) {
+  const db = serviceDb()
+  if (!db) throw new AuthError(503, 'auth_unavailable', 'Sign-in isn’t available right now. Try again in a few minutes.')
+  const { data: owner, error: ownerErr } = await db.from('b2b_owners').select('owner_id').ilike('email', ilikeExact(email)).limit(1).maybeSingle()
+  if (ownerErr && !isMissingSchema(ownerErr)) throw ownerErr
+  if (owner) return false
+  const { data: type, error } = await db.rpc('account_type_for_email', { p_email: email })
+  if (error) throw error
+  return type !== 'company'
+}
+
+// A handoff works once (per API process; it also expires in 3 minutes).
+const usedHandoffs = new Map()
+function useOnce(handoff, exp) {
+  const now = Date.now()
+  for (const [k, until] of usedHandoffs) if (until < now) usedHandoffs.delete(k)
+  const key = sha256(handoff)
+  if (usedHandoffs.has(key)) return false
+  usedHandoffs.set(key, exp)
+  return true
+}
+
+router.get('/api/auth/options', (_req, res) => {
+  res.json({ google: googleConfigured() })
+})
+
+router.get('/api/auth/google/start', (req, res) => {
+  const to = returnTarget(req.query.to)
+  if (!to) return res.status(400).type('text/plain; charset=utf-8').send('This sign-in link isn’t valid. Go back to Atelier and try again.')
+  const challenge = String(req.query.challenge ?? '')
+  if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) return backTo(res, to, { google_error: 'google_failed', message: 'Google sign-in didn’t start. Try again.' })
+  if (!allow('google-start-ip', clientIp(req), 30, 10 * 60_000)) {
+    return backTo(res, to, { google_error: 'over_request_rate_limit', message: 'Too many attempts — try again in a few minutes.' })
+  }
+  if (!googleConfigured()) return backTo(res, to, { google_error: 'auth_unavailable', message: 'Google sign-in isn’t available right now. Use your email and password.' })
+  return goToGoogle(req, res, { to, challenge, round: 0 })
+})
+
+router.get('/api/auth/google/callback', async (req, res) => {
+  const flow = unseal(readCookie(req, GOOGLE_COOKIE))
+  setFlowCookie(res, '', 0)
+  if (!flow || !(flow.exp > Date.now()) || !returnTarget(flow.to)) return flowExpired(res)
+  const to = flow.to
+  const failed = { google_error: 'google_failed', message: 'Google sign-in didn’t finish. Try again.' }
+  if (!req.query.state || req.query.state !== flow.s) return backTo(res, to, failed)
+  if (req.query.error) {
+    if (req.query.error === 'access_denied') return backTo(res, to, { google_error: 'google_cancelled', message: 'Google sign-in was cancelled.' })
+    console.warn(`[Atelier] Google sign-in came back with ${String(req.query.error).slice(0, 60)}: ${String(req.query.error_description ?? '').slice(0, 200)}`)
+    return backTo(res, to, failed)
+  }
+  try {
+    const out = await signInWithGoogle({ code: req.query.code, redirectUri: callbackUrl(req), codeVerifier: flow.v, allowEmail: isShopperEmail })
+    if (out.again) {
+      // Linked to the account's email login: once more through Cognito for that login's tokens.
+      if (flow.r >= 1) return backTo(res, to, failed)
+      return goToGoogle(req, res, { to, challenge: flow.ac, round: flow.r + 1 })
+    }
+    return backTo(res, to, { google: seal({ rt: out.session.refresh_token, ac: flow.ac, exp: Date.now() + HANDOFF_MS }) })
+  } catch (err) {
+    if (err instanceof AuthError) return backTo(res, to, { google_error: err.code, message: err.message })
+    console.error('[Atelier] Google sign-in failed:', err?.message)
+    return backTo(res, to, { google_error: 'auth_unavailable', message: 'Sign-in isn’t available right now. Try again in a few minutes.' })
+  }
+})
+
+router.post('/api/auth/google/finish', handle('Google sign-in', async (req) => {
+  limited('google-finish-ip', clientIp(req), 30, 10 * 60_000)
+  const handoff = String(req.body?.handoff ?? '')
+  const verifier = String(req.body?.verifier ?? '')
+  const h = unseal(handoff)
+  if (!h?.rt || !(h.exp > Date.now()) || !verifier || sha256(verifier) !== h.ac || !useOnce(handoff, h.exp)) {
+    throw new AuthError(400, 'google_failed', 'Google sign-in didn’t finish. Try again.')
+  }
+  return { session: await refreshSession(h.rt) }
 }))
