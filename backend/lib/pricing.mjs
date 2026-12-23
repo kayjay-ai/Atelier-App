@@ -10,6 +10,13 @@ import { serviceDb } from './db.mjs'
 // then buy more. Purchases ADD to the balance (packs stack). Nothing auto-renews.
 // =============================================================================
 
+/**
+ * Shopper prices include GST at this rate. Only used to split a price into its
+ * pre-tax and tax parts when a Cashfree payment is reported to Google Play
+ * (lib/alternativeBilling.mjs). Set it to 0 if Atelier does not charge GST.
+ */
+export const B2C_GST_INCLUDED_RATE = 0.18
+
 /** One-time free allowance for a new account (NOT monthly). */
 export const FREE_CREDITS = 3
 

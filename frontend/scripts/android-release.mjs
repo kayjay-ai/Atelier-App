@@ -8,7 +8,7 @@
 // The app's public settings come from .env.production (the live API).
 // Before each Play upload, raise android.versionCode in app.json.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +48,26 @@ const gradlew = join(root, 'android', process.platform === 'win32' ? 'gradlew.ba
 run(process.platform === 'win32' ? `"${gradlew}"` : gradlew, tasks, join(root, 'android'))
 
 const out = join(root, 'android', 'app', 'build', 'outputs')
+
+// R8 (app.json: enableMinifyInReleaseBuilds) renames classes; the mapping file
+// turns crash stack traces back into real names. android/ is regenerated on the
+// next build, so each release's mapping is kept outside it, by version code.
+// The .aab carries it too (BUNDLE-METADATA), and Play Console reads it from there;
+// upload this copy by hand (App bundle explorer → Downloads → ReTrace mapping file)
+// only if Play Console says one is missing.
+const appJson = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8')).expo
+const mapping = join(out, 'mapping', 'release', 'mapping.txt')
+let keptMapping = null
+if (existsSync(mapping)) {
+  const dir = join(homedir(), '.atelier', 'mappings', `${appJson.version}-${appJson.android.versionCode}`)
+  mkdirSync(dir, { recursive: true })
+  keptMapping = join(dir, 'mapping.txt')
+  copyFileSync(mapping, keptMapping)
+} else {
+  console.warn('\n⚠ No R8 mapping file was made (is enableMinifyInReleaseBuilds on in app.json?).')
+}
+
 console.log('\n✔ Built:')
 if (which !== 'apk') console.log(`  Play bundle: ${join(out, 'bundle', 'release', 'app-release.aab')}`)
 if (which !== 'aab') console.log(`  Tablet APK:  ${join(out, 'apk', 'release', 'app-release.apk')}`)
+if (keptMapping) console.log(`  R8 mapping:  ${keptMapping}  (versionCode ${appJson.android.versionCode})`)

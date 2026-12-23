@@ -4,6 +4,7 @@ import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } f
 import { reportNetworkFailure, reportNetworkOk } from './offline'
 import { awaitHeldTryOn } from './tryOnAttempt'
 import * as Crypto from 'expo-crypto'
+import { Platform } from 'react-native'
 
 const BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787'
 
@@ -262,6 +263,31 @@ export interface PricingPayload {
   options: PricingOption[]
   /** Whether the phone / tablet app may open checkout itself (missing on older servers = no). */
   appCheckout?: boolean
+  /** Selling through Google Play in the Android app (missing on older servers = no). */
+  play?: PlayInfo
+}
+
+/** The server's Google Play settings (backend/lib/playBilling.mjs playInfo). */
+export interface PlayInfo {
+  /** The server verifies Google Play purchases. Off = the Android app can't buy. */
+  enabled: boolean
+  /** Google's choice screen (Google Play or Cashfree) for users in India. */
+  userChoice: boolean
+  packageName: string
+  /** Google's names for India's states (asked before paying with Cashfree). */
+  states: string[]
+}
+
+/** A Google Play purchase the server checked (POST /api/payments/play/verify). */
+export interface PlayVerifyResult {
+  status: 'granted' | 'pending' | 'review' | 'cancelled'
+  credits?: number
+  membership: Membership | null
+}
+
+/** Ask the server to verify a credit pack bought through Google Play; it adds the credits once. */
+export function verifyPlayCreditPack(productId: string, purchaseToken: string): Promise<PlayVerifyResult> {
+  return post<PlayVerifyResult>('/api/payments/play/verify', { productId, purchaseToken })
 }
 
 export async function fetchPricing(): Promise<PricingPayload | null> {
@@ -275,11 +301,15 @@ export async function fetchPricing(): Promise<PricingPayload | null> {
 }
 
 /** Ask the server to create a Cashfree order for a purchase type. Secrets stay server-side. */
-export async function createPayment(type: PurchaseType, phone?: string, platform: 'web' | 'native' = 'web'): Promise<CreatePaymentResult> {
+export async function createPayment(
+  type: PurchaseType, phone?: string, platform: 'web' | 'native' = 'web',
+  /** Android: the token from Google Play's choice screen (the shopper chose Cashfree) and their state. */
+  choice?: { externalTransactionToken: string; state: string },
+): Promise<CreatePaymentResult> {
   const res = await netFetch(`${BASE}/api/payments/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-    body: JSON.stringify({ type, phone, platform }),
+    body: JSON.stringify({ type, phone, platform, ...(Platform.OS === 'android' ? { os: 'android' } : {}), ...(choice ?? {}) }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(errorText(body) || 'Could not start checkout.')
@@ -520,6 +550,8 @@ export interface B2BPlanOption {
   action: 'choose' | 'upgrade' | 'renew' | 'switch' | null
   allowed: boolean
   reason: string | null
+  /** Its Google Play subscription (Android). Missing on older servers. */
+  playProductId?: string
 }
 
 export interface B2BTopupPack {
@@ -534,6 +566,8 @@ export interface B2BTopupPack {
   onPlan?: boolean
   /** The plans that offer this pack, e.g. ['Pro', 'Business', 'Scale']. */
   availableOn?: string[]
+  /** Its Google Play product (Android). Missing on older servers. */
+  playProductId?: string
 }
 
 /**
@@ -593,6 +627,31 @@ export interface B2BBilling {
   controls?: B2BPlanControls | null
   /** Automatic renewal (b2b-autopay.sql). Missing on older servers. */
   autopay?: B2BAutopay | null
+  /** Selling through Google Play in the Android app. Missing on older servers. */
+  play?: PlayInfo
+  /** The store's plan when Google Play bills it. Missing on older servers. */
+  playPlan?: { productId: string; planId: string; autoRenewing: boolean; expiresAt: string | null } | null
+}
+
+/** What to buy through Google Play (POST /api/b2b/play/prepare). */
+export interface B2BPlayPrepare {
+  productId: string
+  productType: 'inapp' | 'subs'
+  basePlanId: string | null
+  /** Tag the purchase with these, so the server can tell whose it is. */
+  accountId: string
+  profileId: string
+  /** A plan change: the Google Play subscription it replaces, and how. */
+  replace: { oldProductId: string; purchaseToken: string; mode: 'charge-full-price' | 'deferred' } | null
+}
+
+export function prepareB2BPlayPurchase(payload: { kind: 'plan' | 'topup'; itemId: string; acceptTerms: boolean; termsVersion: string }): Promise<B2BPlayPrepare> {
+  return post<B2BPlayPrepare>('/api/b2b/play/prepare', payload)
+}
+
+/** Ask the server to verify a store purchase made through Google Play; it applies it once. */
+export function verifyB2BPlayPurchase(productId: string, purchaseToken: string): Promise<B2BPaymentStatus> {
+  return post<B2BPaymentStatus>('/api/b2b/play/verify', { productId, purchaseToken })
 }
 
 /**
@@ -706,8 +765,10 @@ export function createB2BOrder(payload: {
   acceptTerms: boolean
   termsVersion: string
   platform: 'web' | 'native'
+  /** Android: the token from Google Play's choice screen (the store chose Cashfree). */
+  externalTransactionToken?: string
 }): Promise<B2BOrder> {
-  return post<B2BOrder>('/api/b2b/payments', payload)
+  return post<B2BOrder>('/api/b2b/payments', { ...payload, ...(Platform.OS === 'android' ? { os: 'android' } : {}) })
 }
 
 /** Turn on automatic renewal for the current plan; the store then authorises the mandate at Cashfree. */

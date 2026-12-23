@@ -5,10 +5,13 @@ import { useAccountStore, usableCredits } from '../../lib/account'
 import { SUPPORT_EMAIL } from '../../lib/b2b'
 import { inr } from '../../lib/pricing'
 import {
-  apiCall, fetchB2BBilling, createB2BOrder, setB2BPlanControl, startB2BAutopay,
+  apiCall, fetchB2BBilling, createB2BOrder, setB2BPlanControl, startB2BAutopay, prepareB2BPlayPurchase, verifyB2BPlayPurchase,
   type B2BAutopay, type B2BBilling, type B2BPlanAction, type B2BPlanControls, type B2BPlanOption, type B2BTopupPack, type B2BPaymentStatus,
 } from '../../lib/api'
 import { openB2BCheckout, openB2BAutopay, confirmB2BPayment } from '../../lib/b2bCheckout'
+import {
+  buyOnPlay, connectPlay, finishPlayPurchase, openPlaySubscriptions, playProducts, playSupported, unfinishedPlayPurchases, type PlayProduct,
+} from '../../lib/playBilling'
 import { composeEmail } from '../../lib/emailChooser'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
@@ -31,6 +34,12 @@ import { LegalFooter } from '../../components/LegalFooter'
 //     used up, at most 2 a cycle (b2b-topup-rules.sql; the server decides);
 //   • every payment needs the Terms ticked;
 //   • prices are shown excl. GST; the store is charged price + 18% GST.
+// Android app: every purchase goes through Google Play (lib/playBilling): plans
+// are Google Play subscriptions (Google renews them; no Cashfree mandate),
+// top-ups one-time products. The server checks the rules first
+// (/api/b2b/play/prepare) and verifies each purchase with Google before
+// applying it. In India, Google's choice screen may offer Cashfree instead:
+// then the Cashfree steps below run as on the web, with Google's token.
 // The store can also cancel its plan, pause its plan credits (top-ups stay
 // usable) and reserve plan credits for the end of the cycle (ManagePlan below;
 // rules in store-plan-controls.sql and store-pause-plan-credits.sql).
@@ -79,6 +88,7 @@ type Notice = { tone: 'ok' | 'info' | 'error'; text: string }
 function noticeFor(st: B2BPaymentStatus): Notice {
   if (st.status === 'paid') {
     const r = st.result ?? {}
+    if (!r.kind) return { tone: 'ok', text: 'Payment received.' }
     return r.kind === 'topup'
       ? { tone: 'ok', text: `Payment received — ${Number(r.credits_added ?? 0).toLocaleString('en-IN')} top-up credits added.` }
       : { tone: 'ok', text: `Payment received — your plan is active until ${fmtDate((r.renewal_at as string) ?? null)}.` }
@@ -122,6 +132,9 @@ export default function PlanScreen() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [controlBusy, setControlBusy] = useState(false)
   const clientId = account?.type === 'b2b_company' ? account.client.id : null
+  // Android: sold through Google Play; prices and offer tokens come from Google Play.
+  const viaPlay = playSupported
+  const [playPrices, setPlayPrices] = useState<Record<string, PlayProduct> | null>(null)
 
   // Cancel / pause / reserve: the server answers with the refreshed billing.
   const control = useCallback(async (action: B2BPlanAction, done: string, credits?: number) => {
@@ -154,6 +167,38 @@ export default function PlanScreen() {
   }, [refresh, loadBilling, clientId])
 
   useFocusEffect(useCallback(() => { reloadAll() }, [reloadAll]))
+
+  const playOn = !!billing?.play?.enabled
+  const userChoice = !!billing?.play?.userChoice
+  const playIds = viaPlay && billing
+    ? [billing.plans.map((p) => p.playProductId).filter(Boolean).join(','), billing.packs.map((k) => k.playProductId).filter(Boolean).join(',')]
+    : null
+  const planIds = playIds?.[0] ?? ''
+  const packIds = playIds?.[1] ?? ''
+  useEffect(() => {
+    if (!viaPlay || !playOn) return
+    let live = true
+    connectPlay(userChoice).then(async (ok) => {
+      if (!ok) { if (live) setPlayPrices({}); return }
+      const [subs, inapp] = await Promise.all([
+        playProducts(planIds ? planIds.split(',') : [], 'subs'),
+        playProducts(packIds ? packIds.split(',') : [], 'in-app'),
+      ])
+      if (live) setPlayPrices({ ...subs, ...inapp })
+      // Purchases the app never handed to the server (closed mid-way): finish them now.
+      let applied = false
+      for (const p of await unfinishedPlayPurchases()) {
+        if (p.pending || !(p.productId.startsWith('store_topup_') || p.productId.startsWith('store_plan_'))) continue
+        const st = await verifyB2BPlayPurchase(p.productId, p.purchaseToken).catch(() => null)
+        if (st && (st.status === 'paid' || st.status === 'review')) {
+          await finishPlayPurchase(p, p.productId.startsWith('store_topup_'))
+          applied = applied || st.status === 'paid'
+        }
+      }
+      if (applied && live) reloadAll()
+    })
+    return () => { live = false }
+  }, [viaPlay, playOn, userChoice, planIds, packIds, reloadAll])
 
   // Web checkout returns here with ?order_id= — confirm it once.
   const confirmedReturn = useRef<string | null>(null)
@@ -249,6 +294,10 @@ export default function PlanScreen() {
   // Why payment can't start yet (shown in the confirm step), or null when it can.
   const setupProblem = !billing
       ? `${billingError ?? 'Billing is not available right now.'} Please try again later or contact Atelier support.`
+      : viaPlay && !billing.play?.enabled
+        ? 'Buying in the app isn’t available right now. Please try again later or contact Atelier support.'
+      : viaPlay
+        ? (billing.setup?.terms === false ? 'Buying isn’t switched on yet (the Terms & Conditions are not published). Contact Atelier support.' : null)
       : billing.setup?.database === false
         ? 'Online payment isn’t switched on yet (the billing database update hasn’t been applied). Contact Atelier support.'
       : !billing.setup?.cashfree
@@ -409,7 +458,27 @@ export default function PlanScreen() {
         )}
       </View>
 
-      {!!billing?.autopay && (
+      {!!billing?.playPlan && (
+        <View style={s.block}>
+          <SectionHeader title="Billed by Google Play" />
+          <Card>
+            <View style={s.controlRow}>
+              <Text style={[s.body, { flex: 1, minWidth: 220 }]}>
+                {billing.playPlan.autoRenewing
+                  ? `Your plan renews through Google Play${billing.playPlan.expiresAt ? ` on ${fmtDate(billing.playPlan.expiresAt)}` : ''}. Cancel it under Manage your plan, or in Google Play.`
+                  : `Cancelled in Google Play: your plan ends ${fmtDate(billing.playPlan.expiresAt)}. Resubscribe in Google Play to keep it.`}
+              </Text>
+              {viaPlay && (
+                <PillButton label="Manage in Google Play" size="sm" variant="outline"
+                  onPress={() => openPlaySubscriptions(billing.playPlan!.productId, billing.play?.packageName)} />
+              )}
+            </View>
+          </Card>
+        </View>
+      )}
+
+      {/* Cashfree automatic renewal: not on Android, where Google Play bills plans. */}
+      {!!billing?.autopay && !viaPlay && !billing.playPlan && (
         <AutoRenew autopay={billing.autopay} terms={billing.terms} planName={planName} onReturned={() => afterAutopay()} />
       )}
 
@@ -471,6 +540,8 @@ export default function PlanScreen() {
           setupProblem={setupProblem}
           credits={{ planCredits, topupCredits }}
           resumed={resumed}
+          viaPlay={viaPlay}
+          playPrices={playPrices}
           onBilling={setBilling}
           onClose={() => { setPurchase(null); setResumed(false) }}
           onDone={(n) => { setPurchase(null); setResumed(false); setNotice(n); reloadAll() }}
@@ -716,8 +787,11 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
 
 // ─── Confirm + Terms + pay ───────────────────────────────────────────────────
 
-function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, onBilling, onClose, onDone }: {
+function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, viaPlay = false, playPrices = null, onBilling, onClose, onDone }: {
   purchase: Purchase
+  /** Android: buy through Google Play (Cashfree only after Google's choice screen). */
+  viaPlay?: boolean
+  playPrices?: Record<string, PlayProduct> | null
   billing: B2BBilling | null
   /** Why payment can't start yet (Cashfree / Terms not set up), or null. */
   setupProblem: string | null
@@ -733,9 +807,14 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
   const [busy, setBusy] = useState<null | 'mandate' | 'paying' | 'confirming'>(null)
   const [mandateReady, setMandateReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Android: the token from Google's choice screen once the store picked Cashfree.
+  const [choiceToken, setChoiceToken] = useState<string | null>(null)
   const terms = billing?.terms ?? null
   const { planCredits, topupCredits } = credits
   const canPay = !setupProblem && !!terms
+  const playMode = viaPlay && !choiceToken
+  const playProductId = purchase.kind === 'plan' ? purchase.plan.playProductId : purchase.pack.playProductId
+  const playProduct = playProductId ? playPrices?.[playProductId] : undefined
 
   const isPlan = purchase.kind === 'plan'
   const title = isPlan ? `${purchase.plan.name} plan` : `${purchase.pack.credits.toLocaleString('en-IN')} top-up credits`
@@ -745,7 +824,7 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
 
   // Plans renew automatically: without a mandate covering this plan, step 1
   // sets one up (the server refuses the plan payment otherwise).
-  const ap = billing?.autopay
+  const ap = viaPlay && !choiceToken ? null : billing?.autopay
   const covered = !!ap?.authorised && (ap.maxAmountInr ?? 0) >= (isPlan ? purchase.plan.totalInr : 0)
   const needsMandate = isPlan && !!ap?.required && !covered && !mandateReady
   const twoSteps = isPlan && !!ap?.required && (!covered || mandateReady || !!resumed)
@@ -767,6 +846,7 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
           ? ['Plans above ₹15,000 renew through a bank mandate (eNACH): you approve it once with net banking or a debit card. It can take a few days for the bank to confirm; you can pay for this month meanwhile.']
           : []),
         ...(ap?.required && !covered && ap.authorised ? ['This replaces your current automatic renewal mandate.'] : []),
+        ...(playMode ? ['Renews automatically each month through Google Play until you cancel it (here, or in Google Play).'] : []),
       ]
     : [
         `Adds ${purchase.pack.credits.toLocaleString('en-IN')} credits that never expire.`,
@@ -806,6 +886,43 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
     }
   }
 
+  /** Android: the server checks the rules, then Google Play takes the payment, then the server verifies it. */
+  async function payOnPlay() {
+    setError(null)
+    if (!playProduct) { setError('This isn’t on Google Play yet. Please try again later or contact Atelier support.'); return }
+    setBusy('paying')
+    try {
+      const prep = await prepareB2BPlayPurchase({
+        kind: purchase.kind, itemId: isPlan ? purchase.plan.id : purchase.pack.id, acceptTerms: agreed, termsVersion: terms!.version,
+      })
+      const out = await buyOnPlay({
+        productId: prep.productId, type: prep.productType === 'subs' ? 'subs' : 'in-app',
+        accountId: prep.accountId, profileId: prep.profileId, offerToken: playProduct.offerToken, replace: prep.replace,
+      })
+      if (out.kind === 'cancelled') { setBusy(null); return }
+      if (out.kind === 'error') { setError(out.message); setBusy(null); return }
+      if (out.kind === 'alternative') {
+        // Cashfree chosen on Google's choice screen: the Cashfree steps follow, with this token.
+        setChoiceToken(out.token)
+        setBusy(null)
+        return
+      }
+      if (out.kind === 'pending' || out.purchase.pending) {
+        onDone({ tone: 'info', text: 'Google Play is waiting for the payment. It’s applied here as soon as it goes through.' })
+        return
+      }
+      setBusy('confirming')
+      const st = await verifyB2BPlayPurchase(prep.productId, out.purchase.purchaseToken)
+      if (st.status === 'paid' || st.status === 'review') await finishPlayPurchase(out.purchase, prep.productType !== 'subs')
+      onDone(prep.replace?.mode === 'deferred' && st.status === 'pending'
+        ? { tone: 'ok', text: 'Your plan changes when your current billing month ends.' }
+        : noticeFor(st))
+    } catch (e: any) {
+      setError(e?.message ?? 'Could not complete the purchase. Please try again.')
+      setBusy(null)
+    }
+  }
+
   async function pay() {
     setError(null)
     setBusy('paying')
@@ -816,6 +933,7 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
         acceptTerms: agreed,
         termsVersion: terms!.version,
         platform: Platform.OS === 'web' ? 'web' : 'native',
+        ...(choiceToken ? { externalTransactionToken: choiceToken } : {}),
       })
       try {
         await openB2BCheckout(order)
@@ -837,6 +955,12 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
           <View style={s.priceRow}><Text style={s.body}>Price</Text><Text style={s.body}>{inr(item.priceInr)}</Text></View>
           <View style={s.priceRow}><Text style={s.body}>GST{gstPct != null ? ` (${gstPct}%)` : ''}</Text><Text style={s.body}>{inr(item.gstInr)}</Text></View>
           <View style={[s.priceRow, s.priceTotal]}><Text style={s.bodyStrong}>Total</Text><Text style={s.sheetAmount}>{inr(item.totalInr)}</Text></View>
+          {playMode && (
+            <View style={s.priceRow}>
+              <Text style={s.bodySmall}>On Google Play</Text>
+              <Text style={s.bodySmall}>{playProduct?.displayPrice ?? (playPrices ? 'Not available yet' : 'Loading…')}</Text>
+            </View>
+          )}
         </View>
 
         <View style={s.effects}>
@@ -870,7 +994,15 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
         {!!setupProblem && <Notice tone="error" text={setupProblem} />}
         {!!error && <Notice tone="error" text={error} />}
 
-        {needsMandate ? (
+        {playMode ? (
+          <PillButton
+            icon={busy ? undefined : 'lock'}
+            label={busy === 'paying' ? 'Opening Google Play…' : busy === 'confirming' ? 'Confirming purchase…' : 'Continue to Google Play'}
+            loading={!!busy}
+            disabled={!agreed || !canPay || !!busy || !playProduct}
+            onPress={payOnPlay}
+          />
+        ) : needsMandate ? (
           <PillButton
             icon={busy ? undefined : 'lock'}
             label={busy === 'mandate' ? 'Opening Cashfree…' : 'Set up automatic renewal'}
@@ -887,7 +1019,7 @@ function ConfirmPurchase({ purchase, billing, setupProblem, credits, resumed, on
             onPress={pay}
           />
         )}
-        <Text style={s.secure}>Paid securely through Cashfree.</Text>
+        <Text style={s.secure}>{playMode ? 'Paid securely through Google Play.' : 'Paid securely through Cashfree.'}</Text>
       </ScrollView>
     </Sheet>
   )

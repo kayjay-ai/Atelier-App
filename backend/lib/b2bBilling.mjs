@@ -67,7 +67,7 @@ function requireDb() {
 // as switched off instead of failing.
 const NOT_SET_UP = 'Online payment isn’t switched on yet — contact Atelier support.'
 
-const STORE_COLS = 'store_id, store_name, company_id, status, subscription_plan, credits_balance, trial_ends_at, renewal_at, ' +
+const STORE_COLS = 'store_id, store_name, company_id, status, subscription_plan, credits_balance, trial_ends_at, renewal_at, state, ' +
   'b2b_companies(status, company_name, brand_name, primary_contact, manager_email)'
 
 /** The store row; `noMigration` is true when b2b-payments.sql hasn't been applied. */
@@ -293,8 +293,14 @@ export async function billingOverview(storeId, { apiBase } = {}) {
     packs = []
   }
   const terms = termsConfig(apiBase)
+  const playBilling = await import('./playBilling.mjs')
+  const [play, playPlan] = await Promise.all([playBilling.playInfo(), playBilling.playPlanOf(storeId)])
   return {
     enabled: cashfreeConfigured() && !!terms && !store.noMigration,
+    // Selling through Google Play in the Android app (lib/playBilling.mjs), and the
+    // store's plan when Google Play bills it ({ productId, autoRenewing, expiresAt }).
+    play: { ...play, enabled: play.enabled && !!terms && !store.noMigration },
+    playPlan,
     setup: { cashfree: cashfreeConfigured(), terms: !!terms, database: !store.noMigration },
     mode: cashfreeMode(),
     gstInclusive: false,
@@ -313,10 +319,12 @@ export async function billingOverview(storeId, { apiBase } = {}) {
       id: p.id, name: p.name, priceInr: p.price_inr, gstInr: withGst(p.price_inr).gst, totalInr: withGst(p.price_inr).total,
       cycle: p.cycle, credits: p.credits_included,
       current: p.id === store.subscription_plan, action: p.action, allowed: p.allowed, reason: p.reason,
+      playProductId: playBilling.playProductFor.storePlan(p.id),
     })),
     packs: packs.map((k) => ({
       id: k.id, credits: k.credits, priceInr: k.price_inr, gstInr: withGst(k.price_inr).gst, totalInr: withGst(k.price_inr).total,
       allowed: k.allowed, reason: k.reason, onPlan: k.onPlan, availableOn: k.availableOn,
+      playProductId: playBilling.playProductFor.storeTopup(k.id),
     })),
     // The top-up rules for this store (null before b2b-topup-rules.sql).
     topups: topupStatus && {
@@ -447,6 +455,11 @@ export async function setPlanControl(storeId, action, { credits = null, actor = 
     n = credits == null || credits === '' ? NaN : Number(credits)
     if (!Number.isInteger(n) || n < 0 || n > 10_000_000) throw new BillingError(400, PLAN_CONTROL_ERRORS.bad_credits[1], 'bad_credits')
   }
+  // A plan billed by Google Play is restarted in Google Play, not here.
+  const play = await import('./playBilling.mjs')
+  if (action === 'undo_cancel' && await play.playPlanCancelledInPlay(storeId)) {
+    throw new BillingError(409, 'This plan is billed by Google Play. To keep it, open Google Play → Payments & subscriptions → Subscriptions and resubscribe.', 'play_subscription')
+  }
   const { data, error } = await requireDb().rpc('store_plan_control', {
     p_store_id: storeId, p_action: action, p_credits: n, p_actor: actor, p_actor_id: actorId ? String(actorId) : null,
   })
@@ -463,6 +476,7 @@ export async function setPlanControl(storeId, action, { credits = null, actor = 
   if (action === 'cancel') {
     const { cancelAutopay } = await import('./autopay.mjs')
     await cancelAutopay(storeId, `plan cancelled by ${actor}`)
+    await play.cancelPlayPlan(storeId, `plan cancelled by ${actor}`)
   }
 }
 
@@ -479,16 +493,34 @@ function customerPhone(company) {
  * Create a Cashfree order for a plan or top-up. The item, price and credits are
  * looked up here — the client only names the item and confirms the Terms.
  */
-export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent }) {
-  if (!cashfreeConfigured()) throw new BillingError(503, 'Payments are not set up yet.', 'not_configured')
+/** The Terms the store must accept, checked against what the app sent. */
+export function requireTerms({ acceptTerms, termsVersion, apiBase }) {
   const terms = termsConfig(apiBase)
   if (!terms) throw new BillingError(503, 'Payments are not set up yet.', 'no_terms')
   if (acceptTerms !== true || termsVersion !== terms.version) {
     throw new BillingError(400, 'Please accept the Terms & Conditions to continue.', 'terms_required')
   }
+  return terms
+}
+
+/** Keep the store's acceptance of the Terms (with the order it was for, if any). */
+export async function recordTermsAcceptance(db, { storeId, user, terms, orderId = null, ip, userAgent }) {
+  const { error } = await db.from('b2b_terms_acceptances').insert({
+    store_id: storeId, user_id: user.id, terms_version: terms.version, terms_url: terms.url, order_id: orderId,
+    ip: ip ? String(ip).slice(0, 64) : null, user_agent: userAgent ? String(userAgent).slice(0, 300) : null,
+  })
+  if (error) throw error
+}
+
+/**
+ * The plan or top-up pack the store may buy now, with the same rules for every
+ * way of paying (Cashfree here, Google Play in lib/playBilling.mjs). Throws a
+ * BillingError saying why not.
+ * @returns {Promise<{ db, store, item: object }>}  item: the b2b_plans / b2b_topup_packs row
+ */
+export async function checkB2BPurchase(storeId, kind, itemId) {
   if (kind !== 'plan' && kind !== 'topup') throw new BillingError(400, 'Unknown purchase.', 'bad_kind')
   if (typeof itemId !== 'string' || !itemId) throw new BillingError(400, 'Unknown purchase.', 'bad_item')
-
   const db = requireDb()
   const store = await loadStore(db, storeId)
   if (store.noMigration) throw new BillingError(503, 'Payments are not set up yet.', 'no_migration')
@@ -501,6 +533,22 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
   const item = kind === 'plan' ? plans.find((p) => p.id === itemId) : packs.find((k) => k.id === itemId)
   if (!item) throw new BillingError(400, 'That option is no longer available.', 'unknown_item')
   if (!item.allowed) throw new BillingError(409, item.reason || 'That option is not available right now.', 'not_allowed')
+  return { db, store, item, catalog }
+}
+
+export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent, externalTransactionToken = null, os = null }) {
+  if (!cashfreeConfigured()) throw new BillingError(503, 'Payments are not set up yet.', 'not_configured')
+  const terms = requireTerms({ acceptTerms, termsVersion, apiBase })
+  // The Android app pays with Cashfree only after the store chose it on Google
+  // Play's choice screen (lib/alternativeBilling.mjs); otherwise it uses Google Play.
+  const { checkAppCashfree } = await import('./alternativeBilling.mjs')
+  checkAppCashfree({ os, platform, externalTransactionToken })
+  const { db, store, item } = await checkB2BPurchase(storeId, kind, itemId)
+  // A plan that renews through Google Play must not also be paid here.
+  const { playPlanRenewing } = await import('./playBilling.mjs')
+  if (kind === 'plan' && await playPlanRenewing(storeId)) {
+    throw new BillingError(409, 'Your plan renews through Google Play. Change it in the Atelier app on your Android tablet, or cancel it in Google Play first.', 'play_subscription')
+  }
 
   const { base, gst, total: amount } = withGst(item.price_inr)
   // Plans renew automatically: the mandate is authorised before the first payment.
@@ -521,11 +569,14 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
     credits, terms_version: terms.version,
   })
   if (payErr) throw payErr
-  const { error: termsErr } = await db.from('b2b_terms_acceptances').insert({
-    store_id: storeId, user_id: user.id, terms_version: terms.version, terms_url: terms.url, order_id: orderId,
-    ip: ip ? String(ip).slice(0, 64) : null, user_agent: userAgent ? String(userAgent).slice(0, 300) : null,
-  })
-  if (termsErr) throw termsErr
+  await recordTermsAcceptance(db, { storeId, user, terms, orderId, ip, userAgent })
+  if (externalTransactionToken) {
+    const { recordChoice } = await import('./alternativeBilling.mjs')
+    await recordChoice({
+      token: externalTransactionToken, orderId, itemKind: kind === 'plan' ? 'store_plan' : 'store_topup', itemId,
+      userId: user.id, storeId, preTaxInr: base, taxInr: gst, state: store.state,
+    })
+  }
 
   // The iPad / phone app pays on the web app's /pay pages, so Cashfree only has to
   // whitelist the web app's domain. Without APP_PUBLIC_URL (local dev) it falls
@@ -585,6 +636,9 @@ async function applyVerified(db, orderId, { storeId }) {
   if (pay.status === 'paid') return { status: 'paid', result: pay.result }
   // Held for Atelier to check by hand — don't re-fetch or re-log it every poll.
   if (pay.status === 'review') return { status: 'review', result: null }
+  // A Google Play order (lib/playBilling.mjs) is applied when Google confirms it;
+  // Cashfree has never heard of it.
+  if (isPlayOrderId(orderId)) return { status: pay.status === 'created' ? 'pending' : pay.status, result: pay.result ?? null }
   if (pay.autopay_subscription_id) return applyRenewalCharge(db, pay)
 
   const order = await getOrder(orderId)
@@ -620,6 +674,14 @@ async function applyVerified(db, orderId, { storeId }) {
   return { status: 'pending', result: null }
 }
 
+/** Store orders paid through Google Play: b2b_gp_<Google order id> (lib/playBilling.mjs). */
+export const isPlayOrderId = (orderId) => typeof orderId === 'string' && orderId.startsWith('b2b_gp_')
+
+/** apply_b2b_payment() for an order Google Play confirmed (lib/playBilling.mjs). */
+export async function applyB2BPayment(orderId) {
+  return applyPaid(requireDb(), orderId)
+}
+
 /** apply_b2b_payment() for an order Cashfree confirmed paid (amount already checked). */
 async function applyPaid(db, orderId) {
   const { data, error: applyErr } = await db.rpc('apply_b2b_payment', { p_order_id: orderId })
@@ -632,6 +694,12 @@ async function applyPaid(db, orderId) {
     console.log(`[Atelier] b2b order ${orderId}: applied`, JSON.stringify(data.result))
     onStorePaid(orderId) // the owner's feed: "Store A bought …"
     storePaidNotice(orderId) // the store's own feed: "Plus plan is active"
+    // Paid with Cashfree after choosing it on Google Play's choice screen (or a
+    // renewal of such a plan): reported to Google (lib/alternativeBilling.mjs).
+    if (!isPlayOrderId(orderId)) {
+      import('./alternativeBilling.mjs').then((m) => m.onStoreOrderPaid(orderId)).catch((err) =>
+        console.error(`[Atelier] b2b order ${orderId}: Google reporting step failed:`, err?.message))
+    }
   }
   return { status: 'paid', result: data?.result ?? null }
 }

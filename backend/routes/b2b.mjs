@@ -8,6 +8,7 @@ import {
   BillingError, billingOverview, createB2BOrder, setPlanControl, settingNumber, suspendedByExpiry, verifyAndApplyB2BOrder,
 } from '../lib/b2bBilling.mjs'
 import { startAutopay } from '../lib/autopay.mjs'
+import { prepareStorePurchase, verifyStorePurchase } from '../lib/payments.mjs'
 import { ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
@@ -207,12 +208,16 @@ router.post('/api/b2b/payments', async (req, res) => {
   if (!allow('b2b-pay-create', who.storeId, ORDERS_PER_HOUR, 3_600_000)) {
     return res.status(429).json({ error: 'Too many payment attempts — try again in a while.', code: 'too_many' })
   }
-  const { kind, itemId, acceptTerms, termsVersion, platform } = req.body || {}
+  const { kind, itemId, acceptTerms, termsVersion, platform, os, externalTransactionToken } = req.body || {}
   const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
   try {
     const order = await createB2BOrder({
       user: who.user, storeId: who.storeId, kind, itemId, acceptTerms, termsVersion,
       platform: platform === 'web' ? 'web' : 'native',
+      // Android builds that sell through Google Play: os, and the token from
+      // Google's choice screen when the store picked Cashfree (lib/alternativeBilling.mjs).
+      os: os === 'android' ? 'android' : null,
+      externalTransactionToken: externalTransactionToken ?? null,
       apiBase: publicApiBase(req),
       appBase: process.env.APP_PUBLIC_URL || req.headers.origin || 'http://localhost:8081',
       ip: fwd[fwd.length - 1] || req.socket?.remoteAddress,
@@ -250,6 +255,46 @@ router.post('/api/b2b/autopay', async (req, res) => {
     }))
   } catch (err) {
     return billingFailed(res, err, 'b2b automatic renewal')
+  }
+})
+
+// POST /api/b2b/play/prepare  { kind: 'plan'|'topup', itemId, acceptTerms, termsVersion }
+// Before buying through Google Play in the Android app: the same rules as a
+// Cashfree order, and the Terms. Answers the Google Play product to buy, the ids
+// to tag the purchase with, and for a plan change the subscription it replaces.
+router.post('/api/b2b/play/prepare', async (req, res) => {
+  const who = await requireStore(req, res)
+  if (!who) return
+  if (!allow('b2b-pay-create', who.storeId, ORDERS_PER_HOUR, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many payment attempts — try again in a while.', code: 'too_many' })
+  }
+  const { kind, itemId, acceptTerms, termsVersion } = req.body || {}
+  const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  try {
+    return res.json(await prepareStorePurchase({
+      user: who.user, storeId: who.storeId, kind, itemId, acceptTerms, termsVersion,
+      apiBase: publicApiBase(req), ip: fwd[fwd.length - 1] || req.socket?.remoteAddress, userAgent: req.headers['user-agent'],
+    }))
+  } catch (err) {
+    return billingFailed(res, err, 'b2b play prepare')
+  }
+})
+
+// POST /api/b2b/play/verify  { productId, purchaseToken } — a top-up or plan bought
+// through Google Play. The server asks Google and applies it once
+// (lib/playBilling.mjs). Answers like GET /api/b2b/payments/:orderId:
+// { status: paid | pending | review | failed, result }.
+router.post('/api/b2b/play/verify', async (req, res) => {
+  const who = await requireStore(req, res)
+  if (!who) return
+  if (!allow('b2b-play-verify', who.storeId, 60, 3_600_000)) {
+    return res.status(429).json({ error: 'Too many attempts — try again in a while.', code: 'too_many' })
+  }
+  try {
+    const r = await verifyStorePurchase({ userId: who.user.id, storeId: who.storeId, productId: req.body?.productId, purchaseToken: req.body?.purchaseToken })
+    return res.json({ status: r.status, result: r.result ?? null })
+  } catch (err) {
+    return billingFailed(res, err, 'b2b play verify')
   }
 })
 

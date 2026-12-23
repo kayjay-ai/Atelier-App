@@ -16,6 +16,7 @@
     "expo-dev-client": "~57.0.20",
     "expo-file-system": "~57.0.0",
     "expo-font": "~57.0.4",
+    "expo-iap": "^6.8.0",
     "expo-image-picker": "~57.0.20",
     "expo-linear-gradient": "~57.0.2",
     "expo-linking": "~57.0.13",

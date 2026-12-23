@@ -6,6 +6,8 @@ import { kindOf } from '../lib/payments.mjs'
 import { ownerSweep } from '../lib/ownerNotify.mjs'
 import { storeSweep } from '../lib/storeNotify.mjs'
 import { cancelOrphanMandates } from '../lib/autopay.mjs'
+import { reconcilePlay } from '../lib/playBilling.mjs'
+import { reportDue } from '../lib/alternativeBilling.mjs'
 
 // =============================================================================
 // Payment safety net. A paid order is normally applied by Cashfree's webhook or
@@ -81,13 +83,19 @@ if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.res
     .then(async () => {
       const r = await reconcilePayments()
       console.log('[Atelier] reconcile finished:', JSON.stringify(r))
+      // Google Play: missed renewals / pending purchases, and Cashfree payments made
+      // after Google's choice screen that still have to be reported to Google (24 hours).
+      const play = await reconcilePlay().catch((err) => ({ error: err?.message ?? String(err) }))
+      console.log('[Atelier] google play check finished:', JSON.stringify(play))
+      const reported = await reportDue().catch((err) => ({ error: err?.message ?? String(err) }))
+      console.log('[Atelier] google play reporting finished:', JSON.stringify(reported))
       const orphans = await cancelOrphanMandates().catch((err) => ({ error: err?.message ?? String(err) }))
       console.log('[Atelier] deleted stores\' mandates:', JSON.stringify(orphans))
       const owner = await ownerSweep().catch((err) => ({ error: err?.message ?? String(err) }))
       console.log('[Atelier] owner sweep finished:', JSON.stringify(owner))
       const store = await storeSweep().catch((err) => ({ error: err?.message ?? String(err) }))
       console.log('[Atelier] store sweep finished:', JSON.stringify(store))
-      process.exit(r.failed || orphans.error || owner.error || store.error ? 1 : 0)
+      process.exit(r.failed || play.error || reported.error || orphans.error || owner.error || store.error ? 1 : 0)
     })
     .catch((err) => { console.error(err); process.exit(1) })
 }

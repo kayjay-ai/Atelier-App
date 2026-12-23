@@ -77,6 +77,8 @@ export interface PricingOption {
   amountInr: number
   credits: number
   recommended?: boolean
+  /** Its Google Play product (Android). Missing on older servers. */
+  playProductId?: string
 }
 
 export interface Membership {

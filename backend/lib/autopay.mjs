@@ -205,6 +205,11 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
     throw new BillingError(400, 'Please accept the Terms & Conditions to continue.', 'terms_required')
   }
   const db = requireDb()
+  // A plan Google Play renews must not get a Cashfree mandate too (lib/playBilling.mjs).
+  const { playPlanRenewing } = await import('./playBilling.mjs')
+  if (await playPlanRenewing(storeId)) {
+    throw new BillingError(409, 'Your plan renews through Google Play. Change it in the Atelier app on your Android tablet, or cancel it in Google Play first.', 'play_subscription')
+  }
   const store = await loadStore(db, storeId)
   let row = await autopayRow(db, storeId)
   if (row === undefined) throw new BillingError(503, 'Automatic renewal isn’t switched on yet — contact Atelier support.', 'not_set_up')

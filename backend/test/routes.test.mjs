@@ -29,6 +29,8 @@ const ROUTES = [
   'POST /api/admin/prompt-test', 'GET /api/admin/prompt-tests/:id',
   // Raise a ticket (routes/support.mjs)
   'POST /api/support/tickets',
+  // Google Play Billing in the Android app (lib/playBilling.mjs)
+  'POST /api/payments/play/verify', 'POST /api/payments/google/rtdn', 'POST /api/b2b/play/prepare', 'POST /api/b2b/play/verify',
   // Owner portal + the store manager's invite link (routes/owner.mjs)
   'POST /api/owner/account/delete/code', 'POST /api/owner/account/delete', 'POST /api/owner/activate/verify', 'POST /api/owner/forgot', 'POST /api/owner/otp/resend', 'POST /api/owner/otp/confirm',
   'POST /api/owner/token/status', 'POST /api/owner/password', 'POST /api/owner/login', 'POST /api/owner/logout',

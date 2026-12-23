@@ -6,6 +6,12 @@ import { BillingError, verifyAndApplyB2BOrder, isB2BOrderId, recordPaymentMethod
 import { onStorePaymentFailed } from './ownerNotify.mjs'
 import { storePaymentFailedNotice } from './storeNotify.mjs'
 import { onSubscriptionEvent } from './autopay.mjs'
+import { checkAppCashfree, indiaState, onShopperOrderPaid, recordChoice, splitInclusive } from './alternativeBilling.mjs'
+import { handleRtdn, playInfo, playProductFor, prepareStorePurchase, rtdnTokenOk, verifyCreditPack, verifyStorePurchase } from './playBilling.mjs'
+
+// Google Play Billing (lib/playBilling.mjs) and Google's user choice billing
+// (lib/alternativeBilling.mjs) are reached through this module too.
+export { handleRtdn, playInfo, playProductFor, prepareStorePurchase, rtdnTokenOk, verifyCreditPack, verifyStorePurchase }
 
 // =============================================================================
 // Cashfree payments, for two kinds of product behind one interface:
@@ -27,9 +33,12 @@ import { onSubscriptionEvent } from './autopay.mjs'
 const appCheckoutOn = () => !/^(0|false|off|no)$/i.test(String(process.env.B2C_APP_CHECKOUT || '').trim())
 const webAppBase = () => (process.env.APP_PUBLIC_URL || '').trim().replace(/\/$/, '')
 
+/** Shopper credit packs bought through Google Play: gp_<Google order id> (lib/playBilling.mjs). */
+const isPlayCreditOrder = (orderId) => typeof orderId === 'string' && orderId.startsWith('gp_')
+
 export const creditPack = {
   name: 'creditPack',
-  owns: (orderId) => typeof orderId === 'string' && !isB2BOrderId(orderId),
+  owns: (orderId) => typeof orderId === 'string' && !isB2BOrderId(orderId) && !isPlayCreditOrder(orderId),
 
   /** True when the phone / tablet app may open checkout itself (needs APP_PUBLIC_URL). */
   appCheckout: () => appCheckoutOn() && !!webAppBase(),
@@ -40,11 +49,17 @@ export const creditPack = {
    * @param {{ platform?: 'web'|'native' }} args  native: the app opens checkoutUrl in
    *   an in-app browser (the web app's /pay pages), which returns to atelier://premium
    */
-  async createOrder({ user, type, appUrl, phone, platform }) {
+  async createOrder({ user, type, appUrl, phone, platform, os = null, externalTransactionToken = null, state = null }) {
     if (!cashfreeConfigured()) throw new BillingError(400, 'Payments are not configured on the server.', 'not_configured')
     const native = platform === 'native'
     if (native && !creditPack.appCheckout()) {
       throw new BillingError(403, 'Buying credits isn’t available right now. Please try again later.', 'app_checkout_off')
+    }
+    // Android pays with Cashfree only after choosing it on Google Play's choice screen.
+    checkAppCashfree({ os, platform, externalTransactionToken })
+    const taxState = externalTransactionToken ? indiaState(state) : null
+    if (externalTransactionToken && !taxState) {
+      throw new BillingError(400, 'Choose your state to pay.', 'no_state')
     }
     const option = await purchaseFor(type)
     if (!option) throw new BillingError(400, 'Unknown purchase type.', 'unknown_item')
@@ -65,6 +80,12 @@ export const creditPack = {
     // Record the order BEFORE Cashfree knows about it, so a payment can never
     // arrive for an order we have no row for.
     await createPurchase(user.id, { orderId, type: option.type, amountInr: amount, credits: option.credits })
+    if (externalTransactionToken) {
+      await recordChoice({
+        token: externalTransactionToken, orderId, itemKind: 'credit_pack', itemId: option.type, userId: user.id,
+        ...splitInclusive(amount), state: taxState,
+      })
+    }
 
     let order
     try {
@@ -99,6 +120,11 @@ export const creditPack = {
     const rec = await getPurchaseUser(orderId)
     if (!rec) throw new BillingError(userId ? 403 : 404, userId ? 'This order is not yours.' : 'Order not found.', 'unknown_order')
     if (userId && rec.user_id !== userId) throw new BillingError(403, 'This order is not yours.', 'not_yours')
+    // Bought through Google Play (lib/playBilling.mjs): Cashfree has never heard of it.
+    if (isPlayCreditOrder(orderId)) {
+      const paid = rec.status === 'paid'
+      return { paid, orderStatus: paid ? 'PAID' : rec.status.toUpperCase(), granted: false, review: rec.status === 'review', userId: rec.user_id, membership: null }
+    }
     const order = await getOrder(orderId)
     const status = String(order.orderStatus).toUpperCase()
     const paid = status === 'PAID'
@@ -107,6 +133,8 @@ export const creditPack = {
       ? await grantCredits(orderId, { paidAmount: order.orderAmount, currency: order.raw?.order_currency || 'INR' })
       : null
     if (status === 'EXPIRED' || status === 'TERMINATED') await markPurchaseFailed(orderId)
+    // Chosen on Google Play's choice screen: report the payment to Google.
+    if (paid) await onShopperOrderPaid(orderId)
     return { paid, orderStatus: order.orderStatus, granted: !!r?.granted, review: !!r?.review, userId: rec.user_id, membership: r?.membership ?? null }
   },
 }
