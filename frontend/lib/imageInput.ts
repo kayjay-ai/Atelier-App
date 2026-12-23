@@ -34,7 +34,12 @@ export async function pickImageDataUri(
     if (shot !== 'upload') return shot
     source = 'library' // "Choose a file instead"
   }
-  if (Platform.OS !== 'web') {
+  // The camera always needs permission. The photo library doesn't on Android:
+  // launchImageLibraryAsync opens the system photo picker, and asking for
+  // media access there would only prompt for storage access the app neither has
+  // nor needs (Google Play photo policy; plugins/withPhotoPermissions.js).
+  const needsPermission = Platform.OS !== 'web' && (source === 'camera' || Platform.OS === 'ios')
+  if (needsPermission) {
     const perm = source === 'camera'
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync()

@@ -17,5 +17,7 @@ module.exports = ({ config }) => {
   })
   // Local release builds: sign with the upload key from ~/.gradle/gradle.properties.
   plugins.push('./plugins/withAndroidReleaseSigning')
+  // Android: photos come from the system photo picker; no broad storage access.
+  plugins.push('./plugins/withPhotoPermissions')
   return { ...config, plugins }
 }

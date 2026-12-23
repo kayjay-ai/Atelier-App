@@ -49,7 +49,15 @@ Data is encrypted in transit: **Yes**. Users can ask for their data to be delete
 https://atelierbyquasar.in/delete-account.
 
 Collected (none of it is “shared”: Google Gemini, Cashfree, Resend and the hosting companies process it for us as service providers,
-which Play does not count as sharing):
+which Play does not count as sharing). Every answer here must match the privacy policy (https://atelierbyquasar.in/privacy, the
+Dec 23, 2026 version), which names the same providers.
+
+**AI providers:** photos, garment images and measurements are sent to **Google Gemini** only. Atelier does not use Anthropic or any
+other AI provider (no code calls one, and the privacy policy doesn't name one), so don't declare one. If that ever changes, the
+privacy policy and the consent screens must name it first.
+
+**Sign in with Google** (shoppers): Google gives us the person's name and email address. Those are the Name and Email address rows below;
+nothing else is taken from the Google account.
 
 | Play data type | What it is in Atelier | Required? | Purposes |
 |---|---|---|---|
@@ -57,7 +65,7 @@ which Play does not count as sharing):
 | Personal info → Email address | Sign-in | Required | App functionality, Account management, Developer communications |
 | Personal info → Phone number | Mobile number for Cashfree checkout; store customers' numbers for WhatsApp | Optional | App functionality (payments) |
 | Personal info → User IDs | Account id | Required | App functionality, Account management |
-| Personal info → Other info | Date of birth (18+ check), measurements, usual size, fit preferences | Required (date of birth), optional (the rest) | App functionality |
+| Personal info → Other info | Date of birth (18+ check); body measurements (height, weight, chest, waist, hip), usual size, fit preferences | Required (date of birth), optional (the rest) | App functionality |
 | Financial info → Purchase history | Credit packs and store plans bought | Optional | App functionality, Account management |
 | Photos and videos → Photos | The user's photo, garment photos, try-on results; store customers' photos | Optional | App functionality |
 | App activity → App interactions | Feature use and events (usage_events, app_events) | Required | Analytics, App functionality, Fraud prevention / security |
@@ -66,6 +74,7 @@ which Play does not count as sharing):
 
 Not collected: location, contacts, messages, audio, files and docs, calendar, health and fitness, web browsing, crash logs, diagnostics.
 Photos are processed ephemerally by Gemini for each AI feature but **stored** by us, so answer “not processed ephemerally”.
+Body measurements are clothing sizes, not health or fitness data, so they go under Personal info → Other info, not Health and fitness.
 
 ## Other declarations
 
@@ -81,8 +90,15 @@ Photos are processed ephemerally by Gemini for each AI feature but **stored** by
   The consent screens (shopper, and store staff for a walk-in customer) say photos are sent to Google Gemini.
 - **Financial features**: none (it takes payments but isn't a financial service).
 - **Government app / news / health**: no.
-- **Photo and video permissions**: the app uses the system photo picker, so it doesn't ask for READ_MEDIA_IMAGES. Camera is for taking
-  the user's or a customer's photo.
+- **Photo and video permissions**: the app picks photos with Android's system photo picker, which needs no permission. The build
+  declares no READ_MEDIA_IMAGES, READ_MEDIA_VIDEO or READ_EXTERNAL_STORAGE, and the app never asks for photo or media access on
+  Android (`lib/imageInput.ts`, `plugins/withPhotoPermissions.js`). CAMERA is for taking the user's or a customer's photo;
+  WRITE_EXTERNAL_STORAGE is declared only up to Android 9, where the camera library needs it. So the Play Console's photo and video
+  permissions declaration doesn't apply.
+- **Account deletion**: in the app (Profile → Delete account, also on atelierbyquasar.in) and at
+  https://atelierbyquasar.in/delete-account, which works without signing in. Deleting removes the sign-in, profile, photos,
+  try-on previews, measurements, style report, history, credits, consent records and support tickets; payment records are
+  kept unlinked from the person for eight years (the privacy policy says so).
 
 ## Before you press “Send for review”
 
@@ -92,4 +108,5 @@ Photos are processed ephemerally by Gemini for each AI feature but **stored** by
 - [ ] Web app deployed, so https://atelierbyquasar.in/delete-account opens
 - [ ] Cashfree production keys on the server (otherwise every purchase says payments aren't configured)
 - [ ] The two reviewer accounts work in a release build
+- [ ] The upload is `versionCode` 3 or higher (3 has the photo-permission fix)
 - [ ] The privacy policy names the providers the app uses on the day of review (Amazon Web Services since the Dec 22, 2026 version)

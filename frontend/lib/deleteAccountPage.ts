@@ -15,7 +15,7 @@ export const DELETE_ACCOUNT_PAGE: LegalDoc = {
   path: '/delete-account',
   title: 'Delete your Atelier account',
   linkLabel: 'Delete your account',
-  effective: 'Dec 22, 2026',
+  effective: 'Dec 23, 2026',
   description: `How to delete your Atelier account and data, in the app or by email, and what ${COMPANY.short} deletes and keeps.`,
   audience: 'Atelier app users',
   intro: [
@@ -27,7 +27,7 @@ export const DELETE_ACCOUNT_PAGE: LegalDoc = {
       title: 'Delete your account in the app',
       blocks: [
         list(
-          'Open the Atelier app and sign in.',
+          'Open the Atelier app, or atelierbyquasar.in in a web browser, and sign in.',
           'Go to the **Profile** tab.',
           'At the bottom of your account details, tap **Delete account**, then confirm.',
         ),
@@ -50,6 +50,7 @@ export const DELETE_ACCOUNT_PAGE: LegalDoc = {
           'Your photos and every try-on preview',
           'Your measurements, usual size, fit preferences and style report',
           'Your fitting history: garments, try-ons, sizes and verdicts',
+          'Support tickets you raised in the app, and your consent records',
           'Your credits, including free starter credits. Remaining credits are lost and can’t be restored or transferred.',
         ),
       ],
