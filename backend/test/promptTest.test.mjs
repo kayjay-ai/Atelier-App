@@ -292,3 +292,44 @@ test('the India day starts at 18:30 UTC', () => {
   assert.equal(startOfIndianDay(Date.parse('2026-12-23T18:29:00Z')), '2026-12-22T18:30:00.000Z')
   assert.equal(startOfIndianDay(Date.parse('2026-12-23T18:31:00Z')), '2026-12-23T18:30:00.000Z')
 })
+
+test('every AI call\'s usage row gets its time and estimated cost, from the calls made inside the request', async () => {
+  const express = (await import('express')).default
+  const { newMeter, withMeter } = await import('../lib/aiCost.mjs')
+  const { callCost } = await import('../app.mjs')
+  const seen = []
+  const app = express()
+  app.use(express.json())
+  app.use((req, res, next) => {
+    const json = res.json.bind(res) // as app.mjs does, so the row can read the answer
+    res.json = (body) => { res.locals.responseBody = body; return json(body) }
+    res.locals.meter = newMeter()
+    res.locals.startedAt = Date.now() - 1200
+    res.on('finish', () => seen.push(callCost(res)))
+    withMeter(res.locals.meter, next)
+  })
+  app.post('/x', async (_req, res) => {
+    await new Promise((r) => setTimeout(r, 5))
+    meterResponse('gemini-2.5-flash', { usageMetadata: usage(1e6, 0) })
+    await Promise.resolve()
+    meterResponse('gemini-3.1-flash-lite-image', { usageMetadata: usage(0, 0, 1120) })
+    res.json({ image: 'data:', model: 'gemini-3.1-flash-lite-image' })
+  })
+  const server = app.listen(0)
+  await new Promise((r) => server.once('listening', r))
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/x`
+    // Two at once: each request keeps its own meter.
+    await Promise.all([1, 2].map(() => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.text())))
+    await new Promise((r) => setTimeout(r, 10))
+  } finally {
+    await new Promise((r) => server.close(r))
+  }
+  assert.equal(seen.length, 2)
+  for (const c of seen) {
+    assert.equal(c.geminiCalls, 2)
+    assert.equal(c.costUsd, 0.3336)
+    assert.equal(c.model, 'gemini-3.1-flash-lite-image')
+    assert.ok(c.ms >= 1200)
+  }
+})

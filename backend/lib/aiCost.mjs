@@ -2,8 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 // =============================================================================
 // An ESTIMATE of what Gemini calls cost, in US dollars, from the token counts
-// each response reports (usageMetadata). Only the admin portal's prompt tests
-// use it (lib/promptTest.mjs): nothing is billed from it.
+// each response reports (usageMetadata). Used for the admin portal's prompt
+// tests (lib/promptTest.mjs) and for the time and cost on every AI call's
+// usage_events row (app.mjs). Nothing is billed from it.
 //
 // Prices are Google's paid-tier list prices per million tokens (Gemini API
 // pricing page, read 2026-12-23). Thinking tokens count as text output. An
@@ -35,22 +36,35 @@ export function usageCostUsd(model, usage) {
 
 const meters = new AsyncLocalStorage()
 
+/** An empty meter: { usd, calls, tokens: { input, output }, notes }. */
+export const newMeter = () => ({ usd: 0, calls: 0, tokens: { input: 0, output: 0 }, notes: {} })
+
+/** Run `fn` (and everything async it starts) with `meter` as the running meter. */
+export const withMeter = (meter, fn) => meters.run(meter, fn)
+
+/** The meter's totals, the cost rounded to a millionth of a dollar. */
+export const meterTotals = (m) => ({ ...m, usd: Math.round(m.usd * 1e6) / 1e6 })
+
 /**
  * Run `fn` with a meter: every Gemini response inside it (askJson, the try-on
  * stages) is added to it. Returns { result, error, cost } where cost is
- * { usd, calls, tokens: { input, output } }; `fn` throwing is returned as error.
+ * { usd, calls, tokens: { input, output }, notes }; `fn` throwing is returned as error.
  */
 export async function metered(fn) {
-  const meter = { usd: 0, calls: 0, tokens: { input: 0, output: 0 } }
+  const meter = newMeter()
   try {
-    const result = await meters.run(meter, fn)
-    return { result, error: null, cost: rounded(meter) }
+    const result = await withMeter(meter, fn)
+    return { result, error: null, cost: meterTotals(meter) }
   } catch (error) {
-    return { result: null, error, cost: rounded(meter) }
+    return { result: null, error, cost: meterTotals(meter) }
   }
 }
 
-const rounded = (m) => ({ ...m, usd: Math.round(m.usd * 1e6) / 1e6 })
+/** Note something about the running call on its meter (e.g. the try-on's stage times). */
+export function noteOnMeter(key, value) {
+  const meter = meters.getStore()
+  if (meter) meter.notes[key] = value
+}
 
 /** Add one Gemini response to the running meter, if there is one. Never throws. */
 export function meterResponse(model, response) {

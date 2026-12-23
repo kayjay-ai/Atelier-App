@@ -4,7 +4,7 @@ import { safeFetch } from './safeFetch.mjs'
 import { TRYON_INSTRUCTION, TRYON_PLAN_INSTRUCTION, TRYON_VERIFY_INSTRUCTION, HEAD_DETECT_INSTRUCTION, wordingOr } from './prompts.mjs'
 import { solidColorSwatchDataUrl } from './colorSwatch.mjs'
 import { RESTRICTED_GARMENT_MESSAGE } from './garmentSafety.mjs'
-import { meterResponse } from './aiCost.mjs'
+import { meterResponse, noteOnMeter } from './aiCost.mjs'
 
 const FALLBACK_IMAGE_MODEL = process.env.IMAGE_MODEL_FALLBACK || 'gemini-2.5-flash-image'
 const TRYON_TIMEOUT_MS = 90_000
@@ -358,6 +358,7 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
     return out
   } finally {
     console.log(`[Atelier] try-on timing: ${outcome} in ${secondsSince(started)} (${steps.join(', ')})`)
+    noteOnMeter('stages', steps.join(', '))
   }
 }
 

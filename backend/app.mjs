@@ -1,6 +1,7 @@
 import express from 'express'
 import { domainOf } from './lib/safeFetch.mjs'
 import { logUsage } from './lib/usage.mjs'
+import { newMeter, withMeter, meterTotals } from './lib/aiCost.mjs'
 import { logAppEvent } from './lib/clients.mjs'
 import { callerOf } from './lib/identity.mjs'
 import accountRoutes from './routes/account.mjs'
@@ -60,6 +61,25 @@ const BODY_LIMIT = '1mb'
 
 const INPUT_SOURCES = new Set(['link', 'screenshot', 'upload', 'gallery', 'camera', 'catalog'])
 
+/**
+ * The call's time and estimated Gemini cost, for usage_events.metadata:
+ * ms (the whole request), geminiCalls, costUsd (an estimate, lib/aiCost.mjs),
+ * and for a try-on the image model and the time of each stage.
+ */
+export function callCost(res) {
+  const meter = res.locals.meter
+  if (!meter) return {}
+  const totals = meterTotals(meter)
+  const body = res.locals.responseBody || {}
+  return {
+    ms: Date.now() - (res.locals.startedAt ?? Date.now()),
+    geminiCalls: totals.calls,
+    costUsd: totals.usd,
+    ...(typeof body.model === 'string' ? { model: body.model } : {}),
+    ...(totals.notes.stages ? { stages: totals.notes.stages } : {}),
+  }
+}
+
 async function recordUsage(req, res, feature) {
   try {
     const body = res.locals.responseBody || {}
@@ -90,6 +110,7 @@ async function recordUsage(req, res, feature) {
         ...(body.call ? { call: body.call } : {}),
         ...(rb.occasion ? { occasion: rb.occasion } : {}),
         ...(body.fallbackReason ? { fallbackReason: body.fallbackReason } : {}),
+        ...callCost(res),
       },
       columns: {
         channel: store ? 'b2b' : 'b2c',
@@ -169,9 +190,13 @@ export function createApp() {
     if (!feature) return next()
     const json = res.json.bind(res)
     res.json = (body) => { res.locals.responseBody = body; return json(body) }
+    // Every Gemini call the route makes is added to this meter: its time and
+    // estimated cost go on the usage_events row (lib/aiCost.mjs).
+    res.locals.meter = newMeter()
+    res.locals.startedAt = Date.now()
     // A repeated try-on answered from the held one (res.locals.replayed) was logged the first time.
     res.on('finish', () => { if (!res.locals.replayed) recordUsage(req, res, feature) })
-    next()
+    withMeter(res.locals.meter, next)
   })
 
   app.get('/', (_req, res) => res.redirect('/api/health'))
