@@ -57,6 +57,14 @@ export function allow(name, key, limit, windowMs) {
   return true
 }
 
+/** True when the key already used `limit` attempts inside `windowMs`. Counts nothing. */
+export function blocked(name, key, limit, windowMs) {
+  const b = buckets.get(`${name}:${String(key).toLowerCase()}`)
+  if (!b) return false
+  const now = Date.now()
+  return b.hits.filter((t) => now - t < windowMs).length >= limit
+}
+
 /** Forget a key's attempts (e.g. after a successful sign-in). */
 export function reset(name, key) {
   buckets.delete(`${name}:${String(key).toLowerCase()}`)

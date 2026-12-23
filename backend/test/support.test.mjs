@@ -161,3 +161,34 @@ test('with the admin secret but no database, the ticket routes answer 503', asyn
     else process.env.ADMIN_API_SECRET = saved
   }
 })
+
+test('a ticket from the owner portal is shown as Company admin in the team notice', async () => {
+  await withResend({ RESEND_API_KEY: 're_x', NOTIFY_FROM_EMAIL: 'no-reply@brand.com', SUPPORT_TICKETS_EMAIL: 'help@brand.com' }, async (sent) => {
+    const db = fakeDb((q) => q.action === 'insert'
+      ? { data: { id: TICKET_ID, number: 1002, status: 'open', created_at: '2026-12-23T10:00:00Z' }, error: null }
+      : { data: null, error: null })
+    const input = parseTicketInput({ category: 'account', subject: 'Change my email', message: 'Please move my login email.' }).value
+    await createTicket(db, { user: USER, source: 'owner', companyId: '00000000-0000-4000-8000-0000000000cc', input })
+    assert.match(sent[1].text, /Where: Company admin \(company 00000000-0000-4000-8000-0000000000cc\)/)
+    assert.doesNotMatch(sent[1].text, /owner/i)
+  })
+})
+
+test('after 10 wrong admin secrets from one IP, even the right one is refused for a while', async () => {
+  const saved = process.env.ADMIN_API_SECRET
+  process.env.ADMIN_API_SECRET = 'test-admin-secret'
+  try {
+    // The proxy's (right-most) X-Forwarded-For entry is the IP, so this test has one of its own.
+    const ip = { 'x-forwarded-for': '203.0.113.77' }
+    for (let i = 0; i < 10; i++) {
+      assert.equal((await get(app.url, '/api/admin/tickets', { ...ip, 'x-admin-secret': `wrong-${i}` })).status, 401)
+    }
+    assert.equal((await get(app.url, '/api/admin/tickets', { ...ip, 'x-admin-secret': 'test-admin-secret' })).status, 429)
+    assert.equal((await post(app.url, '/api/admin/notify', {}, { ...ip, 'x-admin-secret': 'test-admin-secret' })).status, 429)
+    // Another IP with the right secret is not affected (503: no database in tests).
+    assert.equal((await get(app.url, '/api/admin/tickets', { 'x-forwarded-for': '203.0.113.78', 'x-admin-secret': 'test-admin-secret' })).status, 503)
+  } finally {
+    if (saved === undefined) delete process.env.ADMIN_API_SECRET
+    else process.env.ADMIN_API_SECRET = saved
+  }
+})

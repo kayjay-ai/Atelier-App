@@ -13,7 +13,8 @@
 --                            (POST /api/admin/tickets/:id/reply) and then saved here.
 --
 -- The person's email is copied in `email` (where replies go). Deleting the
--- account deletes its tickets (on delete cascade from auth.users).
+-- account, the store or the company deletes its tickets and their replies
+-- (on delete cascade from auth.users, b2b_stores and b2b_companies).
 -- Until this runs, raising a ticket answers 503 and the app shows the support email.
 -- =============================================================================
 
@@ -24,10 +25,11 @@ create table if not exists public.support_tickets (
   email               text not null,
   source              text not null check (source in ('shopper', 'store', 'owner')),
   -- The store's or owner's company, and the store app's store, when there is one.
-  -- Deleting the store or company keeps the ticket and clears the link (so the
-  -- admin portal's delete finds nothing left over); a store id change carries through.
-  company_id          uuid references public.b2b_companies (company_id) on delete set null,
-  store_id            text references public.b2b_stores (store_id) on update cascade on delete set null,
+  -- A ticket holds the person's email and message, so deleting the store or the
+  -- company (the admin portal's Data Management) deletes its tickets too; a store
+  -- id change carries through.
+  company_id          uuid references public.b2b_companies (company_id) on delete cascade,
+  store_id            text references public.b2b_stores (store_id) on update cascade on delete cascade,
   category            text not null check (category in ('question', 'problem', 'payment', 'account', 'feedback', 'other')),
   subject             text not null,
   message             text not null,

@@ -24,7 +24,8 @@ export const TICKET_CATEGORIES = {
 }
 export const TICKET_STATUSES = ['open', 'in_progress', 'resolved', 'closed']
 export const TICKET_SOURCES = ['shopper', 'store', 'owner']
-const SOURCE_LABELS = { shopper: 'Shopper app', store: 'Store app', owner: 'Owner portal' }
+// How support sees `source`: the admin portal shows 'owner' as "Company admin" too.
+export const SOURCE_LABELS = { shopper: 'Shopper app', store: 'Store app', owner: 'Company admin' }
 
 export const SUBJECT_MIN = 3
 export const SUBJECT_MAX = 120
@@ -105,7 +106,7 @@ export async function createTicket(db, { user, source, companyId = null, storeId
         `New support ticket ${ref} — ${topic}`,
         [
           `From: ${user.email}`,
-          `Where: ${SOURCE_LABELS[source]}${storeId ? ` (store ${storeId})` : ''}`,
+          `Where: ${SOURCE_LABELS[source]}${storeId ? ` (store ${storeId})` : companyId ? ` (company ${companyId})` : ''}`,
           ...(input.platform ? [`Device: ${input.platform}${input.appVersion ? `, app ${input.appVersion}` : ''}`] : []),
           `Account: ${user.id}`,
         ].join('\n'),

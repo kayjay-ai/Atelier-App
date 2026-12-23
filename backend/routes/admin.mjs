@@ -5,21 +5,44 @@ import { CATEGORIES, notifyOwner } from '../lib/ownerNotify.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { runDailyJob } from '../jobs/daily.mjs'
 import { REPLY_MAX, TICKET_STATUSES, getTicket, isTicketId, listTickets, replyToTicket, setTicketStatus } from '../lib/support.mjs'
+import { allow, blocked, clientIp } from '../lib/rateLimit.mjs'
 
 const router = express.Router()
 export default router
 
 // ---------------------------------------------------------------------------
 // Server-to-server endpoints (never called by the apps). Each needs its own
-// shared secret in a header; unset secret → the endpoint is off.
+// shared secret in a header; unset secret → the endpoint is off. A secret is
+// never logged: the request log (app.mjs) writes only the method and path.
 // ---------------------------------------------------------------------------
+const digest = (s) => crypto.createHash('sha256').update(String(s)).digest()
+
+/** The header holds the secret: compared in constant time, whatever the lengths. */
 function secretOk(req, header, envName) {
   const expected = process.env[envName]
   const given = req.headers[header]
   if (!expected || typeof given !== 'string') return false
-  const a = Buffer.from(given)
-  const b = Buffer.from(expected)
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
+  return crypto.timingSafeEqual(digest(given), digest(expected))
+}
+
+// x-admin-secret: after 10 wrong secrets from one IP in 15 minutes, that IP is
+// refused (429) for the rest of the window, even with the right secret.
+const BAD_SECRET_LIMIT = 10
+const BAD_SECRET_WINDOW_MS = 15 * 60_000
+
+/** Checks x-admin-secret; answers 401 or 429 itself and returns false when the call may not go on. */
+function adminOk(req, res) {
+  const ip = clientIp(req)
+  if (blocked('admin-bad-secret', ip, BAD_SECRET_LIMIT, BAD_SECRET_WINDOW_MS)) {
+    res.status(429).json({ error: 'too many wrong secrets: try again later' })
+    return false
+  }
+  if (!secretOk(req, 'x-admin-secret', 'ADMIN_API_SECRET')) {
+    allow('admin-bad-secret', ip, BAD_SECRET_LIMIT, BAD_SECRET_WINDOW_MS)
+    res.status(401).json({ error: 'unauthorized' })
+    return false
+  }
+  return true
 }
 
 // POST /api/jobs/daily — run the daily maintenance job (folder expiry, plan
@@ -38,7 +61,7 @@ router.post('/api/jobs/daily', async (req, res) => {
 // (spec §5.9). Body: { recipients: [{ type: 'b2b_store'|'b2c_user', id }],
 // template, channels?, subject?, body?, sentBy? }. Respects the 24 h cooldown.
 router.post('/api/admin/notify', async (req, res) => {
-  if (!secretOk(req, 'x-admin-secret', 'ADMIN_API_SECRET')) return res.status(401).json({ error: 'unauthorized' })
+  if (!adminOk(req, res)) return
   const { recipients, template, channels, subject, body, sentBy } = req.body || {}
   if (!Array.isArray(recipients) || recipients.length === 0 || recipients.length > 500) {
     return res.status(400).json({ error: 'recipients must be a list of 1–500 { type, id }' })
@@ -60,7 +83,7 @@ router.post('/api/admin/notify', async (req, res) => {
 // deals & offers and gift cards (or any category). Body: { companyIds?: uuid[]
 // | all: true, category, title, body, expiresAt?, cta?, code?, amountInr? }.
 router.post('/api/admin/owner-notify', async (req, res) => {
-  if (!secretOk(req, 'x-admin-secret', 'ADMIN_API_SECRET')) return res.status(401).json({ error: 'unauthorized' })
+  if (!adminOk(req, res)) return
   const b = req.body || {}
   if (!CATEGORIES.includes(b.category)) return res.status(400).json({ error: `category must be one of ${CATEGORIES.join(', ')}` })
   if (typeof b.title !== 'string' || !b.title.trim() || typeof b.body !== 'string' || !b.body.trim()) {
@@ -99,9 +122,16 @@ router.post('/api/admin/owner-notify', async (req, res) => {
 // must come through here, so it is emailed by the API and saved with the ticket.
 // ---------------------------------------------------------------------------
 const NO_TICKETS = { error: 'support tickets are not set up (run database/migrations/support-tickets.sql)' }
+// Calls a minute, for all callers together (the admin server is the only one).
+const TICKET_LIMITS = { read: 300, write: 60 }
 
-function ticketDb(req, res) {
-  if (!secretOk(req, 'x-admin-secret', 'ADMIN_API_SECRET')) { res.status(401).json({ error: 'unauthorized' }); return null }
+/** The secret, then the rate limit, then the database; null when it answered already. */
+function ticketDb(req, res, kind = 'read') {
+  if (!adminOk(req, res)) return null
+  if (!allow(`admin-tickets-${kind}`, 'all', TICKET_LIMITS[kind], 60_000)) {
+    res.status(429).json({ error: `too many ticket ${kind}s: at most ${TICKET_LIMITS[kind]} a minute` })
+    return null
+  }
   const db = serviceDb()
   if (!db) { res.status(503).json({ error: 'no database' }); return null }
   return db
@@ -134,7 +164,7 @@ router.get('/api/admin/tickets/:id', async (req, res) => {
 
 // PATCH /api/admin/tickets/:id { status } → { ticket }
 router.patch('/api/admin/tickets/:id', async (req, res) => {
-  const db = ticketDb(req, res)
+  const db = ticketDb(req, res, 'write')
   if (!db) return
   if (!isTicketId(req.params.id)) return res.status(404).json({ error: 'no such ticket' })
   const { status } = req.body || {}
@@ -150,7 +180,7 @@ router.patch('/api/admin/tickets/:id', async (req, res) => {
 // Emails the reply to the person (Reply-To: SUPPORT_TICKETS_EMAIL), then saves it.
 // The email not sent → 502 and nothing saved, so the portal can safely retry.
 router.post('/api/admin/tickets/:id/reply', async (req, res) => {
-  const db = ticketDb(req, res)
+  const db = ticketDb(req, res, 'write')
   if (!db) return
   if (!isTicketId(req.params.id)) return res.status(404).json({ error: 'no such ticket' })
   const b = req.body || {}
