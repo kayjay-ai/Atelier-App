@@ -54,7 +54,7 @@ const FEATURE_ROUTES = {
 }
 // Routes that take photos as base64 JSON: the only ones allowed a large body.
 // Everything else is capped at 1 MB, so a flood of huge bodies can't exhaust memory.
-const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history', '/api/owner/logo', '/api/palette', ...APP_IMAGE_ROUTES])
+const IMAGE_ROUTES = new Set(['/api/tryon', '/api/style', '/api/color', '/api/size', '/api/verdict', '/api/safety/check', '/api/embed/history', '/api/owner/logo', '/api/palette', '/api/admin/prompt-test', ...APP_IMAGE_ROUTES])
 const IMAGE_BODY_LIMIT = '25mb'
 const BODY_LIMIT = '1mb'
 

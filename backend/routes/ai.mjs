@@ -1,8 +1,9 @@
 import express from 'express'
 import fs from 'fs'
 import path from 'path'
-import { TRYON_DIR, catalogOrNull, catalogPromptLines, groundPicks } from '../lib/catalog.mjs'
-import { styleSystemPrompt, sizeSystemPrompt, sizeImageSystemPrompt, colorSystemPrompt, verdictSystemPrompt, paletteSystemPrompt } from '../lib/prompts.mjs'
+import { TRYON_DIR, catalogOrNull } from '../lib/catalog.mjs'
+import { colorSystemPrompt, verdictSystemPrompt, paletteSystemPrompt } from '../lib/prompts.mjs'
+import { askStyle, askSizeCatalog, askSizePhoto } from '../lib/featureAsks.mjs'
 import { recommendSize } from '../lib/sizeHeuristic.mjs'
 import { STYLE_FALLBACK, COLOR_FALLBACK, ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { describeDataUrl, fetchGarmentAsDataUrl, runTryOnGeneration, tryOnUserMessage } from '../lib/tryon.mjs'
@@ -22,6 +23,7 @@ import { garmentFromUrl } from '../lib/garmentFromUrl.mjs'
 import { heldTryOn, startHeldTryOn, validRequestId } from '../lib/tryonResults.mjs'
 import { cleanSwatches, normalizeHex } from '../lib/colorSwatch.mjs'
 import { restrictedGarmentName, RESTRICTED_GARMENT_MESSAGE } from '../lib/garmentSafety.mjs'
+import { currentWording } from '../lib/promptWording.mjs'
 
 // =============================================================================
 // The AI features. Every one runs the same steps, in this order:
@@ -33,7 +35,8 @@ import { restrictedGarmentName, RESTRICTED_GARMENT_MESSAGE } from '../lib/garmen
 //                  configured (only local development runs without one).
 //   4. limit     — per-caller and per-IP call limits (features.mjs perCaller)
 //   5. reserve   — spend a credit (lib/spend.mjs; free features charge nothing)
-//   6. ask       — the Gemini call (lib/ai.mjs)
+//   6. ask       — the Gemini call (lib/ai.mjs), with the admin portal's published
+//                  prompt wording where there is one (lib/promptWording.mjs)
 //   7. answer    — the result, or a marked fallback with the credit refunded
 // =============================================================================
 
@@ -226,30 +229,7 @@ router.post('/api/style', (req, res) => {
   const catalog = ownShopper(req) ? catalogOrNull() : null
   return textFeature(req, res, {
     feature: 'style',
-    ask: ({ measurements, occasion, photoBase64 }) => askJson({
-      label: 'Style',
-      system: styleSystemPrompt(catalog ? catalogPromptLines(catalog) : null),
-      parts: [
-        ...(photoBase64 ? [imagePart(photoBase64)] : []),
-        {
-          text: `${measurementsLine(measurements, 'Measurements') ?? 'No measurements provided.'}
-Occasion: ${occasion || 'everyday'}
-${photoBase64 ? 'A photo of the client is attached — read their colouring and proportions directly from it.' : 'No photo provided — work from measurements alone.'}
-
-Please give me your stylist's read on what I should be wearing.`,
-        },
-      ],
-      accept: (d) => {
-        if (!d.archetype) return false
-        const { picks, dropped } = groundPicks(d.picks, catalog)
-        if (dropped.length) console.warn(`[Atelier] Style: dropped ${dropped.length} pick(s) not in the catalog: ${dropped.join(', ')}`)
-        d.picks = picks
-        if (Array.isArray(d.palettes)) {
-          d.palettes = d.palettes.map((p) => ({ ...p, colors: cleanSwatches(p?.colors) })).filter((p) => p.name && p.colors.length)
-        }
-        return true
-      },
-    }),
+    ask: async (body) => askStyle(body, { catalog, wording: await currentWording('style') }),
     fallback: () => STYLE_FALLBACK,
   })
 })
@@ -293,31 +273,8 @@ router.post('/api/size', (req, res) => {
       return null
     },
     ask: legacy
-      ? ({ measurements, garment }) => askJson({
-          label: 'Size (catalog)',
-          system: sizeSystemPrompt(),
-          parts: [{
-            text: `Garment: ${garment.name || 'this piece'}
-Fabric: ${garment.fabric || 'unknown'}
-Fit: ${garment.fit || 'unknown'}
-Size chart: ${JSON.stringify(garment.sizeChart || [])}
-${measurementsLine(measurements, 'Client')}`,
-          }],
-          accept: (d) => !!d.size,
-        })
-      : ({ measurements, garmentImageBase64, garmentName, sizeChartText }) => askJson({
-          label: 'Size (image)',
-          system: sizeImageSystemPrompt(),
-          parts: [
-            imagePart(garmentImageBase64),
-            {
-              text: `Garment name: ${garmentName || 'unknown'}${sizeChartText ? `\nRetailer size chart (pasted by user):\n${sizeChartText}` : '\nNo size chart provided — infer from the garment image.'}
-
-${measurementsLine(measurements)}`,
-            },
-          ],
-          accept: (d) => !!d.size,
-        }),
+      ? async (body) => askSizeCatalog(body, { wording: await currentWording('size_catalog') })
+      : async (body) => askSizePhoto(body, { wording: await currentWording('size_photo') }),
     // The catalog path falls back to the size-chart heuristic, the image path to a canned answer.
     fallback: ({ measurements, garment }, reason) => (legacy
       ? recommendSize(measurements, garment.sizeChart || [])
@@ -570,6 +527,7 @@ async function liveTryOn(body, payer, reply, send) {
   try {
     const { image, model } = await runTryOnGeneration(ai, IMAGE_MODEL, {
       userPhotoBase64, resolvedGarmentBase64, garmentName, garmentColor, garmentColorHex,
+      instruction: await currentWording('tryon'),
     })
     console.log(`[Atelier] /api/tryon: success with ${model}`)
     // model: which Gemini image model produced it (shown in the app's console).

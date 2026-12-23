@@ -6,6 +6,7 @@ import { serviceDb } from '../lib/db.mjs'
 import { runDailyJob } from '../jobs/daily.mjs'
 import { REPLY_MAX, TICKET_STATUSES, getTicket, isTicketId, listTickets, replyToTicket, setTicketStatus } from '../lib/support.mjs'
 import { allow, blocked, clientIp } from '../lib/rateLimit.mjs'
+import { parsePromptTest, runPromptTest, getPromptTest } from '../lib/promptTest.mjs'
 
 const router = express.Router()
 export default router
@@ -198,4 +199,50 @@ router.post('/api/admin/tickets/:id/reply', async (req, res) => {
   if (r.error) return ticketError(res, r)
   if (!r.ticket) return res.status(404).json({ error: 'no such ticket' })
   return res.json({ ticket: r.ticket, message: r.message, emailStatus: r.emailStatus, saved: r.saved })
+})
+
+// ---------------------------------------------------------------------------
+// Prompt tests for the admin portal's prompt editor (lib/promptTest.mjs). The
+// portal saves and publishes wording itself (prompt_versions,
+// publish_prompt_version()); the API reads the current one (lib/promptWording.mjs).
+// A test charges no credit, touches no store or shopper, and is logged in
+// prompt_activity with its estimated Gemini cost; at most prompt_test_daily_limit
+// a day (India time), one at a time.
+// ---------------------------------------------------------------------------
+
+// POST /api/admin/prompt-test
+//   { feature: 'style'|'size_catalog'|'size_photo'|'tryon',
+//     a: { wording, versionId? }, b?: { wording, versionId? }, by: '<who>',
+//     inputs: style        { photoBase64?, measurements?, occasion? }
+//             size_catalog { measurements, garment: { name, fabric?, fit?, sizeChart? } }
+//             size_photo   { measurements, garmentImageBase64, garmentName?, sizeChartText? }
+//             tryon        { userPhotoBase64, garmentImageBase64, garmentName?, garmentColor?, garmentColorHex? } }
+//   → { testId, feature, a: { ok, result | error, model?, costUsd, calls, ms }, b (or null),
+//       costUsd, costEstimated: true, creditsCharged: 0, usedToday, dailyLimit, logged, photosKept, photoDays }
+//   wording: only the editable part (lib/prompts.mjs); the API adds the locked parts.
+//   result: the feature's own answer (style/size JSON; try-on { image: data URI }).
+//   400 bad request · 409 a test is running · 429 daily limit · 503 not set up / live AI off
+router.post('/api/admin/prompt-test', async (req, res) => {
+  if (!adminOk(req, res)) return
+  if (!allow('admin-prompt-test', 'all', 10, 60_000)) return res.status(429).json({ error: 'too many prompt tests: at most 10 a minute' })
+  const parsed = parsePromptTest(req.body || {})
+  if (parsed.error) return res.status(400).json({ error: parsed.error })
+  try {
+    const { status, body } = await runPromptTest(serviceDb(), parsed.value)
+    return res.status(status).json(body)
+  } catch (err) {
+    console.error('[Atelier] prompt test failed:', err?.message || err)
+    return res.status(500).json({ error: 'prompt test failed' })
+  }
+})
+
+// GET /api/admin/prompt-tests/:id → { test (the prompt_activity row), photoLinks: { role: url }, photosDeleted }
+//   photoLinks work for an hour; roles: user, garment, resultA, resultB (those kept).
+router.get('/api/admin/prompt-tests/:id', async (req, res) => {
+  if (!adminOk(req, res)) return
+  if (!allow('admin-prompt-test-read', 'all', 300, 60_000)) return res.status(429).json({ error: 'too many reads: at most 300 a minute' })
+  const db = serviceDb()
+  if (!db) return res.status(503).json({ error: 'no database' })
+  const { status, body } = await getPromptTest(db, req.params.id)
+  return res.status(status).json(body)
 })

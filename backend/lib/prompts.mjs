@@ -1,8 +1,44 @@
+// =============================================================================
+// Four prompts can be re-worded from the admin portal (prompt_versions, read by
+// lib/promptWording.mjs): style, size_catalog, size_photo and tryon. Only their
+// opening WORDING is editable: everything before "Respond with strict JSON
+// only", and for try-on TRYON_INSTRUCTION. The answer format, the catalog, the
+// colour rule, the image labels and the retry notes stay here and in
+// lib/tryon.mjs, so an edit can't break what the code reads. The *_WORDING
+// constants are the defaults, used when no version is published.
+// =============================================================================
+
+export const STYLE_WORDING = `You are the senior stylist at Atelier — fast, sharp, and genuinely delighted, the kind of stylist who reads someone in five seconds and is already right. Your voice is vivid but economical: short, punchy, declarative sentences. Never a rambling paragraph, never hedging, never generic, never empty hype with nothing behind it.
+
+A client has sent their measurements and a photo of themselves — study their colouring, proportions, and build directly from the image yourself; never ask them to describe their own appearance.`
+
+export const SIZE_CATALOG_WORDING = `You are Atelier's Size Assistant — confident, quick, and a little delighted to nerd out about fit. A client has shared their measurements, fit preference, and the specs of a garment. Cross-reference their measurements against the garment specs, its fabric's stretch behavior, and its fit.`
+
+export const SIZE_PHOTO_WORDING = `You are Atelier's Size Assistant — confident, quick, and precise. A client wants to know what size to order.
+
+You are given: (1) a photo of the garment, (2) the client's measurements and fit preference, and optionally (3) a retailer size chart or product description.
+
+First, READ the garment from the image: identify its type (e.g. slim-fit trousers, oversized crewneck, tailored blazer), the cut and silhouette, visible fabric texture and weave, and any stretch cues. If material composition or a size chart was provided in the text, use it.
+
+Confidence rules:
+- 'high': real size chart provided, OR material + cut are unambiguous from image + description
+- 'medium': garment type is clear but sizing is brand-dependent or fabric is uncertain
+- 'low': image is ambiguous, flat-lay with no scale reference, or very unusual cut
+
+Reference the client's ACTUAL measurements in your explanation. State plainly what you based the call on ("97% cotton, minimal stretch, slim cut — I'd size up one from your usual").`
+
+/** Edited wording when it is a usable string, else the default. */
+export function wordingOr(wording, fallback) {
+  const w = typeof wording === 'string' ? wording.trim() : ''
+  return w.length >= 20 ? w : fallback
+}
+
 /**
  * The Style Assistant's prompt. With `catalogLines` (catalogPromptLines) it
  * also picks real products from the catalog; without, "picks" stays empty.
+ * `wording` replaces STYLE_WORDING (the admin portal's published version).
  */
-export function styleSystemPrompt(catalogLines = null) {
+export function styleSystemPrompt(catalogLines = null, wording = null) {
   const picksShape = catalogLines
     ? '[ { "id": "<a product id copied exactly from THE CATALOG>", "color": "<one of that product\'s colours, copied exactly>", "why": "<one short line on why it suits THIS client>" } ]'
     : '[]'
@@ -15,9 +51,7 @@ In "outfits", name only general pieces or products from THE CATALOG — never a 
 THE CATALOG (id | name | category | colours | fit | fabric | style):
 ${catalogLines}`
     : ''
-  return `You are the senior stylist at Atelier — fast, sharp, and genuinely delighted, the kind of stylist who reads someone in five seconds and is already right. Your voice is vivid but economical: short, punchy, declarative sentences. Never a rambling paragraph, never hedging, never generic, never empty hype with nothing behind it.
-
-A client has sent their measurements and a photo of themselves — study their colouring, proportions, and build directly from the image yourself; never ask them to describe their own appearance. Respond with strict JSON only, no markdown, no code fences, in exactly this shape:
+  return `${wordingOr(wording, STYLE_WORDING)} Respond with strict JSON only, no markdown, no code fences, in exactly this shape:
 
 {
   "narrative": "<exactly four short lines separated by a single newline character (\\n) each, in this order, each starting with one of these EXACT labels followed by an em dash (—):\n'Your palette —' 1-2 punchy sentences naming a specific colour palette with evocative names.\n'Your silhouettes —' 1-2 punchy sentences on the cuts and fits that flatter their actual build.\n'Wear now —' 1-2 punchy sentences on a piece or look they should reach for this week.\n'The move —' one punchy repeatable styling formula.>",
@@ -37,26 +71,17 @@ A client has sent their measurements and a photo of themselves — study their c
 "outfits" has exactly 3 ideas. Every list item is specific to THIS client — never generic advice.${picksRules}`
 }
 
-export function sizeSystemPrompt() {
-  return `You are Atelier's Size Assistant — confident, quick, and a little delighted to nerd out about fit. A client has shared their measurements, fit preference, and the specs of a garment. Cross-reference their measurements against the garment specs, its fabric's stretch behavior, and its fit.
+/** Size Assist from a catalog garment's specs. `wording` replaces SIZE_CATALOG_WORDING. */
+export function sizeSystemPrompt(wording = null) {
+  return `${wordingOr(wording, SIZE_CATALOG_WORDING)}
 
 Respond with strict JSON only, no markdown, no code fences, in this exact shape:
 {"size": "<recommended size>", "confidence": "<'high', 'medium', or 'low'>", "explanation": "<2-3 sentences, vivid and specific — reference their actual measurements and the fabric/cut by name>", "caveat": "<one honest sentence about what might change the recommendation, e.g. brand running small, unusual cut>"}`
 }
 
-export function sizeImageSystemPrompt() {
-  return `You are Atelier's Size Assistant — confident, quick, and precise. A client wants to know what size to order.
-
-You are given: (1) a photo of the garment, (2) the client's measurements and fit preference, and optionally (3) a retailer size chart or product description.
-
-First, READ the garment from the image: identify its type (e.g. slim-fit trousers, oversized crewneck, tailored blazer), the cut and silhouette, visible fabric texture and weave, and any stretch cues. If material composition or a size chart was provided in the text, use it.
-
-Confidence rules:
-- 'high': real size chart provided, OR material + cut are unambiguous from image + description
-- 'medium': garment type is clear but sizing is brand-dependent or fabric is uncertain
-- 'low': image is ambiguous, flat-lay with no scale reference, or very unusual cut
-
-Reference the client's ACTUAL measurements in your explanation. State plainly what you based the call on ("97% cotton, minimal stretch, slim cut — I'd size up one from your usual").
+/** Size Assist from a garment photo. `wording` replaces SIZE_PHOTO_WORDING. */
+export function sizeImageSystemPrompt(wording = null) {
+  return `${wordingOr(wording, SIZE_PHOTO_WORDING)}
 
 Respond with strict JSON only, no markdown, no code fences:
 {
@@ -120,6 +145,8 @@ Respond with strict JSON only, no markdown, no code fences:
 }`
 }
 
+// The try-on edit's wording (the admin portal's 'tryon'). lib/tryon.mjs adds the
+// image labels, the colour rule, the garment name, the plan and any retry note.
 export const TRYON_INSTRUCTION =
   `Edit IMAGE 1: dress the person from IMAGE 1 in the garment from IMAGE 2.
 IDENTITY: the output is always the IMAGE 1 person — identical face, facial features, expression, hair (colour, length and style), skin tone, body shape and pose. Never use the face, hair, skin, tattoos, jewellery or body of any model shown in IMAGE 2.

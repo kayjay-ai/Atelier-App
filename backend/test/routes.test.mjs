@@ -25,6 +25,8 @@ const ROUTES = [
   'GET /api/b2b/payments/:orderId', 'GET /legal/b2b-terms', 'GET /pay/b2b/checkout', 'GET /pay/b2b/return',
   'POST /api/jobs/daily', 'POST /api/admin/notify', 'POST /api/admin/owner-notify',
   'GET /api/admin/tickets', 'GET /api/admin/tickets/:id', 'PATCH /api/admin/tickets/:id', 'POST /api/admin/tickets/:id/reply',
+  // Prompt tests for the admin portal's prompt editor (lib/promptTest.mjs)
+  'POST /api/admin/prompt-test', 'GET /api/admin/prompt-tests/:id',
   // Raise a ticket (routes/support.mjs)
   'POST /api/support/tickets',
   // Owner portal + the store manager's invite link (routes/owner.mjs)

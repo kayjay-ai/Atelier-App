@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai'
 import { extractJson } from './json.mjs'
+import { meterResponse } from './aiCost.mjs'
 
 // =============================================================================
 // Gemini calls for the AI features. Every text feature (style, colour, size,
@@ -112,6 +113,7 @@ export async function askJson({ label, system, parts, accept, client = textClien
       contents: [{ role: 'user', parts }],
       config: { ...(system ? { systemInstruction: system } : {}), responseMimeType: 'application/json' },
     })
+    meterResponse(model, resp)
     const data = extractJson(resp.text ?? '')
     if (!data || !accept(data)) throw new Error(`Could not parse ${label} response`)
     return { ok: true, data }

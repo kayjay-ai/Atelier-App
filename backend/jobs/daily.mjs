@@ -8,6 +8,7 @@ import { ownerSweep } from '../lib/ownerNotify.mjs'
 import { storeSweep } from '../lib/storeNotify.mjs'
 import { purgeOldLogs } from '../lib/retention.mjs'
 import { chargeDueRenewals } from '../lib/autopay.mjs'
+import { purgePromptTestPhotos } from '../lib/promptTest.mjs'
 
 // =============================================================================
 // Daily maintenance (Admin spec §5.7, §5.9, §8). Safe to run more often — every
@@ -165,6 +166,8 @@ export async function runDailyJob() {
   await step('ownerNotifications', () => ownerSweep())
   await step('storeFeed', () => storeSweep())
   await step('logsPurged', () => purgeOldLogs(db))
+  // The admin portal's prompt-test photos, after prompt_test_photo_days (lib/promptTest.mjs).
+  await step('promptTestPhotosDeleted', () => purgePromptTestPhotos(db))
   console.log('[Atelier] daily job finished:', JSON.stringify(report))
   return report
 }

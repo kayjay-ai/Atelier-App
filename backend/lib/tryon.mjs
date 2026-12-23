@@ -1,9 +1,10 @@
 import crypto from 'crypto'
 import sharp from 'sharp'
 import { safeFetch } from './safeFetch.mjs'
-import { TRYON_INSTRUCTION, TRYON_PLAN_INSTRUCTION, TRYON_VERIFY_INSTRUCTION, HEAD_DETECT_INSTRUCTION } from './prompts.mjs'
+import { TRYON_INSTRUCTION, TRYON_PLAN_INSTRUCTION, TRYON_VERIFY_INSTRUCTION, HEAD_DETECT_INSTRUCTION, wordingOr } from './prompts.mjs'
 import { solidColorSwatchDataUrl } from './colorSwatch.mjs'
 import { RESTRICTED_GARMENT_MESSAGE } from './garmentSafety.mjs'
+import { meterResponse } from './aiCost.mjs'
 
 const FALLBACK_IMAGE_MODEL = process.env.IMAGE_MODEL_FALLBACK || 'gemini-2.5-flash-image'
 const TRYON_TIMEOUT_MS = 90_000
@@ -103,7 +104,7 @@ async function faceCloseUp(userPhotoBase64, customerHead) {
   }
 }
 
-function buildTryOnParts({ userPhotoBase64, garmentBase64, faceRef, garmentName, garmentColor, garmentColorHex, correction = '', plan = null }) {
+function buildTryOnParts({ userPhotoBase64, garmentBase64, faceRef, garmentName, garmentColor, garmentColorHex, correction = '', plan = null, instruction = null }) {
   const swatch = garmentColorHex ? solidColorSwatchDataUrl(garmentColorHex) : null
   const colorLabel = garmentColor || 'the selected colour'
   const hexLabel = garmentColorHex ? ` (${garmentColorHex})` : ''
@@ -138,7 +139,7 @@ function buildTryOnParts({ userPhotoBase64, garmentBase64, faceRef, garmentName,
   }
 
   parts.push({
-    text: `${TRYON_INSTRUCTION} ${colorRule} Garment: ${garmentName || 'the provided garment'}.${plan ? ` ${planText(plan)}` : ''}${correction ? ` ${correction}` : ''} Output ONLY the final edited photo of the IMAGE 1 person.`,
+    text: `${wordingOr(instruction, TRYON_INSTRUCTION)} ${colorRule} Garment: ${garmentName || 'the provided garment'}.${plan ? ` ${planText(plan)}` : ''}${correction ? ` ${correction}` : ''} Output ONLY the final edited photo of the IMAGE 1 person.`,
   })
 
   return parts
@@ -201,7 +202,7 @@ async function generateWithModel(ai, model, parts) {
       model,
       contents: [{ role: 'user', parts }],
       config: { responseModalities: ['IMAGE'], imageConfig },
-    }),
+    }).then((response) => { meterResponse(model, response); return response }),
     TRYON_TIMEOUT_MS,
     'Try-on is taking too long. Please try again in a moment.',
   )
@@ -232,7 +233,7 @@ async function askVisionJson(ai, parts, label, thinkingBudget = 0) {
       model: VERIFY_MODEL,
       contents: [{ role: 'user', parts }],
       config: { responseMimeType: 'application/json', temperature: 0, thinkingConfig: { thinkingBudget } },
-    }),
+    }).then((r) => { meterResponse(VERIFY_MODEL, r); return r }),
     VERIFY_TIMEOUT_MS,
     `${label} timeout`,
   )
@@ -338,6 +339,7 @@ const MAX_IDENTITY_RETRIES = 2
  * inputs, generates (primary model, then fallback), QA-checks the result and
  * regenerates with a correction when it fails — up to twice for a wrong face.
  * A result the check says shows someone else's face is never returned.
+ * payload.instruction, when set, replaces TRYON_INSTRUCTION (the admin portal's wording).
  * @returns {{ image: string, model: string }}
  */
 export async function runTryOnGeneration(ai, primaryModel, payload) {
@@ -362,7 +364,7 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
 const secondsSince = (t) => `${((Date.now() - t) / 1000).toFixed(1)}s`
 
 async function tryOnStages(ai, primaryModel, payload, timed) {
-  const { userPhotoBase64, resolvedGarmentBase64, garmentName, garmentColor, garmentColorHex } = payload
+  const { userPhotoBase64, resolvedGarmentBase64, garmentName, garmentColor, garmentColorHex, instruction } = payload
   const [plan, customerHead] = VERIFY_ENABLED
     ? await timed('plan+detect', Promise.all([
       planTryOn(ai, userPhotoBase64, resolvedGarmentBase64, garmentName),
@@ -378,7 +380,7 @@ async function tryOnStages(ai, primaryModel, payload, timed) {
   console.log(`[Atelier] try-on inputs: face close-up ${faceRef ? 'added' : 'not added'}`)
   const build = (correction) => buildTryOnParts({
     userPhotoBase64, garmentBase64: resolvedGarmentBase64, faceRef,
-    garmentName, garmentColor, garmentColorHex, correction, plan,
+    garmentName, garmentColor, garmentColorHex, correction, plan, instruction,
   })
 
   const first = await timed('generate', generateTryOn(ai, primaryModel, build(), payload))
