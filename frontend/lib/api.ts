@@ -2,6 +2,8 @@ import type { Measurements, CustomerMeasurements, TryOnResult, SizeResult, Verdi
 import { auth } from './auth'
 import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } from './device'
 import { reportNetworkFailure, reportNetworkOk } from './offline'
+import { awaitHeldTryOn } from './tryOnAttempt'
+import * as Crypto from 'expo-crypto'
 
 const BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787'
 
@@ -53,18 +55,33 @@ function errorText(body: any): string {
   return ''
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+/**
+ * POST JSON and read the answer. A network failure (or `timeoutMs` passing
+ * with no answer) throws an Error with no `status`; an HTTP error throws one
+ * with the status.
+ */
+async function post<T>(path: string, body: unknown, { timeoutMs }: { timeoutMs?: number } = {}): Promise<T> {
   let res: Response
+  const abort = timeoutMs ? new AbortController() : null
+  const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null
   try {
     res = await netFetch(`${BASE}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify(body),
+      signal: abort?.signal,
     })
   } catch (e: any) {
     console.error(`[Atelier] Network error calling ${BASE}${path}:`, e?.message)
     throw new Error('Couldn’t reach Atelier. Check your internet connection and try again.')
+  } finally {
+    if (timer) clearTimeout(timer)
   }
+  return readReply<T>(path, res)
+}
+
+/** An API reply as post() returns it: the body, or a thrown Error for an HTTP error (402 is a body). */
+async function readReply<T>(path: string, res: Response): Promise<T> {
   if (!res.ok && res.status !== 402) {
     let detail = ''
     let reason: unknown
@@ -141,15 +158,39 @@ export async function fetchTryOn(
   // For the admin Activity page only: where the garment came from.
   context: { inputSource?: 'link' | 'screenshot' | 'gallery'; productUrl?: string; garmentBrand?: string } = {},
 ): Promise<TryOnResult> {
-  const r = await post<TryOnResult & { model?: string }>('/api/tryon', {
-    garmentImageBase64,
-    garmentName: garmentName || 'garment',
-    userPhotoBase64,
-    ...context,
-  })
+  // The server holds the answer under this id (backend/lib/tryonResults.mjs): if
+  // the connection drops while it generates, the app asks for it again instead
+  // of losing a credit that was already spent.
+  const requestId = Crypto.randomUUID()
+  let r: TryOnResult & { model?: string }
+  try {
+    r = await post<TryOnResult & { model?: string }>('/api/tryon', {
+      garmentImageBase64,
+      garmentName: garmentName || 'garment',
+      userPhotoBase64,
+      requestId,
+      ...context,
+    }, { timeoutMs: TRYON_WAIT_MS })
+  } catch (e: any) {
+    if (e?.status) throw e // the server answered: a refusal, not a dropped connection
+    console.warn('[Atelier] try-on connection lost — asking the server for its result')
+    const held = await awaitHeldTryOn(() => fetchHeldTryOn(requestId))
+    if (!held) throw e
+    r = await readReply<TryOnResult & { model?: string }>('/api/tryon', new Response(JSON.stringify(held.body), { status: held.status }))
+  }
   // Older backends don't send it — "not reported" means the API runs pre-3.1 code.
   if (r.image) console.info(`[Atelier] try-on image model: ${r.model ?? 'not reported (old backend)'}`)
   return r
+}
+
+// A try-on takes 10–25 s; past this the connection is treated as lost (the
+// result is then fetched with fetchHeldTryOn, so a slow one is not wasted).
+const TRYON_WAIT_MS = 90_000
+
+/** A try-on's held answer: 202 while it still runs (GET /api/tryon/result/:requestId). */
+async function fetchHeldTryOn(requestId: string): Promise<{ status: number; body: any }> {
+  const res = await netFetch(`${BASE}/api/tryon/result/${encodeURIComponent(requestId)}`, { headers: await authHeaders() })
+  return { status: res.status, body: await res.json().catch(() => null) }
 }
 
 export async function fetchSizeAssist(payload: {

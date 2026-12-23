@@ -341,31 +341,52 @@ const MAX_IDENTITY_RETRIES = 2
  * @returns {{ image: string, model: string }}
  */
 export async function runTryOnGeneration(ai, primaryModel, payload) {
+  // Every stage is timed and logged on one line, so real try-ons show where the
+  // time goes (and how close a request comes to a network or proxy timeout).
+  const started = Date.now()
+  const steps = []
+  const timed = async (name, work) => {
+    const t = Date.now()
+    try { return await work } finally { steps.push(`${name} ${secondsSince(t)}`) }
+  }
+  let outcome = 'failed'
+  try {
+    const out = await tryOnStages(ai, primaryModel, payload, timed)
+    outcome = 'ok'
+    return out
+  } finally {
+    console.log(`[Atelier] try-on timing: ${outcome} in ${secondsSince(started)} (${steps.join(', ')})`)
+  }
+}
+
+const secondsSince = (t) => `${((Date.now() - t) / 1000).toFixed(1)}s`
+
+async function tryOnStages(ai, primaryModel, payload, timed) {
   const { userPhotoBase64, resolvedGarmentBase64, garmentName, garmentColor, garmentColorHex } = payload
   const [plan, customerHead] = VERIFY_ENABLED
-    ? await Promise.all([
+    ? await timed('plan+detect', Promise.all([
       planTryOn(ai, userPhotoBase64, resolvedGarmentBase64, garmentName),
       detectHead(ai, userPhotoBase64),
-    ])
+    ]))
     : [null, null]
   if (plan) console.log(`[Atelier] try-on plan: ${plan.category} "${plan.garment}" — replace: ${plan.replace} — keep: ${plan.keep}`)
   if (plan?.restricted === true) {
     console.warn(`[Atelier] try-on refused: restricted garment or photo ("${plan.garment}")`)
     throw Object.assign(new Error(RESTRICTED_GARMENT_MESSAGE), { name: 'SafetyBlocked' })
   }
-  const faceRef = await faceCloseUp(userPhotoBase64, customerHead)
+  const faceRef = await timed('face', faceCloseUp(userPhotoBase64, customerHead))
   console.log(`[Atelier] try-on inputs: face close-up ${faceRef ? 'added' : 'not added'}`)
   const build = (correction) => buildTryOnParts({
     userPhotoBase64, garmentBase64: resolvedGarmentBase64, faceRef,
     garmentName, garmentColor, garmentColorHex, correction, plan,
   })
 
-  const first = await generateTryOn(ai, primaryModel, build(), payload)
+  const first = await timed('generate', generateTryOn(ai, primaryModel, build(), payload))
   if (!VERIFY_ENABLED) return first
 
   // QA always compares against the original garment photo, so it can tell
   // whether the garment model's face leaked into the result.
-  let best = { ...first, check: await verifyTryOn(ai, userPhotoBase64, resolvedGarmentBase64, first.image, plan) }
+  let best = { ...first, check: await timed('verify', verifyTryOn(ai, userPhotoBase64, resolvedGarmentBase64, first.image, plan)) }
   if (!best.check) {
     console.log('[Atelier] try-on QA: unchecked')
     return first
@@ -378,12 +399,12 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
     console.warn(`[Atelier] try-on QA failed (${best.check.failures.join(', ')}): ${best.check.issue} — regenerating (${retry})`)
     let next
     try {
-      next = await generateTryOn(ai, best.model, build(correctionFor(best.check.failures, best.check.issue)), payload)
+      next = await timed(`regenerate ${retry}`, generateTryOn(ai, best.model, build(correctionFor(best.check.failures, best.check.issue)), payload))
     } catch (err) {
       console.warn('[Atelier] try-on retry failed:', err?.message || err)
       break
     }
-    const check = await verifyTryOn(ai, userPhotoBase64, resolvedGarmentBase64, next.image, plan)
+    const check = await timed(`verify ${retry}`, verifyTryOn(ai, userPhotoBase64, resolvedGarmentBase64, next.image, plan))
     console.log(`[Atelier] try-on retry ${retry} QA: ${check ? (check.failures.join(', ') || 'passed') : 'unchecked'}`)
     if (!check) break
     if (check.revealing) throw revealingResult()

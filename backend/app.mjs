@@ -169,7 +169,8 @@ export function createApp() {
     if (!feature) return next()
     const json = res.json.bind(res)
     res.json = (body) => { res.locals.responseBody = body; return json(body) }
-    res.on('finish', () => { recordUsage(req, res, feature) })
+    // A repeated try-on answered from the held one (res.locals.replayed) was logged the first time.
+    res.on('finish', () => { if (!res.locals.replayed) recordUsage(req, res, feature) })
     next()
   })
 

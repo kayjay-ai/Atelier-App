@@ -19,6 +19,7 @@ import { embedSessionOf } from '../lib/embedSession.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { allow, clientIp } from '../lib/rateLimit.mjs'
 import { garmentFromUrl } from '../lib/garmentFromUrl.mjs'
+import { heldTryOn, startHeldTryOn, validRequestId } from '../lib/tryonResults.mjs'
 import { cleanSwatches, normalizeHex } from '../lib/colorSwatch.mjs'
 import { restrictedGarmentName, RESTRICTED_GARMENT_MESSAGE } from '../lib/garmentSafety.mjs'
 
@@ -431,8 +432,7 @@ const tryOnFailed = (status, type, message, { retryable = true, text = ATELIER_B
 
 router.post('/api/tryon', async (req, res) => {
   const body = req.body || {}
-  const { userPhotoBase64, garmentImageBase64, garmentImageUrl, garmentColor, garmentColorHex, garmentName, productId, forceLive } = body
-  const send = ({ status, body: out }) => res.status(status).json(out)
+  const { userPhotoBase64, garmentImageBase64, garmentImageUrl, garmentColor, garmentColorHex, garmentName, productId, forceLive, requestId } = body
 
   if (embedFeatureOff(req, featureSpec('tryon').embedKey)) {
     return res.status(403).json({ error: 'feature_disabled', message: 'This feature is not enabled for your account.' })
@@ -481,8 +481,52 @@ router.post('/api/tryon', async (req, res) => {
   // A live generation (and any fetch of the garment link) needs a caller who
   // pays, within the call limits.
   if (refuseAnonymous(res, payer)) return
+  // The same try-on sent again (the app lost the first answer): its answer, never a second charge.
+  const earlier = heldTryOn(payer.key, requestId)
+  if (earlier) {
+    const { status, body: out } = earlier.done ? earlier : await earlier.promise
+    console.info('[Atelier] /api/tryon: repeated requestId, answered from the held try-on')
+    res.locals.replayed = true
+    return res.status(status).json(out)
+  }
   if (rateLimited(req, res, 'tryon', featureSpec('tryon').perCaller, payer)) return
+  // From here on every answer is held under the app's requestId, so a dropped
+  // connection loses nothing (lib/tryonResults.mjs, GET /api/tryon/result/:id).
+  // Nothing async runs between the check above and this line.
+  const finish = startHeldTryOn(payer.key, requestId)
+  const reply = (status, out) => { finish(status, out); return res.status(status).json(out) }
+  const send = ({ status, body: out }) => reply(status, out)
+  try {
+    return await liveTryOn(body, payer, reply, send)
+  } catch (err) {
+    // Whatever went wrong, the held try-on gets an answer (a repeat would otherwise wait on it).
+    console.error('[Atelier] /api/tryon failed unexpectedly:', err?.message || err)
+    if (!res.headersSent) return send(tryOnFailed(500, 'TryOnFailed', 'Try-on failed.'))
+  }
+})
 
+// A try-on's answer again, for an app whose connection dropped while it ran
+// (lib/tryonResults.mjs). Only the caller who started it can read it: 202
+// while it still runs, then the answer the POST gave (image or stand-in).
+router.get('/api/tryon/result/:requestId', async (req, res) => {
+  const { requestId } = req.params
+  if (!validRequestId(requestId)) return res.status(400).json(tryOnFailed(400, 'InvalidRequestId', 'requestId is not valid.', { retryable: false }).body)
+  const payer = await payerOf(req, res)
+  if (!payer) return
+  const held = heldTryOn(payer.key, requestId)
+  if (!held) {
+    return res.status(404).json(tryOnFailed(404, 'UnknownTryOn', 'No try-on with this requestId for this caller.', {
+      retryable: false, text: 'That try-on could not be found — please try again.',
+    }).body)
+  }
+  if (!held.done) return res.status(202).json({ pending: true })
+  return res.status(held.status).json(held.body)
+})
+
+/** The live try-on after it is held: validate, reserve a credit, generate, answer. */
+async function liveTryOn(body, payer, reply, send) {
+  const { userPhotoBase64, garmentImageBase64, garmentImageUrl, garmentColor, garmentColorHex, garmentName, productId } = body
+  const { caller } = payer
   // Validate before charging.
   if (!userPhotoBase64) {
     console.info('[Atelier] /api/tryon called without a user photo — refusing to generate.')
@@ -493,7 +537,7 @@ router.post('/api/tryon', async (req, res) => {
   const ai = imageClient()
   if (!ai) {
     console.info('[Atelier] GEMINI_API_KEY not set — try-on cannot run live.')
-    return res.json({
+    return reply(200, {
       fallback: true, retryable: false, message: ATELIER_BUSY_MESSAGE,
       error: { status: null, type: 'MissingApiKey', message: 'GEMINI_API_KEY is not set.' },
     })
@@ -521,7 +565,7 @@ router.post('/api/tryon', async (req, res) => {
   console.log(`[Atelier] /api/tryon: user photo (${userPhoto.mimeType}, ${userPhoto.bytes} bytes), garment (${garmentImage.mimeType}, ${garmentImage.bytes} bytes), product=${productId || 'n/a'}`)
 
   const spend = await spender.reserve({ feature: 'tryon', partner: payer.partner, caller })
-  if (!spend.ok) return res.status(spend.status).json(spend.body)
+  if (!spend.ok) return reply(spend.status, spend.body)
 
   try {
     const { image, model } = await runTryOnGeneration(ai, IMAGE_MODEL, {
@@ -529,7 +573,7 @@ router.post('/api/tryon', async (req, res) => {
     })
     console.log(`[Atelier] /api/tryon: success with ${model}`)
     // model: which Gemini image model produced it (shown in the app's console).
-    return res.json({ image, model, demo: false, ...spend.balances() })
+    return reply(200, { image, model, demo: false, ...spend.balances() })
   } catch (err) {
     await spend.refund()
     const errorInfo = describeGeminiError(err)
@@ -541,6 +585,6 @@ router.post('/api/tryon', async (req, res) => {
     // A specific reason (e.g. the photo was refused) won't change on retry; "busy" will.
     // Gemini's own error text stays in the server log; production answers carry only its status and type.
     const shown = process.env.NODE_ENV === 'production' ? { ...errorInfo, message: 'Generation failed.' } : errorInfo
-    return res.json({ fallback: true, retryable: !friendly, message: friendly ?? ATELIER_BUSY_MESSAGE, error: shown })
+    return reply(200, { fallback: true, retryable: !friendly, message: friendly ?? ATELIER_BUSY_MESSAGE, error: shown })
   }
-})
+}

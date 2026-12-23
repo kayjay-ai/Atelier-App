@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isFallback, isRetryable, tryOnOutcome } from '../lib/aiOutcome.ts'
-import { runTryOnAttempt } from '../lib/tryOnAttempt.ts'
+import { runTryOnAttempt, awaitHeldTryOn, type HeldReply } from '../lib/tryOnAttempt.ts'
 
 // lib/aiOutcome.ts and lib/tryOnAttempt.ts through their interfaces.
 
@@ -83,4 +83,31 @@ test('attempt: a store whose plan has ended gets the paywall, with the server’
   const p = { call: async () => { throw Object.assign(new Error(message), { status: 403, reason: 'plan_ended' }) } }
   const { outcome, saved } = await runTryOnAttempt(p)
   assert.deepEqual([outcome.kind, (outcome as any).message, saved], ['paywall', message, null])
+})
+
+// A dropped connection: the app asks the server for the held answer.
+const noWait = { sleep: async () => {} }
+const replies = (...rs: (HeldReply | Error)[]) => {
+  let i = 0
+  const poll = async () => { const r = rs[Math.min(i++, rs.length - 1)]; if (r instanceof Error) throw r; return r }
+  return { poll, calls: () => i }
+}
+
+test('held try-on: waits while it runs and through lost polls, then returns the answer', async () => {
+  const image = { status: 200, body: { image: 'data:x' } }
+  const { poll, calls } = replies(new Error('offline'), { status: 202, body: { pending: true } }, { status: 502, body: null }, image)
+  assert.deepEqual(await awaitHeldTryOn(poll, noWait), image)
+  assert.equal(calls(), 4)
+})
+
+test('held try-on: a stand-in or paywall is the answer too', async () => {
+  const paywall = { status: 402, body: { paywall: true, fallback: true } }
+  assert.deepEqual(await awaitHeldTryOn(replies(paywall).poll, noWait), paywall)
+})
+
+test('held try-on: unknown to the server, or never back in time → null', async () => {
+  assert.equal(await awaitHeldTryOn(replies({ status: 404, body: { fallback: true } }).poll, noWait), null)
+  const { poll, calls } = replies({ status: 202, body: { pending: true } })
+  assert.equal(await awaitHeldTryOn(poll, { ...noWait, attempts: 5 }), null)
+  assert.equal(calls(), 5)
 })

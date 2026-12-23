@@ -39,7 +39,7 @@ const ROUTES = [
   'PATCH /api/owner/notifications/:id', 'DELETE /api/owner/notifications/:id',
   'GET /api/invites/:token', 'POST /api/invites/:token/code', 'POST /api/invites/:token/accept',
   'POST /api/style', 'POST /api/color', 'POST /api/size', 'POST /api/verdict', 'POST /api/palette', 'POST /api/safety/check',
-  'POST /api/garment/from-url', 'POST /api/tryon', 'POST /api/ai/report',
+  'POST /api/garment/from-url', 'POST /api/tryon', 'GET /api/tryon/result/:requestId', 'POST /api/ai/report',
   // Sign-in on Cognito (routes/auth.mjs) and signed photo links (routes/files.mjs)
   'POST /api/auth/sign-up', 'POST /api/auth/verify', 'POST /api/auth/resend', 'POST /api/auth/sign-in', 'POST /api/auth/refresh',
   'POST /api/auth/sign-out', 'POST /api/auth/recovery/check', 'POST /api/auth/recovery/complete', 'GET /f/:token',
