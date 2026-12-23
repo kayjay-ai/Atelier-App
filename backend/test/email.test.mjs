@@ -51,6 +51,24 @@ test('Resend is called with a named sender and both bodies', async () => {
   })
 })
 
+test('Reply-To: the message’s own, else NOTIFY_REPLY_TO; a malformed one is dropped', async () => {
+  await withEnv({ RESEND_API_KEY: 're_x', NOTIFY_FROM_EMAIL: 'hello@brand.com' }, async () => {
+    const sent = []
+    globalThis.fetch = async (_url, init) => { sent.push(JSON.parse(init.body)); return new Response('{}', { status: 200 }) }
+    const saved = process.env.NOTIFY_REPLY_TO
+    process.env.NOTIFY_REPLY_TO = 'Atelier Support <help@brand.com>'
+    try {
+      await sendEmail({ to: 'a@b.com', subject: 'x', body: 'x', replyTo: 'asha@example.com' })
+      await sendEmail({ to: 'a@b.com', subject: 'x', body: 'x' })
+      await sendEmail({ to: 'a@b.com', subject: 'x', body: 'x', replyTo: 'evil@x.com\r\nBcc: all@x.com' })
+    } finally {
+      if (saved === undefined) delete process.env.NOTIFY_REPLY_TO
+      else process.env.NOTIFY_REPLY_TO = saved
+    }
+    assert.deepEqual(sent.map((m) => m.reply_to), ['asha@example.com', 'Atelier Support <help@brand.com>', 'Atelier Support <help@brand.com>'])
+  })
+})
+
 test('a failed Resend falls back to SMTP; both failing reports both errors', async () => {
   await withEnv({
     RESEND_API_KEY: 're_x', NOTIFY_FROM_EMAIL: 'hello@brand.com',

@@ -68,10 +68,12 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   if (!res.ok && res.status !== 402) {
     let detail = ''
     let reason: unknown
+    let field: unknown
     try {
       const body = await res.json()
       detail = errorText(body)
       reason = body?.reason
+      field = body?.field
     } catch {}
     // The server refused a shopper who hasn't given consent (or withdrew it on
     // another device) or is under 18: reload the profile so AccountGate asks.
@@ -88,6 +90,8 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     throw Object.assign(new Error(detail || `Server error ${res.status} on ${path}`), {
       status: res.status,
       reason: typeof reason === 'string' ? reason : undefined,
+      // The form field the refusal is about, when the server names one.
+      field: typeof field === 'string' ? field : undefined,
     })
   }
   return res.json() as Promise<T>
@@ -168,6 +172,18 @@ export type ReportReason = 'offensive' | 'sexual' | 'distorted' | 'harmful' | 'i
 /** "Report this result" on an AI answer (routes/reports.mjs). refId: the saved try-on / result id. */
 export function reportAiResult(r: { feature: ReportFeature; reason: ReportReason; note?: string; refId?: string | null }): Promise<{ ok: true }> {
   return post<{ ok: true }>('/api/ai/report', { ...r, refId: r.refId ?? undefined })
+}
+
+export type TicketCategory = 'question' | 'problem' | 'payment' | 'account' | 'feedback' | 'other'
+export interface RaisedTicket {
+  ticket: { id: string; number: number; ref: string; status: 'open' | 'in_progress' | 'resolved' | 'closed'; createdAt: string }
+  /** Whether the confirmation email went out ('sent'); the ticket is saved either way. */
+  confirmationEmail: 'sent' | 'failed' | 'skipped'
+}
+
+/** "Raise a ticket" in Help & support (routes/support.mjs). Signed-in only; we reply by email. */
+export function raiseSupportTicket(t: { category: TicketCategory; subject: string; message: string }): Promise<RaisedTicket> {
+  return post<RaisedTicket>('/api/support/tickets', { ...t, platform: devicePlatform(), appVersion: appVersion() })
 }
 
 export async function fetchMembership(): Promise<Membership | null> {

@@ -4,6 +4,7 @@ import { sendNotification } from '../lib/notify.mjs'
 import { CATEGORIES, notifyOwner } from '../lib/ownerNotify.mjs'
 import { serviceDb } from '../lib/db.mjs'
 import { runDailyJob } from '../jobs/daily.mjs'
+import { REPLY_MAX, TICKET_STATUSES, getTicket, isTicketId, listTickets, replyToTicket, setTicketStatus } from '../lib/support.mjs'
 
 const router = express.Router()
 export default router
@@ -90,4 +91,81 @@ router.post('/api/admin/owner-notify', async (req, res) => {
     results.push({ companyId, ...r })
   }
   return res.json({ posted: results.filter((r) => r.posted).length, results })
+})
+
+// ---------------------------------------------------------------------------
+// Support tickets for the admin portal (lib/support.mjs). The portal may also
+// read support_tickets / support_ticket_messages straight from RDS; a reply
+// must come through here, so it is emailed by the API and saved with the ticket.
+// ---------------------------------------------------------------------------
+const NO_TICKETS = { error: 'support tickets are not set up (run database/migrations/support-tickets.sql)' }
+
+function ticketDb(req, res) {
+  if (!secretOk(req, 'x-admin-secret', 'ADMIN_API_SECRET')) { res.status(401).json({ error: 'unauthorized' }); return null }
+  const db = serviceDb()
+  if (!db) { res.status(503).json({ error: 'no database' }); return null }
+  return db
+}
+
+function ticketError(res, r) {
+  return r.missingSchema ? res.status(503).json(NO_TICKETS) : res.status(500).json({ error: r.error })
+}
+
+// GET /api/admin/tickets?status=open&source=shopper&category=payment&limit=50&offset=0
+//   → { tickets: [...], total }  newest first
+router.get('/api/admin/tickets', async (req, res) => {
+  const db = ticketDb(req, res)
+  if (!db) return
+  const r = await listTickets(db, req.query)
+  if (r.error) return ticketError(res, r)
+  return res.json({ tickets: r.tickets, total: r.total })
+})
+
+// GET /api/admin/tickets/:id → { ticket, messages }  (messages: support's replies, oldest first)
+router.get('/api/admin/tickets/:id', async (req, res) => {
+  const db = ticketDb(req, res)
+  if (!db) return
+  if (!isTicketId(req.params.id)) return res.status(404).json({ error: 'no such ticket' })
+  const r = await getTicket(db, req.params.id)
+  if (r.error) return ticketError(res, r)
+  if (!r.ticket) return res.status(404).json({ error: 'no such ticket' })
+  return res.json({ ticket: r.ticket, messages: r.messages })
+})
+
+// PATCH /api/admin/tickets/:id { status } → { ticket }
+router.patch('/api/admin/tickets/:id', async (req, res) => {
+  const db = ticketDb(req, res)
+  if (!db) return
+  if (!isTicketId(req.params.id)) return res.status(404).json({ error: 'no such ticket' })
+  const { status } = req.body || {}
+  if (!TICKET_STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of ${TICKET_STATUSES.join(', ')}` })
+  const r = await setTicketStatus(db, req.params.id, status)
+  if (r.error) return ticketError(res, r)
+  if (!r.ticket) return res.status(404).json({ error: 'no such ticket' })
+  return res.json({ ticket: r.ticket })
+})
+
+// POST /api/admin/tickets/:id/reply { message, sentBy?, status? }
+//   → { ticket, message, emailStatus: 'sent', saved }
+// Emails the reply to the person (Reply-To: SUPPORT_TICKETS_EMAIL), then saves it.
+// The email not sent → 502 and nothing saved, so the portal can safely retry.
+router.post('/api/admin/tickets/:id/reply', async (req, res) => {
+  const db = ticketDb(req, res)
+  if (!db) return
+  if (!isTicketId(req.params.id)) return res.status(404).json({ error: 'no such ticket' })
+  const b = req.body || {}
+  const message = typeof b.message === 'string' ? b.message.replace(/\r\n?/g, '\n').trim() : ''
+  if (!message) return res.status(400).json({ error: 'message is required' })
+  if (message.length > REPLY_MAX) return res.status(400).json({ error: `message is longer than ${REPLY_MAX} characters` })
+  if (b.status !== undefined && !TICKET_STATUSES.includes(b.status)) {
+    return res.status(400).json({ error: `status must be one of ${TICKET_STATUSES.join(', ')}` })
+  }
+  const sentBy = typeof b.sentBy === 'string' ? b.sentBy.trim().slice(0, 120) || null : null
+  const r = await replyToTicket(db, req.params.id, { message, sentBy, status: b.status })
+  if (r.emailStatus && r.emailStatus !== 'sent') {
+    return res.status(r.emailStatus === 'skipped' ? 503 : 502).json({ error: `reply not sent: ${r.error}`, emailStatus: r.emailStatus })
+  }
+  if (r.error) return ticketError(res, r)
+  if (!r.ticket) return res.status(404).json({ error: 'no such ticket' })
+  return res.json({ ticket: r.ticket, message: r.message, emailStatus: r.emailStatus, saved: r.saved })
 })

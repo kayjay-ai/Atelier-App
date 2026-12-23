@@ -584,7 +584,7 @@ export default function OwnerProfile() {
 
       {/* Help & support: support, the privacy contact and the policies */}
       <SupportCard business supportDraft={supportDraft()}
-        intro="Something not working, a payment or store problem, or need to change your login email? Email Atelier support and we’ll get back to you. Your organization and owner ID are added to the email for you." />
+        intro="Something not working, a payment or store problem, or need to change your login email? Raise a ticket and we’ll reply by email, or email Atelier support (your organization and owner ID are added to the email for you)." />
       <LegalFooter business style={[p.footer, footerPin]} />
     </ScrollView>
   )

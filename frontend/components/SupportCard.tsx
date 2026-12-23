@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { View, Text, Pressable, StyleSheet } from 'react-native'
 import { Link } from 'expo-router'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../lib/theme'
@@ -5,10 +6,12 @@ import { Card, Icon, PillButton, type IconName, hoverProps } from '../lib/ui'
 import { LEGAL_PATHS, PRIVACY_CONTACT } from '../lib/legal'
 import { SUPPORT_EMAIL, type EmailDraft } from '../lib/emailLinks'
 import { composeEmail } from '../lib/emailChooser'
+import { RaiseTicketSheet } from './RaiseTicket'
 
 // "Help & support" on the Profile tabs (shopper app, store app, owner portal):
-// who to write to for help and for privacy requests, as the Privacy Policy
-// publishes them, and links to the policies.
+// "Raise a ticket" (signed in only: components/RaiseTicket), who to write to for
+// help and for privacy requests, as the Privacy Policy publishes them, and links
+// to the policies.
 
 function ContactRow({ icon, label, value, onPress }: { icon: IconName; label: string; value: string; onPress: () => void }) {
   useTheme()
@@ -26,8 +29,10 @@ function ContactRow({ icon, label, value, onPress }: { icon: IconName; label: st
   )
 }
 
-export function SupportCard({ intro, supportDraft, business = false, title = 'Help & support', variant = 'plain' }: {
+export function SupportCard({ intro, supportDraft, business = false, title = 'Help & support', variant = 'plain', ticket = true }: {
   intro?: string
+  /** Offer "Raise a ticket" (needs a sign-in; leave off where nobody is signed in). */
+  ticket?: boolean
   /** The email "Email Atelier support" starts (subject and details support needs). */
   supportDraft?: Omit<EmailDraft, 'to'>
   /** Also link the Customer Data Protection Terms (store app, owner portal). */
@@ -36,6 +41,7 @@ export function SupportCard({ intro, supportDraft, business = false, title = 'He
   variant?: 'plain' | 'sunken'
 }) {
   useTheme()
+  const [raising, setRaising] = useState(false)
   const writeSupport = () => composeEmail({ subject: 'Atelier support', ...supportDraft, to: SUPPORT_EMAIL })
   const writePrivacy = () => composeEmail({ to: PRIVACY_CONTACT.email, subject: 'Privacy request' })
 
@@ -44,7 +50,9 @@ export function SupportCard({ intro, supportDraft, business = false, title = 'He
       <View style={{ gap: Space.xs }}>
         <Text style={x.title}>{title}</Text>
         <Text style={x.muted}>
-          {intro ?? 'Questions, problems or feedback? Email Atelier support and we’ll get back to you.'}
+          {intro ?? (ticket
+            ? 'Questions, problems or feedback? Raise a ticket and we’ll reply by email, or email Atelier support.'
+            : 'Questions, problems or feedback? Email Atelier support and we’ll get back to you.')}
         </Text>
       </View>
 
@@ -58,7 +66,11 @@ export function SupportCard({ intro, supportDraft, business = false, title = 'He
         {business && <Link href={LEGAL_PATHS.dataProtection} style={x.link}>Data Protection Terms</Link>}
       </View>
 
-      <PillButton label="Email Atelier support" icon="mail" variant="secondary" size="sm" onPress={writeSupport} style={x.button} />
+      <View style={x.buttons}>
+        {ticket && <PillButton label="Raise a ticket" icon="ticket" variant="secondary" size="sm" onPress={() => setRaising(true)} />}
+        <PillButton label="Email Atelier support" icon="mail" variant={ticket ? 'outline' : 'secondary'} size="sm" onPress={writeSupport} />
+      </View>
+      {ticket && <RaiseTicketSheet visible={raising} onClose={() => setRaising(false)} />}
     </Card>
   )
 }
@@ -77,5 +89,5 @@ const x = themed(() => StyleSheet.create({
   value: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.text, flexShrink: 1 },
   links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Space.lg, rowGap: Space.xs },
   link: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', paddingVertical: Space.xs },
-  button: { alignSelf: 'flex-start' },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, alignSelf: 'flex-start' },
 }))

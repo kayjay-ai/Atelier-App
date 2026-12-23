@@ -61,7 +61,7 @@ which Play does not count as sharing):
 | Financial info → Purchase history | Credit packs and store plans bought | Optional | App functionality, Account management |
 | Photos and videos → Photos | The user's photo, garment photos, try-on results; store customers' photos | Optional | App functionality |
 | App activity → App interactions | Feature use and events (usage_events, app_events) | Required | Analytics, App functionality, Fraud prevention / security |
-| App activity → Other user-generated content | Reports of AI results (“Report this result”) | Optional | App functionality, Fraud prevention / security |
+| App activity → Other user-generated content | Reports of AI results (“Report this result”); support tickets (“Raise a ticket”: topic, subject, message, with the app version and OS; support_tickets) | Optional | App functionality, Fraud prevention / security, Developer communications |
 | Device or other IDs | Android ID, store tablets only (lib/device.ts) | Required for store tablets | App functionality, Fraud prevention / security |
 
 Not collected: location, contacts, messages, audio, files and docs, calendar, health and fitness, web browsing, crash logs, diagnostics.

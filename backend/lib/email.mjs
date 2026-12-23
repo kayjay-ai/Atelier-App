@@ -202,13 +202,13 @@ export function renderQuasarEmail(m) {
 
 // ── Senders ──────────────────────────────────────────────────────────────────
 
-async function viaResend({ to, subject, text, html }) {
+async function viaResend({ to, subject, text, html, replyTo }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: withName(process.env.NOTIFY_FROM_EMAIL), to: [to], subject, html, text,
-      ...(process.env.NOTIFY_REPLY_TO ? { reply_to: process.env.NOTIFY_REPLY_TO } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
     }),
     signal: AbortSignal.timeout(15_000),
   })
@@ -243,25 +243,35 @@ async function smtpTransport() {
   return transport
 }
 
-async function viaSmtp({ to, subject, text, html }) {
+async function viaSmtp({ to, subject, text, html, replyTo }) {
   // Gmail only sends as the signed-in account (or an alias set up in Gmail).
   const from = process.env.SMTP_FROM || process.env.SMTP_USER
   await (await smtpTransport()).sendMail({
     from: withName(from), to, subject, text, html,
-    ...(process.env.NOTIFY_REPLY_TO ? { replyTo: process.env.NOTIFY_REPLY_TO } : {}),
+    ...(replyTo ? { replyTo } : {}),
   })
 }
 
 const SENDERS = { resend: viaResend, smtp: viaSmtp }
 
+/** One address for a Reply-To header ("a@b.com" or "Name <a@b.com>", no line breaks), or ''. */
+const ADDRESS = '[^\\s<>@,;"]+@[^\\s<>@,;"]+\\.[^\\s<>@,;"]+'
+const REPLY_TO = new RegExp(`^(?:${ADDRESS}|[^<>\\r\\n,;"]*<${ADDRESS}>)$`)
+function cleanAddress(a) {
+  const s = String(a ?? '').trim()
+  return REPLY_TO.test(s) ? s : ''
+}
+
 /**
  * Send one email. `body` is plain text (paragraphs separated by blank lines);
  * `link` adds a button under it; `code` shows a one-time code in large type.
  * `rendered` ({ text, html }, e.g. from renderQuasarEmail) replaces the default layout.
+ * `replyTo` is where the recipient's reply goes (default NOTIFY_REPLY_TO, else the sender).
  * @returns {Promise<{ status: 'sent'|'failed'|'skipped', error: string|null, provider?: string }>}
  */
-export async function sendEmail({ to, subject, body, link, code, rendered }) {
+export async function sendEmail({ to, subject, body, link, code, rendered, replyTo }) {
   if (!to) return { status: 'skipped', error: 'recipient has no email address' }
+  const reply = cleanAddress(replyTo) || cleanAddress(process.env.NOTIFY_REPLY_TO)
   const { text, html } = rendered ?? renderEmail({ subject, body, link, code })
   const providers = emailProviders()
   if (!providers.length) {
@@ -273,7 +283,7 @@ export async function sendEmail({ to, subject, body, link, code, rendered }) {
   const errors = []
   for (const provider of providers) {
     try {
-      await SENDERS[provider]({ to, subject, text, html })
+      await SENDERS[provider]({ to, subject, text, html, replyTo: reply })
       if (errors.length) console.warn(`[Atelier] email sent by ${provider} after: ${errors.join(' | ')}`)
       return { status: 'sent', error: null, provider }
     } catch (err) {

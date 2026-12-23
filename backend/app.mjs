@@ -14,6 +14,7 @@ import authRoutes from './routes/auth.mjs'
 import appDataRoutes, { APP_IMAGE_ROUTES } from './routes/appData.mjs'
 import fileRoutes from './routes/files.mjs'
 import reportRoutes from './routes/reports.mjs'
+import supportRoutes from './routes/support.mjs'
 
 // =============================================================================
 // The Express app: shared middleware, then one route module per area.
@@ -23,7 +24,8 @@ import reportRoutes from './routes/reports.mjs'
 //   routes/b2b.mjs       store app session, notices, Plan & Credits, iPad checkout pages
 //   routes/ai.mjs        style, colour, size, verdict, safety, garment-from-link, try-on
 //   routes/reports.mjs   "Report this result" on AI answers (Play AI-content policy)
-//   routes/admin.mjs     daily job, admin notifications (shared-secret endpoints)
+//   routes/support.mjs   "Raise a ticket" in Help & support (lib/support.mjs)
+//   routes/admin.mjs     daily job, admin notifications, support tickets (shared-secret endpoints)
 //   routes/owner.mjs     owner portal (/api/owner/*) and the store manager's invite link
 // Who is calling is worked out once per request: lib/identity.mjs.
 // =============================================================================
@@ -198,6 +200,7 @@ export function createApp() {
   app.use(adminRoutes)
   app.use(ownerRoutes)
   app.use(reportRoutes)
+  app.use(supportRoutes)
   app.use(aiRoutes)
 
   // Errors thrown synchronously or passed to next(err) (e.g. a malformed JSON

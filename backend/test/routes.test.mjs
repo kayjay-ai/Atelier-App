@@ -24,6 +24,9 @@ const ROUTES = [
   'PATCH /api/b2b/notifications/:id', 'POST /api/b2b/notifications/read-all', 'GET /api/b2b/billing', 'POST /api/b2b/billing/controls', 'POST /api/b2b/payments', 'POST /api/b2b/autopay',
   'GET /api/b2b/payments/:orderId', 'GET /legal/b2b-terms', 'GET /pay/b2b/checkout', 'GET /pay/b2b/return',
   'POST /api/jobs/daily', 'POST /api/admin/notify', 'POST /api/admin/owner-notify',
+  'GET /api/admin/tickets', 'GET /api/admin/tickets/:id', 'PATCH /api/admin/tickets/:id', 'POST /api/admin/tickets/:id/reply',
+  // Raise a ticket (routes/support.mjs)
+  'POST /api/support/tickets',
   // Owner portal + the store manager's invite link (routes/owner.mjs)
   'POST /api/owner/account/delete/code', 'POST /api/owner/account/delete', 'POST /api/owner/activate/verify', 'POST /api/owner/forgot', 'POST /api/owner/otp/resend', 'POST /api/owner/otp/confirm',
   'POST /api/owner/token/status', 'POST /api/owner/password', 'POST /api/owner/login', 'POST /api/owner/logout',

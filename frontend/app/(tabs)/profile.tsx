@@ -98,7 +98,7 @@ export default function ProfileScreen() {
       {session && <AccountSection session={session} />}
       {session && <PrivacySection />}
       <AppearanceCard />
-      <SupportCard supportDraft={{ subject: 'Atelier support', body: session ? `Account: ${session.email}\n\n` : undefined }} />
+      <SupportCard ticket={!!session} supportDraft={{ subject: 'Atelier support', body: session ? `Account: ${session.email}\n\n` : undefined }} />
     </Page>
   )
 }

@@ -105,7 +105,7 @@ export default function CompanyScreen() {
 
           <SupportCard business variant="sunken"
             supportDraft={{ subject: `Atelier help — ${client.companyName}`, body: `Company: ${client.companyName}\n\n` }}
-            intro="New customer, take their photo, upload a garment, then tap “Try it on” and choose the customer. Their folder, with every result, is deleted 15 days after it was created. For anything else, email Atelier support." />
+            intro="New customer, take their photo, upload a garment, then tap “Try it on” and choose the customer. Their folder, with every result, is deleted 15 days after it was created. For anything else, raise a ticket or email Atelier support." />
 
           <View style={s.device}>
             {deviceCode && <Text style={s.deviceCode}>This device’s code: {deviceCode}</Text>}
