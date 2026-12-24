@@ -11,6 +11,7 @@ import { Colors, Typography, Space, Radius, Weight, Shadow, themed, useTheme } f
 import { EmptyState, Icon, Notice, Page, PillButton, Title, noWidow, useReducedMotion } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { ReportResult } from '../../components/ReportResult'
+import { StyleProgress } from '../../components/StyleProgress'
 import { swatchHex } from '../../lib/swatch'
 import type { ColorSwatch, StyleReport } from '../../lib/types'
 
@@ -43,10 +44,11 @@ function useBreathingShimmer() {
 /**
  * Colour circles with their names underneath (docs/design/5.svg), on a grid:
  * every cell is the same width, so the circles of each palette line up in the
- * same columns, and a short last row starts at the left.
+ * same columns, and a short last row starts at the left. Wide enough for the
+ * reason under a colour to run in a few full lines, not one word at a time.
  */
-const SWATCH_MIN = 84
-const SWATCH_GAP = Space.sm
+const SWATCH_MIN = 128
+const SWATCH_GAP = Space.base
 function SwatchList({ colors, faded }: { colors: ColorSwatch[]; faded?: boolean }) {
   useTheme()
   const [width, setWidth] = useState(0)
@@ -161,7 +163,7 @@ export default function StyleScreen() {
 
   return (
     <Page tone="dark" width="reading" gap={Space.lg} footer={<LegalFooter tone="dark" />}>
-      <View style={{ gap: Space.md }}>
+      <View style={{ gap: Space.xs }}>
         <Title tone="light">Reveal Your Style</Title>
         <Text style={s.pageSub}>{noWidow('Colours, cuts and looks that suit you — read from your photo.')}</Text>
       </View>
@@ -173,8 +175,10 @@ export default function StyleScreen() {
           action={{ label: 'Add your photo', icon: 'takePhoto', onPress: () => router.navigate('/(tabs)/profile') }}
           style={{ minHeight: 380, justifyContent: 'center' }}
         />
+      ) : loading ? (
+        <StyleProgress lines={LOADING_LINES} step={line} style={!report && s.heroSize} />
       ) : !report ? (
-        <View style={s.hero}>
+        <View style={[s.hero, s.heroSize]}>
           <Animated.View style={[s.rings, { transform: [{ scale: ringScale }], pointerEvents: 'none' }]}>
             <Animated.View style={[s.ring, s.ring1, { opacity: ringOpacity }]} />
             <Animated.View style={[s.ring, s.ring2, { opacity: ringOpacity }]} />
@@ -184,23 +188,21 @@ export default function StyleScreen() {
           <View style={s.btnBlock}>
             <Icon name="star" size={24} color={Colors.textOnDark} style={s.sparkTR} />
             <Icon name="star" size={18} color={Colors.textOnDark} style={s.sparkBL} />
-            <PillButton label="Reveal my style" icon="style" variant="gold" size="lg" loading={loading} onPress={styleMe} style={s.revealBtn} />
+            <PillButton label="Reveal my style" icon="style" variant="gold" size="lg" onPress={styleMe} style={s.revealBtn} />
           </View>
-          {loading && <Text style={s.loadingNote} accessibilityLiveRegion="polite">{LOADING_LINES[line]}</Text>}
           {error && <Notice tone="error" text={error} style={s.notice} />}
         </View>
       ) : (
         <View style={s.refreshRow}>
-          {photoChanged && !loading && (
+          {photoChanged && (
             <Notice tone="info" title="Refresh your Style report?"
               text="Your photo has changed since this report was made. Refresh it to see what suits you in the new photo."
               style={s.notice0} />
           )}
-          <PillButton label="Refresh my style" icon="style" variant="gold" size="md" loading={loading} onPress={styleMe} />
+          <PillButton label="Refresh my style" icon="style" variant="gold" size="md" onPress={styleMe} />
           <Text style={s.reportDate}>
             Free · doesn’t use credits · From {new Date(report.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
           </Text>
-          {loading && <Text style={s.loadingNote} accessibilityLiveRegion="polite">{LOADING_LINES[line]}</Text>}
           {error && <Notice tone="error" text={error} style={s.notice} />}
         </View>
       )}
@@ -306,9 +308,11 @@ export default function StyleScreen() {
 }
 
 const s = themed(() => StyleSheet.create({
-  pageSub: { ...Typography.body, color: Colors.textOnDarkMuted },
+  // Pulled up under the title, as in PageHeader.
+  pageSub: { ...Typography.body, color: Colors.textOnDarkMuted, marginTop: -6 },
 
-  hero:  { minHeight: 440, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  heroSize: { minHeight: 440 },
+  hero:  { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   rings: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   ring:  { position: 'absolute', borderWidth: 1.5, borderColor: Colors.primary, borderRadius: 9999 },
   ring1: { width: 200, height: 200 },
@@ -319,7 +323,6 @@ const s = themed(() => StyleSheet.create({
   revealBtn: { minWidth: 260, ...Shadow.pop },
   sparkTR:   { position: 'absolute', top: -26, right: -20 },
   sparkBL:   { position: 'absolute', bottom: -22, left: -18 },
-  loadingNote: { ...Typography.bodySmall, textAlign: 'center', color: Colors.textOnDarkMuted, marginTop: Space.xl },
   notice:      { marginTop: Space.lg, alignSelf: 'stretch' },
   notice0:     { alignSelf: 'stretch' },
 
@@ -342,7 +345,7 @@ const s = themed(() => StyleSheet.create({
   narrativeLabel: { ...Typography.label, color: Colors.accentInk },
   divider:   { height: 1.5, backgroundColor: Colors.primary, opacity: 0.6, marginVertical: Space.xs },
 
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: SWATCH_GAP },
+  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.lg, columnGap: SWATCH_GAP },
   swatchItem: { alignItems: 'center', gap: 6 },
   swatchDot:  { width: 60, height: 60, borderRadius: 30, borderWidth: 1, borderColor: Colors.border },
   swatchDotAvoid: { opacity: 0.85 },

@@ -26,12 +26,12 @@ type Query = { search: string; status: string[]; sort: OwnerSortKey | null; dir:
 const EMPTY: Query = { search: '', status: [], sort: null, dir: 'desc', page: 1 }
 const LIVE = ['active', 'low_credits']
 
-const COLUMNS: { key: OwnerSortKey | null; label: string; flex: number; align?: 'right' }[] = [
+const COLUMNS: { key: OwnerSortKey | null; label: string; flex: number }[] = [
   { key: 'name', label: 'Store', flex: 1.5 },
   { key: 'location', label: 'Location', flex: 1.1 },
   { key: 'manager', label: 'Manager email', flex: 1.6 },
   { key: 'status', label: 'Status', flex: 1.1 },
-  { key: 'devices', label: 'Devices', flex: 0.7, align: 'right' },
+  { key: 'devices', label: 'Devices', flex: 0.7 },
   { key: 'package', label: 'Plan', flex: 0.9 },
   { key: 'credits', label: 'Credits used / total', flex: 1.4 },
   { key: 'lastPayment', label: 'Last payment', flex: 1 },
@@ -202,7 +202,7 @@ export default function OwnerHome() {
     if (pause && !await confirmDialog({
       title: `Pause all ${num(pausable - pausedCount)} running stores?`,
       body: 'Your stores can’t spend their plan credits until you resume them. Top-up credits can still be used. Pausing doesn’t stop billing cycles: plan credits still expire at the end of each store’s cycle.',
-      confirmLabel: 'Pause all stores',
+      confirmLabel: 'Pause all stores', caution: true,
     })) return
     setPausingAll(true)
     try {
@@ -253,7 +253,7 @@ export default function OwnerHome() {
           actions={(
             <View style={h.headerActions}>
               {pausedCount > 0 && <Btn kind="secondary" label="Resume all stores" disabled={pausingAll} onPress={() => pauseAll(false)} />}
-              {pausable > pausedCount && <Btn kind="secondary" label="Pause all stores" disabled={pausingAll} onPress={() => pauseAll(true)} />}
+              {pausable > pausedCount && <Btn kind="caution" label="Pause all stores" disabled={pausingAll} onPress={() => pauseAll(true)} />}
               <Btn icon="storePlus" label="Add store" onPress={() => router.navigate('/owner/add-store')} />
               <OwnerHelpButton />
             </View>
@@ -343,7 +343,7 @@ export default function OwnerHome() {
                           key={c.label} style={[h.th, { flex: c.flex }]} {...hoverProps('link')} disabled={!c.key} onPress={() => c.key && sortBy(c.key)}
                           accessibilityRole="button" accessibilityLabel={`Sort by ${c.label}`}
                         >
-                          <Text style={[h.thText, on && { color: Colors.secondary }, c.align === 'right' && h.thRight]}>{c.label.toUpperCase()}</Text>
+                          <Text style={[h.thText, on && { color: Colors.secondary }]}>{c.label.toUpperCase()}</Text>
                           {on && <Icon name={query.dir === 'asc' ? 'arrowUp' : 'arrowDown'} size={12} color={Colors.secondary} />}
                         </TouchableOpacity>
                       )
@@ -364,7 +364,7 @@ export default function OwnerHome() {
                         <View style={[h.td, { flex: 1.1 }]}><Text style={h.cell} numberOfLines={2}>{r.location || '—'}</Text></View>
                         <View style={[h.td, { flex: 1.6 }]}><Text style={h.cell} numberOfLines={1}>{r.managerEmail || '—'}</Text></View>
                         <View style={[h.td, { flex: 1.1 }]}><StatusCell row={r} onResend={() => storeActions.resend(r, reload)} /></View>
-                        <View style={[h.td, h.tdRight, { flex: 0.7 }]}>{early ? <Dash /> : <Text style={h.cell}>{num(r.devices)}</Text>}</View>
+                        <View style={[h.td, { flex: 0.7 }]}>{early ? <Dash /> : <Text style={h.cell}>{num(r.devices)}</Text>}</View>
                         <View style={[h.td, { flex: 0.9 }]}>{early || !r.packageName ? <Dash /> : <Text style={h.cell}>{r.packageName}</Text>}</View>
                         <View style={[h.td, { flex: 1.4 }]}>{early || !r.packageName ? <Dash /> : <CreditsBar used={r.creditsUsed} total={r.creditsTotal} />}</View>
                         <View style={[h.td, { flex: 1 }]}>{early || !r.lastPaymentAt ? <Dash /> : <Text style={h.cell}>{fmtDate(r.lastPaymentAt)}</Text>}</View>
@@ -463,10 +463,9 @@ const h = themed(() => StyleSheet.create({
   trHover: { backgroundColor: Colors.bg },
   thead: { paddingVertical: Space.sm, backgroundColor: Colors.bgSubtle },
   th: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  // A number column set to the right keeps a gap before the next column's words.
-  thRight: { textAlign: 'right', flex: 1, paddingRight: Space.lg },
-  tdRight: { alignItems: 'flex-end', paddingRight: Space.lg },
   thText: { ...Typography.label, fontSize: 12, lineHeight: 16, color: Colors.text },
+  // Every column starts at its heading's left edge. No padding on th or td: it would
+  // change how the flex widths share the row and shift that column off its heading.
   td: { justifyContent: 'center' },
   cell: { ...Typography.bodySmall },
   cellStrong: { ...Typography.bodySmall, ...Weight.semibold },

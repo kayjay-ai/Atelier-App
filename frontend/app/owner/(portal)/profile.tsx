@@ -218,7 +218,7 @@ export default function OwnerProfile() {
     const ok = await confirmDialog({
       title: 'Sign out of all other devices?',
       body: 'Every other browser and device signed in to your owner account is signed out now. This one stays signed in.',
-      confirmLabel: 'Sign out others', danger: true,
+      confirmLabel: 'Sign out others', caution: true,
     })
     if (!ok) return
     try {
@@ -318,7 +318,7 @@ export default function OwnerProfile() {
   }
 
   async function removeLogo() {
-    if (!(await confirmDialog({ title: 'Remove the logo?', body: 'The portal and your stores will show your organization’s initials instead.', confirmLabel: 'Remove' }))) return
+    if (!(await confirmDialog({ title: 'Remove the logo?', body: 'The portal and your stores will show your organization’s initials instead.', confirmLabel: 'Remove', caution: true }))) return
     setLogoBusy('remove')
     try {
       await removeOwnerLogo()
@@ -401,7 +401,7 @@ export default function OwnerProfile() {
               <Btn small kind="secondary" icon="gallery" label={me.organization.logoUrl ? 'Change' : 'Upload logo'}
                 loading={logoBusy === 'upload'} disabled={!!logoBusy} onPress={chooseLogo} />
               {!!me.organization.logoUrl && (
-                <Btn small kind="ghost" label="Remove" loading={logoBusy === 'remove'} disabled={!!logoBusy} onPress={removeLogo} />
+                <Btn small kind="caution" label="Remove" loading={logoBusy === 'remove'} disabled={!!logoBusy} onPress={removeLogo} />
               )}
             </View>
           </Row>
@@ -476,19 +476,15 @@ export default function OwnerProfile() {
             </View>
           ))}
           <View style={p.saveRow}>
-            <Btn small kind="secondary" label="Sign out of all other devices" onPress={signOutOthers} disabled={others === 0} />
+            <Btn small kind="caution" label="Sign out of all other devices" onPress={signOutOthers} disabled={others === 0} />
           </View>
 
           <View style={p.divider} />
-          <TouchableOpacity style={p.logout} accessibilityRole="button" activeOpacity={0.7} {...hoverProps('linkline')}
+          <Btn small kind="caution" icon="logout" label="Log out" style={{ alignSelf: 'flex-start' }}
             onPress={async () => {
-              if (!(await confirmDialog({ title: 'Log out?', body: 'You’ll need to sign in again to manage your stores.', confirmLabel: 'Log out' }))) return
+              if (!(await confirmDialog({ title: 'Log out?', body: 'You’ll need to sign in again to manage your stores.', confirmLabel: 'Log out', caution: true }))) return
               await signOutOwner(); router.replace('/owner/login')
-            }}>
-            <Icon name="logout" size={20} color={Colors.error} />
-            <Text style={p.logoutText}>Log out</Text>
-            <HoverLine color={Colors.error} bottom={Space.sm - 2} />
-          </TouchableOpacity>
+            }} />
         </Card>
       </View>
 
@@ -619,8 +615,6 @@ const p = themed(() => StyleSheet.create({
   copy: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, flexShrink: 1 },
   session: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   divider: { height: 1, backgroundColor: Colors.borderSubtle, marginVertical: Space.lg },
-  logout: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, alignSelf: 'flex-start', paddingVertical: Space.sm },
-  logoutText: { ...Typography.button, fontSize: 15, color: Colors.error },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   toggleLabel: { ...Typography.bodySmall, ...Weight.semibold, flex: 1 },
 }))

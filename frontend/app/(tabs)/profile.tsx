@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, Switch, Image, ActivityIndicator, useWindowDimensions } from 'react-native'
+import { View, Text, StyleSheet, Switch, Image, ActivityIndicator, useWindowDimensions } from 'react-native'
 import { Link, useRouter } from 'expo-router'
 import { useProfileStore, useMembershipStore, useGarmentStore, useTryOnCacheStore, isPremium, creditsLeft } from '../../lib/store'
 import { auth } from '../../lib/auth'
@@ -9,7 +9,7 @@ import { pickImageDataUri } from '../../lib/imageInput'
 import { FREE_CREDITS } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, SWITCH_COLORS, Segmented, TextLink, HoverLine, confirmDialog, noWidow, toast, hoverProps } from '../../lib/ui'
+  Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, SWITCH_COLORS, Segmented, TextLink, confirmDialog, noWidow, toast } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { SupportCard } from '../../components/SupportCard'
 import { AppearanceCard } from '../../components/AppearanceCard'
@@ -389,7 +389,7 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
     const ok = await confirmDialog({
       title: 'Sign out?',
       body: 'You can sign back in any time with your email.',
-      confirmLabel: 'Sign out',
+      confirmLabel: 'Sign out', caution: true,
     })
     if (ok) await auth.signOut()
   }
@@ -479,12 +479,8 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
 
       <Divider />
       <View style={s.dangerRow}>
-        <PillButton label="Sign out" icon="logout" variant="outline" size="sm" onPress={signOut} />
-        <TouchableOpacity style={s.deleteLink} {...hoverProps('linkline')} onPress={removeAccount} disabled={deleting} accessibilityRole="button">
-          {deleting ? <ActivityIndicator color={Colors.error} /> : <Icon name="trash" size={16} color={Colors.error} />}
-          <Text style={s.deleteText}>Delete account</Text>
-          <HoverLine color={Colors.error} bottom={Space.sm - 2} />
-        </TouchableOpacity>
+        <PillButton label="Sign out" icon="logout" variant="caution" size="sm" onPress={signOut} />
+        <PillButton label="Delete account" icon="trash" variant="danger" size="sm" onPress={removeAccount} loading={deleting} />
       </View>
     </Card>
   )
@@ -542,7 +538,7 @@ function PrivacySection() {
       </View>
       {error && <Notice tone="error" text={error} />}
       <View style={s.dangerRow}>
-        <PillButton label="Delete my photos" icon="trash" variant="outline" size="sm" onPress={deletePhotos} loading={busy} />
+        <PillButton label="Delete my photos" icon="trash" variant="danger" size="sm" onPress={deletePhotos} loading={busy} />
         <Link href="/privacy" style={s.policyLink}>Privacy Policy</Link>
       </View>
     </Card>
@@ -605,7 +601,5 @@ const s = themed(() => StyleSheet.create({
   switchRow:  { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.xs },
 
   dangerRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Space.md },
-  deleteLink: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, paddingVertical: Space.sm },
-  deleteText: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.error },
   policyLink: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', paddingVertical: Space.sm },
 }))

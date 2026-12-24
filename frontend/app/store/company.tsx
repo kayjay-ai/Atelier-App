@@ -44,7 +44,7 @@ export default function CompanyScreen() {
     const ok = await confirmDialog({
       title: 'Sign out of this device?',
       body: 'Staff on this device will need to sign in again to use Atelier.',
-      confirmLabel: 'Sign out',
+      confirmLabel: 'Sign out', caution: true,
     })
     if (!ok) return
     await signOutStore() // last heartbeat → dashboard shows this device Offline at once
@@ -110,7 +110,7 @@ export default function CompanyScreen() {
 
           <View style={s.device}>
             {deviceCode && <Text style={s.deviceCode}>This device’s code: {deviceCode}</Text>}
-            <PillButton label="Sign out of this device" icon="logout" variant="outline" size="md" onPress={signOut} />
+            <PillButton label="Sign out of this device" icon="logout" variant="caution" size="md" onPress={signOut} />
           </View>
         </View>
       </View>

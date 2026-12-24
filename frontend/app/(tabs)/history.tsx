@@ -1,9 +1,10 @@
 import { useState, useCallback } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import {
-  View, Text, FlatList, Image, TouchableOpacity, Pressable, StyleSheet, SafeAreaView,
+  View, Text, FlatList, Image, TouchableOpacity, Pressable, StyleSheet,
   ScrollView, Platform, Linking, Modal, useWindowDimensions,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useGarmentStore, useMembershipStore, useProfileStore, isPremium } from '../../lib/store'
 import { getCurrentUserId, listTryOnsFromCloud, deleteTryOnFromCloud } from '../../lib/cloud'
 import { downloadImage as nativeSave, shareImage } from '../../lib/shareImage'
@@ -12,6 +13,7 @@ import {
   Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast, hoverProps, useFooterPin } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { ReportResult } from '../../components/ReportResult'
+import { HintedScroll } from '../../components/ScrollHint'
 import type { GarmentCheck } from '../../lib/types'
 
 // History tab (spec §3.6): every fitting newest first with try-on + garment,
@@ -130,6 +132,9 @@ function HistoryDetail({
   item, clean, onClose, onDelete,
 }: { item: GarmentCheck; clean: boolean; onClose: () => void; onDelete: () => Promise<void> }) {
   useTheme()
+  // The window covers the whole screen, the status bar and Android's buttons
+  // included, so it keeps clear of both itself.
+  const insets = useSafeAreaInsets()
   const userPhoto = useProfileStore((st) => st.photoUri)
   const tryOn = tryOnOf(item)
   const [view, setView] = useState<'tryon' | 'original'>('tryon')
@@ -163,15 +168,18 @@ function HistoryDetail({
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} transparent>
-      <View style={d.backdrop}>
-        <SafeAreaView style={d.sheet}>
+      <View style={[d.backdrop, {
+        paddingTop: insets.top + Space.md, paddingBottom: insets.bottom + Space.md,
+        paddingLeft: insets.left + Space.base, paddingRight: insets.right + Space.base,
+      }]}>
+        <View style={d.sheet}>
           <View style={d.header}>
             <Text style={d.title} numberOfLines={1}>{item.garment.name || 'Garment'}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={d.close} {...hoverProps('icon')}>
               <Icon name="close" size={20} color={Colors.text} />
             </TouchableOpacity>
           </View>
-          <ScrollView contentContainerStyle={d.scroll}>
+          <HintedScroll contentContainerStyle={d.scroll}>
             <View style={d.layout}>
               <View style={d.imageCol}>
                 {tryOn && (
@@ -230,12 +238,12 @@ function HistoryDetail({
 
                 {error && <Notice tone="error" text={error} />}
 
-                <PillButton label="Delete fitting" icon="trash" variant="ghost" size="sm" onPress={remove}
+                <PillButton label="Delete fitting" icon="trash" variant="danger" size="sm" onPress={remove}
                   loading={busy === 'delete'} disabled={!!busy} style={{ alignSelf: 'flex-start' }} />
               </View>
             </View>
-          </ScrollView>
-        </SafeAreaView>
+          </HintedScroll>
+        </View>
       </View>
     </Modal>
   )
@@ -385,7 +393,7 @@ const s = themed(() => StyleSheet.create({
 }))
 
 const d = themed(() => StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: Colors.scrim, alignItems: 'center', justifyContent: 'center', padding: Space.base },
+  backdrop: { flex: 1, backgroundColor: Colors.scrim, alignItems: 'center', justifyContent: 'center' },
   sheet:    { width: '100%', maxWidth: 960, maxHeight: '100%', flex: 1, backgroundColor: Colors.bg, borderRadius: Radius.xl, overflow: 'hidden', ...Shadow.pop },
   header:   { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle, backgroundColor: Colors.bgCard },
   title:    { ...Typography.h3, flex: 1 },

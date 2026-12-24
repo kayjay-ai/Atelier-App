@@ -33,8 +33,8 @@ export function displayProps(fontSize: number): object {
  * How something clickable answers the mouse on the web (the rules are in
  * app/+html.tsx; phones and tablets have no hover). Spread onto a
  * TouchableOpacity or Pressable: {...hoverProps('card')}.
- *   fill   solid ink button → deeper ink     glow  the sand "Try it on" → brighter glow
- *   sand   sand button → lighter sand        danger / light  their own fill, deepened
+ *   fill   solid ink button → deeper ink     qglow  "Try it on" and size buttons → brighter glow
+ *   sand   sand button → lighter sand        danger / caution / light  their own fill, deepened
  *   line   outlined → tinted inside          ghost / row  a quiet tint behind
  *   chip   pill toggle → tint and ink edge   tab   segment → tint (unless chosen)
  *   card   lifts, sand edge and shadow       raise  photo tile lifts with a shadow
@@ -48,7 +48,7 @@ export function displayProps(fontSize: number): object {
  * button's name, the credits behind "12 try-ons left"), below it or, near the
  * bottom of the window, above it. Phones and tablets never show it.
  */
-export type HoverKind = 'fill' | 'glow' | 'qglow' | 'linkline' | 'sand' | 'danger' | 'light' | 'line' | 'ghost' | 'row' | 'chip' | 'tab' | 'underline' | 'card' | 'raise' | 'icon' | 'link' | 'field' | 'check' | 'own' | 'logo'
+export type HoverKind = 'fill' | 'qglow' | 'linkline' | 'sand' | 'danger' | 'caution' | 'light' | 'line' | 'ghost' | 'row' | 'chip' | 'tab' | 'underline' | 'card' | 'raise' | 'icon' | 'link' | 'field' | 'check' | 'own' | 'logo'
 export function hoverProps(kind: HoverKind, tip?: string, at: 'below' | 'above' | 'right' = 'below'): object {
   if (!web) return {}
   // data-tipat (one word: no camelCase-to-dash guesswork in the CSS selector).
@@ -207,8 +207,8 @@ export function Icon({
 }
 
 /**
- * The try-on mark: a T-shirt in a camera's corner brackets, a pointer at its
- * hem (the Try On tab, "Try it on"). Drawn here: the icon font has no such glyph.
+ * The try-on mark: a T-shirt in a camera's corner brackets (the Try On tab,
+ * "Try it on"). Drawn here: the icon font has no such glyph.
  */
 function TryOnGlyph({ size, color, style }: { size: number; color: string; style?: StyleProp<TextStyle> }) {
   const line = { stroke: color, strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' }
@@ -216,11 +216,9 @@ function TryOnGlyph({ size, color, style }: { size: number; color: string; style
     <View style={[{ width: size, height: size }, style as StyleProp<ViewStyle>]} accessibilityElementsHidden importantForAccessibility="no">
       <Svg width={size} height={size} viewBox="0 0 24 24">
         {/* The corner brackets. */}
-        <Path d="M2.75 7V2.75H7M17 2.75h4.25V7M2.75 17v4.25H7M21.25 17v4.25H18.6" {...line} />
+        <Path d="M2.75 7V2.75H7M17 2.75h4.25V7M2.75 17v4.25H7M21.25 17v4.25H17" {...line} />
         {/* The T-shirt: shoulders, short sleeves, a round neck. */}
         <Path d="M9.6 5.4 6.2 7.1 5 10.3l2.6.9v6.4h8.8v-6.4l2.6-.9-1.2-3.2-3.4-1.7c-.3 1.3-1.3 2.1-2.4 2.1S9.9 6.7 9.6 5.4Z" {...line} />
-        {/* The pointer, resting on the hem. */}
-        <Path d="m13.4 15.9 4 1.6-1.65.65 1.3 2.2-.8.5-1.3-2.2-1.1 1.3Z" fill={color} stroke={color} strokeWidth={0.6} strokeLinejoin="round" />
       </Svg>
     </View>
   )
@@ -303,21 +301,25 @@ export function Initials({ name, size = 30, tone = 'dark' }: { name: string; siz
 }
 
 // ─── Buttons ─────────────────────────────────────────────────────────────────
-// Pills. primary = the sand gradient, kept for "Try it on" alone;
+// Pills. quasar = NexoQuasar's gradient, kept for "Try it on" alone;
 // secondary = solid ink (the everyday action); outline = ink border;
-// ghost = text only; danger = red; gold = sand on the dark stage; light =
-// linen on the dark stage.
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'gold' | 'light' | 'quasar'
+// ghost = text only; gold = sand on the dark stage; light = linen on the dark
+// stage. By consequence, on the button and in its confirmation:
+//   danger   red: can't be undone, or ends something (delete, deactivate, cancel a plan)
+//   caution  yellowish orange: interrupts something, and can be undone (pause, sign out)
+export type ButtonVariant = 'secondary' | 'outline' | 'ghost' | 'danger' | 'caution' | 'gold' | 'light' | 'quasar'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
+/** How thick the gradient border of a `ring` button is. */
+const RING = 2.5
 const BTN_H: Record<ButtonSize, number> = { sm: 40, md: 48, lg: 56 }
 const BTN_FONT: Record<ButtonSize, number> = { sm: 14, md: 15, lg: 16 }
 const BTN_HOVER: Record<ButtonVariant, HoverKind> = {
-  primary: 'glow', secondary: 'fill', outline: 'line', ghost: 'ghost', danger: 'danger', gold: 'sand', light: 'light', quasar: 'qglow',
+  secondary: 'fill', outline: 'line', ghost: 'ghost', danger: 'danger', caution: 'caution', gold: 'sand', light: 'light', quasar: 'qglow',
 }
 
 export function PillButton({
-  label, onPress: press, variant = 'secondary', size = 'lg', icon, trailingIcon, loading = false, disabled: off = false, disabledReason, style, accessibilityLabel,
+  label, onPress: press, variant = 'secondary', size = 'lg', icon, trailingIcon, loading = false, disabled: off = false, disabledReason, ring = false, style, accessibilityLabel,
 }: {
   label: string
   onPress: () => void
@@ -330,6 +332,8 @@ export function PillButton({
   disabled?: boolean
   /** Why it is disabled: the button still looks off, but a tap says this instead of doing nothing. */
   disabledReason?: string | null
+  /** A border in NexoQuasar's gradient (the size buttons), on a `secondary` or `outline` button. */
+  ring?: boolean
   style?: StyleProp<ViewStyle>
   accessibilityLabel?: string
 }) {
@@ -338,9 +342,10 @@ export function PillButton({
   const explain = off && !loading && !!disabledReason
   const disabled = off && !explain
   const onPress = explain ? () => toast(disabledReason!, { tone: 'info' }) : press
-  const fg = variant === 'primary' || variant === 'gold' ? Colors.textOnPrimary
+  const fg = variant === 'gold' ? Colors.textOnPrimary
     : variant === 'secondary' ? Colors.onSecondary
       : variant === 'danger' ? Colors.onError
+      : variant === 'caution' ? Colors.onCaution
         : variant === 'light' ? Colors.bgDark
           : variant === 'quasar' ? '#FFFFFF'
             : variant === 'ghost' ? Colors.secondary : Colors.text
@@ -367,12 +372,15 @@ export function PillButton({
     ...(explain ? { accessibilityHint: disabledReason! } : null),
   }
 
-  if (variant === 'primary') {
+  if (ring) {
     return (
-      <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.88} {...a11y} {...hoverProps('glow')}
-        style={[b.pill, b.glow, looksOff && b.disabled, style]}>
-        <LinearGradient colors={Gradient.primary} start={Gradient.primaryStart} end={Gradient.primaryEnd} style={[frame, b.center]}>
-          {inner}
+      <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.88} {...a11y} {...hoverProps('qglow')}
+        style={[b.pill, looksOff && b.disabled, style]}>
+        {/* The gradient shows only as the edge around the button's own fill. */}
+        <LinearGradient colors={Gradient.quasar} start={Gradient.start} end={Gradient.end} style={[b.pill, { padding: RING }]}>
+          <View style={[frame, b.center, { minHeight: height - RING * 2, backgroundColor: variant === 'outline' ? Colors.bgCard : Colors.secondary }]}>
+            {inner}
+          </View>
         </LinearGradient>
       </TouchableOpacity>
     )
@@ -382,7 +390,7 @@ export function PillButton({
     return (
       <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.88} {...a11y} {...hoverProps('qglow')}
         style={[b.pill, b.qglow, looksOff && b.disabled, style]}>
-        <LinearGradient colors={Gradient.quasar} start={Gradient.primaryStart} end={Gradient.primaryEnd} style={[frame, b.center]}>
+        <LinearGradient colors={Gradient.quasar} start={Gradient.start} end={Gradient.end} style={[frame, b.center]}>
           {inner}
         </LinearGradient>
       </TouchableOpacity>
@@ -405,10 +413,10 @@ const b = themed(() => StyleSheet.create({
   outline:   { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: Colors.secondary },
   ghost:     { backgroundColor: 'transparent' },
   danger:    { backgroundColor: Colors.error },
+  caution:   { backgroundColor: Colors.caution },
   gold:      { backgroundColor: Colors.primary },
   light:     { backgroundColor: Colors.textOnDark },
   disabled:  { opacity: 0.45 },
-  glow: { ...Shadow.glow },
   qglow: { boxShadow: '0px 8px 20px rgba(110, 50, 210, 0.30)' },
 }))
 
@@ -535,6 +543,7 @@ export function Field({
   const [focused, setFocused] = useState(false)
   const disabled = input.editable === false
   const doubleTap = useSelectAllOnDoubleTap(input.value, !input.multiline, inputRef)
+  const edge = error ? Colors.error : focused ? Colors.borderStrong : pill ? Colors.secondary : Colors.border
   return (
     <View style={[f.field, containerStyle]}>
       {!!label && (
@@ -543,8 +552,7 @@ export function Field({
         </Text>
       )}
       <View style={[
-        f.wrap, tone === 'card' && f.wrapCard, pill && f.pill,
-        focused && f.wrapFocus, !!error && f.wrapError, disabled && f.wrapDisabled,
+        f.wrap, tone === 'card' && f.wrapCard, pill && f.pill, disabled && f.wrapDisabled,
       ]}>
         {left}
         <TextInput
@@ -560,6 +568,10 @@ export function Field({
           accessibilityLabel={input.accessibilityLabel ?? label}
         />
         {right}
+        {/* The outline is its own view, made again (key) when its colour changes: Android
+            recolours a rounded border in place without its corners, so a field being typed
+            in lost them. The input itself is never remade, which would close the keyboard. */}
+        <View key={edge} collapsable={false} style={[f.edge, pill && f.pill, { borderColor: edge }]} />
       </View>
       {!!error && (
         <View style={f.msgRow} accessibilityLiveRegion="polite">
@@ -602,12 +614,12 @@ const f = themed(() => StyleSheet.create({
   wrap: {
     flexDirection: 'row', alignItems: 'center', minHeight: 50,
     // The page's own colour (white; near-black in dark) on an outline.
-    backgroundColor: Colors.bg, borderRadius: Radius.md, borderWidth: 1.5, borderColor: Colors.border,
+    // The outline (edge) is drawn over the padding.
+    backgroundColor: Colors.bg, borderRadius: Radius.md, padding: 1.5,
   },
-  wrapCard: { backgroundColor: Colors.bgCard, borderColor: Colors.border },
-  pill: { borderRadius: Radius.full, borderColor: Colors.secondary },
-  wrapFocus: { borderColor: Colors.borderStrong },
-  wrapError: { borderColor: Colors.error },
+  edge: { ...StyleSheet.absoluteFill, borderRadius: Radius.md, borderWidth: 1.5, pointerEvents: 'none' },
+  wrapCard: { backgroundColor: Colors.bgCard },
+  pill: { borderRadius: Radius.full },
   wrapDisabled: { opacity: 0.65 },
   // minWidth 0: a web <input> otherwise won't shrink and pushes past its row.
   input: { flex: 1, minWidth: 0, paddingHorizontal: Space.base, paddingVertical: 13, ...Typography.body, color: Colors.text },
@@ -1175,7 +1187,9 @@ const ph = themed(() => StyleSheet.create({
   // them, so without a floor the title and context squeeze into a one-letter
   // column next to the actions on a phone; with it, the actions move below.
   grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 200 },
-  sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620 },
+  // Pulled up: the title's line has empty space under its capitals. textWrap (web):
+  // when the line must break, both lines come out about as long.
+  sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620, marginTop: -6, ...({ textWrap: 'balance' } as object) },
   actions: { flexDirection: 'row', gap: Space.sm, alignItems: 'center', flexShrink: 1, maxWidth: '100%' },
 }))
 
@@ -1411,7 +1425,7 @@ export function ToastHost({ inModal = false }: { inModal?: boolean }) {
             color={it.tone === 'error' ? '#F3B7AC' : it.tone === 'info' ? Colors.primaryLight : '#A8D8BA'} />
           <View style={{ flex: 1, gap: 2 }}>
             {!!it.title && <Text style={[t.text, Weight.semibold]}>{it.title}</Text>}
-            <Text style={t.text}>{it.text}</Text>
+            <Text style={t.text}>{noWidow(it.text)}</Text>
           </View>
           {it.action && (
             <TouchableOpacity onPress={() => { it.action!.onPress(); dropToast(it.id) }} accessibilityRole="button" {...hoverProps('link')}>
@@ -1439,14 +1453,14 @@ const t = themed(() => StyleSheet.create({
 
 // ─── Dialogs (promise-based) ─────────────────────────────────────────────────
 type DialogReq = {
-  title: string; body?: string; confirmLabel: string; cancelLabel?: string; danger?: boolean
+  title: string; body?: string; confirmLabel: string; cancelLabel?: string; danger?: boolean; caution?: boolean
   input?: { label: string; initial: string; keyboardType?: TextInputProps['keyboardType']; validate?: (v: string) => string | null }
   resolve: (v: string | null) => void
 }
 const useDialog = create<{ req: DialogReq | null }>()(() => ({ req: null }))
 
-/** true when confirmed. */
-export function confirmDialog(o: { title: string; body?: string; confirmLabel: string; cancelLabel?: string; danger?: boolean }): Promise<boolean> {
+/** true when confirmed. `danger` / `caution` colour the confirm button as on ButtonVariant. */
+export function confirmDialog(o: { title: string; body?: string; confirmLabel: string; cancelLabel?: string; danger?: boolean; caution?: boolean }): Promise<boolean> {
   return new Promise((resolve) => useDialog.setState({ req: { ...o, resolve: (v) => resolve(v !== null) } }))
 }
 /** The entered value, or null when cancelled. */
@@ -1484,7 +1498,7 @@ export function DialogHost() {
           )}
           <View style={dg.actions}>
             <PillButton label={req.cancelLabel ?? 'Cancel'} variant="ghost" size="sm" onPress={() => close(null)} />
-            <PillButton label={req.confirmLabel} variant={req.danger ? 'danger' : 'secondary'} size="sm" onPress={submit} />
+            <PillButton label={req.confirmLabel} variant={req.danger ? 'danger' : req.caution ? 'caution' : 'secondary'} size="sm" onPress={submit} />
           </View>
         </View>
       </View>

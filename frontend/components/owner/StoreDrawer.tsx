@@ -114,7 +114,7 @@ function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
     if (await confirmDialog({
       title: `Pause ${storeName}’s plan credits?`,
       body: `The store can’t spend its plan credits until they’re resumed. Top-up credits can still be used. Pausing doesn’t stop the billing cycle: plan credits still expire on ${cycleEnd}.`,
-      confirmLabel: 'Pause store',
+      confirmLabel: 'Pause store', caution: true,
     })) act('pause', `${storeName}’s plan credits are paused.`)
   }
   const reserve = async () => {
@@ -142,10 +142,10 @@ function PlanControls({ storeId, storeName, c, endsAt, onDone }: {
       <Row label="Plan credits" value={c.paused ? `Paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}` : 'In use'} />
       <Row label="Reserved credits" value={c.reservedCredits > 0 ? `${num(c.reservedCredits)} until ${fmtDate(c.reserveReleasesAt)}` : 'None'} />
       <View style={[d.actions, { marginTop: Space.xs }]}>
-        {c.canCancel && <Btn small kind="ghost" label="Cancel plan" disabled={busy} onPress={cancel} />}
+        {c.canCancel && <Btn small kind="danger" label="Cancel plan" disabled={busy} onPress={cancel} />}
         {c.canUndoCancel && <Btn small kind="secondary" label="Keep plan" disabled={busy}
           onPress={() => act('undo_cancel', `${storeName}’s plan is no longer cancelled.`)} />}
-        {c.canPause && <Btn small kind="secondary" label="Pause store" disabled={busy} onPress={pause} />}
+        {c.canPause && <Btn small kind="caution" label="Pause store" disabled={busy} onPress={pause} />}
         {c.canResume && <Btn small label="Resume store" disabled={busy} onPress={() => act('resume', `${storeName} is active again.`)} />}
         {c.canReserve && c.reserveMax > 0 && (
           <Btn small kind="secondary" label={c.reservedCredits > 0 ? 'Change reserve' : 'Reserve credits'} disabled={busy} onPress={reserve} />

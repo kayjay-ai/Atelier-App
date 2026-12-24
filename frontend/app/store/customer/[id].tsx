@@ -316,7 +316,7 @@ export default function CustomerFolderScreen() {
             <Text style={s.cardTitle}>Delete my photos</Text>
             <Text style={s.muted}>At the customer’s request: removes their photo and every try-on now, and keeps their measurements.</Text>
           </View>
-          <PillButton label="Delete photos" icon="trash" variant="outline" size="md" onPress={askDeletePhotos}
+          <PillButton label="Delete photos" icon="trash" variant="danger" size="md" onPress={askDeletePhotos}
             disabled={!folder.photoUrl && results.length === 0} loading={busy === 'photos'} />
         </View>
       </View>

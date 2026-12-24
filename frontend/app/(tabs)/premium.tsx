@@ -230,7 +230,7 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
     const ok = await confirmDialog({
       title: 'Pause your account?',
       body: `Try-ons, size advice and style tips turn off until you resume. If you’re still paused when the month ends (${expiresOn}), any credits left expire.`,
-      confirmLabel: 'Pause account',
+      confirmLabel: 'Pause account', caution: true,
     })
     if (ok) onAction('pause', 'Your account is paused. Resume here whenever you’re ready.')
   }
@@ -245,7 +245,7 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
           </ControlRow>
         ) : (
           <ControlRow title="Cancel" text={say('Stop being offered plans. Nothing renews; the credits you have stay usable.', 'Stop buying credits. Nothing renews, so nothing more is charged; the credits you have stay usable.')}>
-            <PillButton label="Cancel" size="sm" variant="ghost" disabled={busy} onPress={cancel} />
+            <PillButton label="Cancel" size="sm" variant="danger" disabled={busy} onPress={cancel} />
           </ControlRow>
         ))}
 
@@ -256,7 +256,7 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
           </ControlRow>
         ) : (
           <ControlRow title="Pause" text="Turn Atelier’s AI features off for a while. Credits left expire if you’re still paused at the end of the month.">
-            <PillButton label="Pause" size="sm" variant="outline" disabled={busy} onPress={pause} />
+            <PillButton label="Pause" size="sm" variant="caution" disabled={busy} onPress={pause} />
           </ControlRow>
         )}
       </Card>

@@ -71,35 +71,39 @@ function useSearch(folders: CustomerFolder[], query: string) {
 
 /** Past this many customers the inline list gets a search box. */
 const SEARCH_FROM = 6
+/** Up to this many, the wide layout’s box is only as tall as the list, so “New customer” stays right under it. */
+export const FEW_CUSTOMERS = 4
 
 /**
  * The customer list laid out on the page itself, in the customer slot of the
  * try-on card once a garment is up: one tap picks the customer, no sheet to
  * open first. Newest first, with search when the list is long.
  */
-export function CustomerListInline({ folders, loading, onPick, onNewCustomer, disabled, style }: {
+export function CustomerListInline({ folders, loading, onPick, onNewCustomer, disabled, fit = false, style }: {
   folders: CustomerFolder[]
   loading: boolean
   onPick: (folder: CustomerFolder) => void
   onNewCustomer: () => void
   disabled?: boolean
-  /** Replaces the picture-sized box (3:4) with another size, e.g. a fixed height on a phone. */
+  /** On a phone, or with few customers: as tall as the customers in it, up to a limit where the list scrolls, instead of the picture-sized box (3:4). */
+  fit?: boolean
   style?: StyleProp<ViewStyle>
 }) {
   useTheme()
   const [query, setQuery] = useState('')
   const shown = useSearch(folders, query)
+  const box = [s.inline, fit ? s.inlineFit : s.inlinePicture, style]
 
   if (loading) {
     return (
-      <View style={[s.inline, style, { padding: Space.sm, gap: Space.sm }]}>
+      <View style={[box, { padding: Space.sm, gap: Space.sm }]}>
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={56} radius={Radius.md} />)}
       </View>
     )
   }
   if (folders.length === 0) {
     return (
-      <View style={[s.inline, style, s.inlineEmpty]}>
+      <View style={[box, s.inlineEmpty, fit && { paddingVertical: Space.lg }]}>
         <Icon name="newCustomer" size={28} color={Colors.primaryDark} />
         <Text style={s.emptyText}>No customers yet. Every try-on is saved into a customer’s folder.</Text>
         <PillButton label="New customer" icon="plus" size="sm" onPress={onNewCustomer} />
@@ -107,13 +111,13 @@ export function CustomerListInline({ folders, loading, onPick, onNewCustomer, di
     )
   }
   return (
-    <View style={[s.inline, style]}>
+    <View style={box}>
       {folders.length >= SEARCH_FROM && (
         <View style={s.inlineSearch}>
           <SearchField value={query} onChangeText={setQuery} placeholder="Search name or phone" tone="light" {...SEARCH_INPUT_PROPS} />
         </View>
       )}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={s.inlineList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+      <ScrollView style={fit ? s.listFit : { flex: 1 }} contentContainerStyle={s.inlineList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         {shown.length === 0 && <Text style={s.noMatch}>No customer matches “{query}”.</Text>}
         {shown.map((item) => (
           <Pressable
@@ -148,9 +152,12 @@ export function CustomerListInline({ folders, loading, onPick, onNewCustomer, di
 
 const s = themed(() => StyleSheet.create({
   inline: {
-    width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.lg, overflow: 'hidden',
+    width: '100%', borderRadius: Radius.lg, overflow: 'hidden',
     borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard,
   },
+  inlinePicture: { aspectRatio: 3 / 4 },
+  inlineFit: { maxHeight: 320 },
+  listFit: { flexGrow: 0, flexShrink: 1 },
   inlineEmpty: { alignItems: 'center', justifyContent: 'center', gap: Space.md, padding: Space.base },
   emptyText: { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center' },
   inlineSearch: { padding: Space.sm, paddingBottom: 0 },

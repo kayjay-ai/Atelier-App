@@ -54,7 +54,7 @@ function SignOut() {
     const ok = await confirmDialog({
       title: 'Sign out?',
       body: 'You can sign back in any time with your email.',
-      confirmLabel: 'Sign out',
+      confirmLabel: 'Sign out', caution: true,
     })
     if (ok) await auth.signOut()
   }

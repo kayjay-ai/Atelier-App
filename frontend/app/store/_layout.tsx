@@ -234,7 +234,7 @@ function FullScreenMessage({ title, body, icon = 'lock', action }: {
           )}
         </View>
         <TextLink label="Sign out of this device" tone="light" onPress={async () => {
-          if (!(await confirmDialog({ title: 'Sign out of this device?', body: 'Staff on this device will need to sign in again.', confirmLabel: 'Sign out' }))) return
+          if (!(await confirmDialog({ title: 'Sign out of this device?', body: 'Staff on this device will need to sign in again.', confirmLabel: 'Sign out', caution: true }))) return
           await signOutStore(); router.replace('/auth')
         }} />
       </View>

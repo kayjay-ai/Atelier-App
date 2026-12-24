@@ -23,7 +23,7 @@ import { LegalFooter } from '../../components/LegalFooter'
 import { ReportResult } from '../../components/ReportResult'
 import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
 import { HelpButton, HelpSteps, PhotoGuide } from '../../components/PhotoGuide'
-import { CustomerPicker, CustomerListInline } from '../../components/store/CustomerPicker'
+import { CustomerPicker, CustomerListInline, FEW_CUSTOMERS } from '../../components/store/CustomerPicker'
 import type { CustomerFolder, SizeResult } from '../../lib/types'
 
 // ─── B2B Home (spec §2.3–2.7) ─────────────────────────────────────────────────
@@ -301,7 +301,7 @@ export default function StoreHomeScreen() {
               // picture small on the left, its name and buttons beside it, so
               // nothing sits on top of the picture and the fields have room.
               <View style={s.narrowStack}>
-                <View style={s.workCol}>
+                <View style={s.narrowCol}>
                   <Text style={[s.colLabel, s.colLabelNarrow]}>GARMENT</Text>
                   {garment ? (
                     <View style={s.narrowRow}>
@@ -318,8 +318,8 @@ export default function StoreHomeScreen() {
                         />
                         {!generating && (
                           <View style={s.narrowBtns}>
-                            <PillButton variant="outline" size="sm" icon="swap" label="Change" onPress={uploadGarment} accessibilityLabel="Change garment" />
-                            <PillButton variant="outline" size="sm" icon="trash" label="Remove" onPress={removeGarment} accessibilityLabel="Remove garment" />
+                            <PillButton variant="outline" size="sm" icon="swap" label="Change" style={s.narrowBtn} onPress={uploadGarment} accessibilityLabel="Change garment" />
+                            <PillButton variant="outline" size="sm" icon="trash" label="Remove" style={s.narrowBtn} onPress={removeGarment} accessibilityLabel="Remove garment" />
                           </View>
                         )}
                       </View>
@@ -331,7 +331,7 @@ export default function StoreHomeScreen() {
                     </TouchableOpacity>
                   )}
                 </View>
-                <View style={s.workCol}>
+                <View style={s.narrowCol}>
                   <View style={s.colHead}>
                     <Text style={[s.colLabel, s.colLabelNarrow, { flex: 1 }]}>{customer ? 'CUSTOMER' : 'CHOOSE CUSTOMER'}</Text>
                     <StoreHelp />
@@ -349,8 +349,8 @@ export default function StoreHomeScreen() {
                         {!customer.photoUrl && <Text style={s.muted}>No photo yet</Text>}
                         {!generating && (
                           <View style={s.narrowBtns}>
-                            <PillButton variant="outline" size="sm" icon="swap" label="Change" onPress={() => setPickerOpen(true)} accessibilityLabel="Change customer" />
-                            <PillButton variant="outline" size="sm" icon="close" label="Clear" onPress={clearCustomer} accessibilityLabel="Clear customer" />
+                            <PillButton variant="outline" size="sm" icon="swap" label="Change" style={s.narrowBtn} onPress={() => setPickerOpen(true)} accessibilityLabel="Change customer" />
+                            <PillButton variant="outline" size="sm" icon="close" label="Clear" style={s.narrowBtn} onPress={clearCustomer} accessibilityLabel="Clear customer" />
                           </View>
                         )}
                       </View>
@@ -364,7 +364,7 @@ export default function StoreHomeScreen() {
                       onPick={onPick}
                       onNewCustomer={() => router.push('/store/new-customer')}
                       disabled={generating}
-                      style={s.narrowList}
+                      fit
                     />
                   )}
                 </View>
@@ -372,7 +372,7 @@ export default function StoreHomeScreen() {
             ) : (
               <View style={s.workRow}>
                 <View style={s.workCol}>
-                  <Text style={s.colLabel}>GARMENT</Text>
+                  <View style={s.colHead}><Text style={s.colLabel}>GARMENT</Text></View>
                   {garment ? (
                     <View>
                       <TouchableOpacity onPress={uploadGarment} disabled={generating} activeOpacity={0.85} {...hoverProps('raise')}
@@ -435,6 +435,7 @@ export default function StoreHomeScreen() {
                       onPick={onPick}
                       onNewCustomer={() => router.push('/store/new-customer')}
                       disabled={generating}
+                      fit={folders.length <= FEW_CUSTOMERS}
                     />
                   )}
                 </View>
@@ -466,11 +467,11 @@ export default function StoreHomeScreen() {
                     <Notice tone="error" title="Credits used up" text="Choose a plan or top-up to keep trying on."
                       actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
                   ) : (
-                    <PillButton variant="primary" label="Try it on · 1 credit" icon="tryOn" onPress={generate} />
+                    <PillButton variant="quasar" label="Try it on · 1 credit" icon="tryOn" onPress={generate} />
                   )
                 )}
                 {features.size && sizeState === 'idle' && (
-                  <PillButton variant="outline" label="Size Assist" icon="size" onPress={() => runSize(customer, null)} />
+                  <PillButton variant="outline" ring label="Size Assist" icon="size" onPress={() => runSize(customer, null)} />
                 )}
               </View>
             )}
@@ -492,7 +493,7 @@ export default function StoreHomeScreen() {
                 ) : customer && !customer.photoPath ? (
                   <PillButton label={`Open ${firstName(customer.customerName)}’s folder`} onPress={() => router.push(`/store/customer/${customer.id}`)} />
                 ) : (
-                  <PillButton label="Try again" icon="refresh" onPress={generate} />
+                  <PillButton variant="quasar" label="Try again" icon="refresh" onPress={generate} />
                 )}
               </View>
             )}
@@ -547,7 +548,7 @@ export default function StoreHomeScreen() {
             <View style={s.btnRow}>
               <PillButton variant="outline" label="Try another garment" icon="gallery" size="md" style={s.flexBtn} onPress={tryAnotherGarment} />
               {features.size && sizeState === 'idle' && (
-                <PillButton variant="outline" label="Size Assist" icon="size" size="md" style={s.flexBtn} onPress={() => runSize(customer, resultId)} />
+                <PillButton variant="outline" ring label="Size Assist" icon="size" size="md" style={s.flexBtn} onPress={() => runSize(customer, resultId)} />
               )}
             </View>
             <ReportResult key={resultId ?? 'unsaved'} feature="tryon" refId={resultId} style={{ alignSelf: 'center' }} />
@@ -616,26 +617,11 @@ export default function StoreHomeScreen() {
           )}
         </View>
 
-        {/* ── How a try-on works: shown while nothing is in progress ── */}
+        {/* ── How a try-on works: all of it is in the "?", beside its own title ── */}
         {!garment && !customer && phase === 'idle' && (
-          <View style={s.steps}>
-            {[
-              ['New customer', 'Create their folder and photograph them, head to feet.'],
-              ['Upload garment', 'Pick the piece from this device’s gallery.'],
-              ['Try it on', 'Choose the customer. The result is saved to their folder.'],
-            ].map(([title, body], i) => (
-              <View key={title} style={s.step}>
-                <Text style={s.stepNum}>{i + 1}</Text>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View style={[s.colHead, s.stepHead]}>
-                    <Text style={s.stepTitle}>{title}</Text>
-                    {/* Overhangs the line rather than making this step taller than the others. */}
-                    {i === 0 && <StoreHelp style={{ marginVertical: -6 }} />}
-                  </View>
-                  <Text style={s.muted}>{body}</Text>
-                </View>
-              </View>
-            ))}
+          <View style={s.how}>
+            <Text style={s.howText}>How a try-on works</Text>
+            <StoreHelp />
           </View>
         )}
       </Page>
@@ -813,18 +799,22 @@ const s = themed(() => StyleSheet.create({
 
   work: { padding: Space.lg, gap: Space.lg },
   narrowStack: { gap: Space.lg },
+  // Each block as tall as what is in it. (workCol's flex: 1 made the two the same
+  // height here: a gap under the garment, and a customer list running off the card.)
+  narrowCol: { gap: Space.sm },
   narrowRow: { flexDirection: 'row', gap: Space.base, alignItems: 'flex-start' },
   narrowImg: { width: 112, aspectRatio: 3 / 4, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
   narrowSide: { flex: 1, minWidth: 0, gap: Space.sm },
   narrowBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
+  // They fill their row, so the edges line up with the field above.
+  narrowBtn: { flexGrow: 1 },
   narrowName: { ...Typography.h3 },
   narrowEmpty: { height: 112, borderRadius: Radius.lg },
-  narrowList: { aspectRatio: undefined, height: 320 },
   colLabelNarrow: { fontSize: 13, lineHeight: 18 },
   workRow: { flexDirection: 'row', gap: Space.base },
   workCol: { flex: 1, minWidth: 0, gap: Space.sm },
   colLabel: { ...Typography.label },
-  colHead: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  colHead: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   workImg: { width: '100%', aspectRatio: 3 / 4, borderRadius: Radius.lg, backgroundColor: Colors.bgSubtle },
   workEmpty: { alignItems: 'center', justifyContent: 'center', gap: Space.sm },
   choose: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
@@ -856,12 +846,6 @@ const s = themed(() => StyleSheet.create({
   sizeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.lg },
   sizeBig: { ...Typography.numeral, fontSize: 64, lineHeight: 70 },
 
-  steps: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.base, columnGap: Space.lg, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.lg },
-  step: { flexBasis: 240, flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
-  stepHead: { minHeight: 20 },
-  stepNum: {
-    width: 30, height: 30, borderRadius: 15, textAlign: 'center', lineHeight: 30, overflow: 'hidden',
-    backgroundColor: Colors.secondary, color: Colors.onSecondary, ...Weight.semibold, fontSize: 13,
-  },
-  stepTitle: { ...Typography.bodySmall, ...Weight.semibold },
+  how: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.lg },
+  howText: { ...Typography.body, ...Weight.semibold },
 }))

@@ -10,7 +10,7 @@
 // is its middle band (cocoa on white).
 //
 // Light and dark: the person picks one on their Profile (AppearanceCard).
-// Colors, Typography, Shadow and Gradient always hold the values of the scheme
+// Colors, Typography and Shadow always hold the values of the scheme
 // in use, and are updated in place when it changes, so:
 //   • a stylesheet is wrapped in themed(() => StyleSheet.create({...})), which
 //     builds it again for the other scheme;
@@ -72,6 +72,9 @@ const LIGHT = {
   warningBg:      '#FEF9E7',
   warningLine:    '#F4E7B8',
   errorLine:      '#F6D3CD',
+  // Buttons that interrupt something but can be undone (pause, sign out).
+  caution:        '#F2A53A',
+  onCaution:      BRAND.espresso,
 
   scrim:          'rgba(40,32,26,0.52)',
 }
@@ -117,6 +120,8 @@ const DARK: Palette = {
   warningBg:      '#3A3019',
   warningLine:    '#5A4A22',
   errorLine:      '#5E2E25',
+  caution:        '#EFAE55',
+  onCaution:      BRAND.espresso,
 
   scrim:          'rgba(0,0,0,0.6)',
 }
@@ -227,18 +232,15 @@ export const Layout = {
   gutter: (width: number) => (width < 400 ? Space.base : width < 1024 ? Space.lg : Space.xl),
 } as const
 
-// The PRIMARY action ("Try it on") is a sand gradient with espresso text.
-// Only that action: everything else is a solid ink fill or an outlined pill.
-const gradient = (s: Scheme) => ({
-  primary: (s === 'dark' ? ['#E0C6A9', '#C2A07E'] : ['#DCC2A5', '#B8946F']) as readonly [string, string],
-  primaryStart: { x: 0, y: 0 },
-  primaryEnd:   { x: 1, y: 0 },
-  // NexoQuasar's Q (violet → blue → mint), for the shopper's "Try it on" only.
-  // The middle is a touch deeper than the logo's so white text reads on it.
+// NexoQuasar's Q (violet → blue → mint), left to right: the fill of every
+// "Try it on" button and the border of the size buttons. Nothing else uses it:
+// other actions are a solid ink fill or an outlined pill. The middle is a touch
+// deeper than the logo's so white text reads on it.
+export const Gradient = {
   quasar: ['#8510DE', '#4C72B6', '#1DBE8C'] as readonly [string, string, string],
-})
-
-export const Gradient = gradient('light')
+  start: { x: 0, y: 0 },
+  end:   { x: 1, y: 0 },
+} as const
 
 // Shadows: images and floating things only. Cards of text sit on a hairline.
 // boxShadow works the same on the web and on iOS / Android (React Native 0.76+).
@@ -253,8 +255,6 @@ const shadow = (s: Scheme) => {
     /** Menus, dialogs, toasts, drawers. */
     pop:   { boxShadow: `0px 16px 40px rgba(${ink}, ${0.18 * k})` },
     nav:   { boxShadow: `0px -4px 20px rgba(${ink}, ${0.08 * k})` },
-    /** The "Try it on" button's sand glow. */
-    glow:  { boxShadow: `0px 8px 18px rgba(184, 148, 111, ${s === 'dark' ? 0.28 : 0.35})` },
   }
 }
 
@@ -291,7 +291,6 @@ function applyScheme(s: Scheme) {
   Object.assign(Colors, Palettes[s])
   assignDeep(Typography, typography(Palettes[s]))
   assignDeep(Shadow, shadow(s))
-  assignDeep(Gradient, gradient(s))
   if (web && typeof document !== 'undefined') {
     const html = document.documentElement
     html.dataset.theme = s
@@ -328,9 +327,9 @@ export async function loadSavedColorScheme(): Promise<Scheme | null> {
 }
 
 /**
- * The scheme in use. Every component that shows Colors, Typography, Shadow,
- * Gradient or a themed() stylesheet calls this, so it draws again when the
- * person switches between light and dark.
+ * The scheme in use. Every component that shows Colors, Typography, Shadow
+ * or a themed() stylesheet calls this, so it draws again when the person
+ * switches between light and dark.
  */
 export function useTheme() {
   const scheme = useSchemeStore((st) => st.scheme)

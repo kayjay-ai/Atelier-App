@@ -20,10 +20,10 @@ export {
 export const WIDE = 900 // desktop layout (sidebar, table) from this width
 
 // ── Buttons ──────────────────────────────────────────────────────────────────
-type BtnKind = 'primary' | 'secondary' | 'ghost' | 'danger'
-const VARIANT = { primary: 'secondary', secondary: 'outline', ghost: 'ghost', danger: 'danger' } as const
+type BtnKind = 'primary' | 'secondary' | 'ghost' | 'danger' | 'caution'
+const VARIANT = { primary: 'secondary', secondary: 'outline', ghost: 'ghost', danger: 'danger', caution: 'caution' } as const
 
-/** primary = charcoal, secondary = outlined, ghost = text, danger = red. */
+/** primary = charcoal, secondary = outlined, ghost = text, danger = red, caution = yellowish orange (see ButtonVariant). */
 export function Btn({
   label, onPress, kind = 'primary', icon, loading, disabled, small, style,
 }: {
@@ -88,7 +88,8 @@ export function OtpInput({ value, onChange, onComplete, disabled, error }: {
       {Array.from({ length: 6 }, (_, i) => {
         const active = focused && (i === value.length || (i === 5 && value.length === 6))
         return (
-          <View key={i} style={[k.otpBox, { width: box, height: box + 8 }, !!value[i] && k.otpBoxFilled, active && k.otpBoxActive, error && k.otpBoxError]}>
+          // Made again when its outline changes colour, as in Field (lib/ui).
+          <View key={`${i}${error ? 'e' : active ? 'a' : value[i] ? 'f' : ''}`} style={[k.otpBox, { width: box, height: box + 8 }, !!value[i] && k.otpBoxFilled, active && k.otpBoxActive, error && k.otpBoxError]}>
             <Text style={k.otpDigit}>{value[i] ?? ''}</Text>
           </View>
         )

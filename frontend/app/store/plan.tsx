@@ -381,7 +381,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
     const ok = await confirmDialog({
       title: 'Pause plan credits?',
       body: `Try-ons can’t use your plan credits until you resume. Top-up credits can still be used. Pausing doesn’t stop your ${say('plan’s', 'billing')} cycle: plan credits still expire on ${cycleEnd}.`,
-      confirmLabel: 'Pause plan credits',
+      confirmLabel: 'Pause plan credits', caution: true,
     })
     if (ok) onAction('pause', 'Your plan credits are paused. Resume them here whenever you’re ready.')
   }
@@ -420,7 +420,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
             text={c.canCancel
               ? `Stop your plan at the end of this ${say('', 'billing ')}period (${cycleEnd}). You keep using your credits until then.`
               : say('There’s no plan running to cancel.', 'There’s no paid plan running to cancel.')}>
-            {c.canCancel && <PillButton label="Cancel plan" size="sm" variant="ghost" disabled={busy} onPress={cancel} />}
+            {c.canCancel && <PillButton label="Cancel plan" size="sm" variant="danger" disabled={busy} onPress={cancel} />}
           </ControlRow>
         )}
 
@@ -433,7 +433,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
         ) : (
           <ControlRow title="Pause plan credits"
             text={`Stop try-ons from using your plan credits on every device; top-up credits can still be used. Pausing doesn’t stop your ${say('plan’s', 'billing')} cycle: unused plan credits still expire at its end.`}>
-            {c.canPause && <PillButton label="Pause" size="sm" variant="outline" disabled={busy} onPress={pause} />}
+            {c.canPause && <PillButton label="Pause" size="sm" variant="caution" disabled={busy} onPress={pause} />}
           </ControlRow>
         )}
 

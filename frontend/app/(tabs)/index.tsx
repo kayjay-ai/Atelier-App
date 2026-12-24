@@ -593,7 +593,7 @@ export default function HomeScreen() {
         )
       )}
 
-      {/* Try it on: the one gradient action, in NexoQuasar's own colours */}
+      {/* Try it on: in NexoQuasar's own colours */}
       <View style={s.actionSection}>
         <PillButton
           variant="quasar"
@@ -642,7 +642,7 @@ export default function HomeScreen() {
       {/* Find my size */}
       <View style={s.actionSection}>
         <PillButton
-          variant="secondary"
+          variant="secondary" ring
           icon={retryIn.size > 0 ? 'refresh' : 'size'}
           label={retryIn.size > 0 ? `Retry in ${retryIn.size}s` : 'Find my size'}
           loading={actionState.size === 'loading'}

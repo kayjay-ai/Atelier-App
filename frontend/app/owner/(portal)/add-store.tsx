@@ -73,7 +73,7 @@ export default function AddStore() {
   typedRef.current = typed
   useFocusEffect(useCallback(() => () => {
     // Not after logging out: that drops the draft.
-    if (typedRef.current && useOwnerStore.getState().me) toast('Your progress on Add Store is saved. Come back any time to finish the invite.', { tone: 'info' })
+    if (typedRef.current && useOwnerStore.getState().me) toast('Draft saved. Finish the invite any time.', { tone: 'info' })
   }, []))
 
   const update = (k: keyof AddStoreInput) => (v: string) => {
@@ -143,7 +143,7 @@ export default function AddStore() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: Colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
-        <PageHeader title="Add Store" subtitle="Create the store and invite its manager in one step. The invite link works once and expires in 7 days."
+        <PageHeader title="Add Store" subtitle="Create the store and invite its manager. The link works once, for 7 days."
           actions={<OwnerHelpButton topic="invites" />} />
 
         <Card style={{ gap: Space.xs }}>

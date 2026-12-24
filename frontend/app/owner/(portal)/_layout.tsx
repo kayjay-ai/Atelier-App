@@ -81,7 +81,7 @@ function Sidebar({ state, navigation }: BottomTabBarProps) {
         <TouchableOpacity
           style={n.logout} accessibilityRole="button" {...hoverProps('ghost', 'Log out', 'above')} accessibilityLabel="Log out" hitSlop={8}
           onPress={async () => {
-            if (!(await confirmDialog({ title: 'Log out?', body: 'You’ll need to sign in again to manage your stores.', confirmLabel: 'Log out' }))) return
+            if (!(await confirmDialog({ title: 'Log out?', body: 'You’ll need to sign in again to manage your stores.', confirmLabel: 'Log out', caution: true }))) return
             await signOutOwner(); router.replace('/owner/login')
           }}
         >
