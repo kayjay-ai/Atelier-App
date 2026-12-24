@@ -4,6 +4,7 @@ import { renderQuasarEmail, sendEmail } from './email.mjs'
 import { allow } from './rateLimit.mjs'
 import { OwnerError, audit } from './ownerAuth.mjs'
 import { notifyOwner } from './ownerNotify.mjs'
+import { removeStoreLogo } from './companyLogo.mjs'
 import { BillingError, PLAN_CONTROL_ACTIONS, planControls, setPlanControl } from './b2bBilling.mjs'
 import {
   newSecret, inviteToken, inviteIdOf, inviteTokenMatches, normEmail, isEmail, passwordProblems,
@@ -663,6 +664,7 @@ export async function removeDeactivatedStore(ctx, storeId) {
   }
   const db = requireDb()
   const folders = await deleteStoreFolders(db, storeId)
+  await removeStoreLogo(db, storeId)
 
   const { error: delErr } = await db.from('b2b_stores').delete()
     .eq('store_id', storeId).eq('company_id', ctx.company.company_id).eq('status', 'inactive')

@@ -212,7 +212,10 @@ export interface Client {
   id: string
   companyName: string
   storeName: string
+  /** The picture to show: the store's own, else its company's logo. */
   logoUrl: string | null
+  /** Whether that is the store's own picture. Unset when the server can't keep one yet: don't offer it. */
+  ownLogo?: boolean
   contactName: string | null
   contactEmail: string | null
   contactPhone: string | null

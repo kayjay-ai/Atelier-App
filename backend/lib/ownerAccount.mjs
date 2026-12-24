@@ -4,6 +4,7 @@ import { sendEmail } from './email.mjs'
 import { OwnerError, audit, confirmDeleteAccountCode, endAllOwnerSessions } from './ownerAuth.mjs'
 import { authUserFor, deleteStoreFolders } from './ownerStores.mjs'
 import { cancelAutopay } from './autopay.mjs'
+import { removeStoreLogo } from './companyLogo.mjs'
 
 // =============================================================================
 // Profile → Delete company account (database/migrations/b2b-account-deletion.sql).
@@ -14,7 +15,8 @@ import { cancelAutopay } from './autopay.mjs'
 // Confirmed with the company's name and a code emailed to the owner
 // (sendDeleteAccountCode, ownerAuth.mjs). In order:
 //   1. every store's automatic renewal is cancelled (no further charges);
-//   2. every store's customer folders are deleted with their photos and try-ons;
+//   2. every store's customer folders are deleted with their photos and try-ons,
+//      and its own picture;
 //   3. delete_b2b_company(): credits removed, stores deactivated, devices
 //      signed out, invites revoked, the company marked deleted;
 //   4. the store logins and the owner login are blocked and signed out.
@@ -55,6 +57,7 @@ export async function deleteCompanyAccount(ctx, { code, confirmName, ip }) {
   for (const s of stores ?? []) {
     await cancelAutopay(s.store_id, 'company account deleted')
     folders += await deleteStoreFolders(db, s.store_id)
+    await removeStoreLogo(db, s.store_id)
   }
 
   const { data: res, error: delErr } = await db.rpc('delete_b2b_company', { p_company_id: companyId, p_by: ctx.owner.email })

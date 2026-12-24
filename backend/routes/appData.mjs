@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import { callerOf } from '../lib/identity.mjs'
 import { decodeDataUri, toDataUri } from '../lib/objectStore.mjs'
-import { logoLink } from '../lib/companyLogo.mjs'
+import { LOGO_MAX_BYTES, logoLink, removeStoreLogo, setStoreLogo } from '../lib/companyLogo.mjs'
 
 // =============================================================================
 // What the app used to read and write in the database directly (through RLS),
@@ -14,14 +14,14 @@ import { logoLink } from '../lib/companyLogo.mjs'
 //
 // Shopper:  /api/me/profile, /api/me/photo, /api/me/history…, /api/me/purchases
 // Store:    /api/account, /api/store/folders…, /api/store/results…,
-//           /api/store/image, /api/store/invoices, /api/store/device/…
+//           /api/store/image, /api/store/logo, /api/store/invoices, /api/store/device/…
 // =============================================================================
 
 const router = express.Router()
 export default router
 
 /** Routes that take photos in the body (app.mjs gives them the larger body limit). */
-export const APP_IMAGE_ROUTES = ['/api/me/photo', '/api/me/history/tryon', '/api/store/folder-photo', '/api/store/results']
+export const APP_IMAGE_ROUTES = ['/api/me/photo', '/api/me/history/tryon', '/api/store/folder-photo', '/api/store/results', '/api/store/logo']
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const USER_PHOTOS = 'user-photos'
@@ -286,6 +286,8 @@ const STORE_SELECT_BASE =
   'store_id, store_name, store_address, city, state, pincode, subscription_plan, credits_balance, ' +
   'trial_ends_at, renewal_at, b2b_companies(company_name, brand_name, logo_url, gstin, primary_contact_name, manager_email, primary_contact)'
 const STORE_SELECT = `${STORE_SELECT_BASE}, store_email, manager_name, manager_phone`
+// Newest columns first; each falls back to the one before its migration.
+const STORE_SELECTS = [`${STORE_SELECT}, logo_url`, STORE_SELECT, STORE_SELECT_BASE]
 
 async function storeStateOf(d, row) {
   const view = (cols) => d.from('b2b_store_credits').select(cols).eq('store_id', row.store_id).maybeSingle()
@@ -315,12 +317,17 @@ router.get('/api/account', route('account read', async (req) => {
   if (storeError) throw new HttpError(503, 'Atelier is not available right now. Try again in a few minutes.')
   if (!store) return { type: 'b2c_customer', user: { id: user.id, email: user.email } }
   const d = db()
-  let { data: row, error } = await d.from('b2b_stores').select(STORE_SELECT).eq('store_id', store.clientId).maybeSingle()
-  if (error && isMissingSchema(error)) ({ data: row, error } = await d.from('b2b_stores').select(STORE_SELECT_BASE).eq('store_id', store.clientId).maybeSingle())
+  let row, error
+  for (const cols of STORE_SELECTS) {
+    ({ data: row, error } = await d.from('b2b_stores').select(cols).eq('store_id', store.clientId).maybeSingle())
+    if (!error || !isMissingSchema(error)) break
+  }
   check(error)
   if (!row) return { type: 'b2c_customer', user: { id: user.id, email: user.email } }
   // The company's logo as a link the app can show (an uploaded one is stored privately).
   if (row.b2b_companies) row.b2b_companies = { ...row.b2b_companies, logo_url: await logoLink(row.b2b_companies.logo_url) }
+  // The store's own picture, the same way. Left out when store-picture.sql isn't applied: the app then doesn't offer it.
+  if (row.logo_url !== undefined) row.logo_url = await logoLink(row.logo_url)
   const [state, plans, features, stores] = await Promise.all([
     storeStateOf(d, row),
     d.from('b2b_plans').select('*').order('price_inr'),
@@ -338,6 +345,30 @@ router.get('/api/account', route('account read', async (req) => {
 }))
 
 // ═════════════════════════════ Store (B2B) ═══════════════════════════════════
+
+// ── The store's own picture (lib/companyLogo.mjs): this store only, not its company's others ──
+
+const LOGO_REFUSALS = {
+  too_big: [400, `Choose a picture under ${LOGO_MAX_BYTES / 1024 / 1024} MB.`],
+  not_image: [400, 'Choose a PNG, JPEG or WebP image.'],
+  not_set_up: [503, 'The store picture isn’t available yet. Try again later.'],
+}
+
+async function storeLogoAnswer(result) {
+  if (result.error) throw new HttpError(...LOGO_REFUSALS[result.error])
+  return { logoUrl: await logoLink(result.value) }
+}
+
+/** Body: { dataUri } (PNG, JPEG or WebP, up to 2 MB). Answers { logoUrl }. */
+router.post('/api/store/logo', route('store picture save', async (req) => {
+  const { storeId } = await storeCaller(req)
+  return storeLogoAnswer(await setStoreLogo(db(), storeId, req.body?.dataUri))
+}))
+
+router.delete('/api/store/logo', route('store picture remove', async (req) => {
+  const { storeId } = await storeCaller(req)
+  return storeLogoAnswer(await removeStoreLogo(db(), storeId))
+}))
 
 const FOLDER_COLS = 'id, customer_name, phone, measurements, photo_path, created_at, expires_at, customer_tryons(count)'
 

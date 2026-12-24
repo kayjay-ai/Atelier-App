@@ -11,7 +11,7 @@ const APP_DATA_ROUTES = [
   'POST /api/store/folder-photo', 'DELETE /api/store/folders/:id', 'POST /api/store/folders/:id/delete-photos',
   'GET /api/store/folders/:id/results', 'POST /api/store/results', 'PATCH /api/store/results/:id',
   'DELETE /api/store/folders/:folderId/results/:id', 'GET /api/store/results/:id/link', 'GET /api/store/image',
-  'GET /api/store/invoices', 'POST /api/store/device/register', 'POST /api/store/device/heartbeat',
+  'GET /api/store/invoices', 'POST /api/store/logo', 'DELETE /api/store/logo', 'POST /api/store/device/register', 'POST /api/store/device/heartbeat',
 ]
 
 const ROUTES = [

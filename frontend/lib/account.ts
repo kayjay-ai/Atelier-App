@@ -41,7 +41,8 @@ function toClient(row: any, state: StoreState): Client {
     id: row.store_id,
     companyName: c.brand_name || c.company_name || row.store_name,
     storeName: row.store_name,
-    logoUrl: c.logo_url ?? null,
+    logoUrl: row.logo_url || c.logo_url || null,
+    ownLogo: row.logo_url === undefined ? undefined : !!row.logo_url,
     // The store's own manager (named in the owner's invite) and login email;
     // the company's contact only for a store set up without one.
     contactName: row.manager_name || c.primary_contact_name || null,

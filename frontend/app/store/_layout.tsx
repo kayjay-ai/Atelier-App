@@ -38,8 +38,8 @@ function StoreName() {
   const { companyName, storeName, logoUrl } = account.client
   return (
     <View style={{ flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
-      {/* The company's logo (one per organization, set by its owner). */}
-      {!!logoUrl && <Image source={{ uri: logoUrl }} style={h.logo} resizeMode="contain" accessibilityLabel={`${companyName} logo`} />}
+      {/* The store's own picture (set on Company Profile), else the company's logo (set by its owner). */}
+      {!!logoUrl && <Image source={{ uri: logoUrl }} style={h.logo} resizeMode="contain" accessibilityLabel={`${storeName || companyName} picture`} />}
       <View style={{ flexShrink: 1, minWidth: 0 }}>
         <Text style={h.sub} numberOfLines={1}>ATELIER  ·  STORE</Text>
         <Title size="h2" numberOfLines={1}>{storeName || companyName}</Title>

@@ -5,15 +5,18 @@ import { router, useFocusEffect } from 'expo-router'
 import { auth } from '../../lib/auth'
 import { useAccountStore } from '../../lib/account'
 import { signOutStore, useHeartbeat } from '../../lib/heartbeat'
+import { removeStorePicture, setStorePicture } from '../../lib/b2b'
+import { pickImageDataUri } from '../../lib/imageInput'
 import { Colors, Typography, Space, Radius, themed, useTheme } from '../../lib/theme'
-import { Card, Icon, Initials, Page, PillButton, Tag, Title, confirmDialog } from '../../lib/ui'
+import { Card, Icon, Initials, Page, PillButton, Tag, Title, confirmDialog, toast } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import { SupportCard } from '../../components/SupportCard'
 import { AppearanceCard } from '../../components/AppearanceCard'
 import { ChangePassword } from '../../components/ChangePassword'
 
 // Spec §2.10. Company details are maintained by the Atelier admin for now (shown
-// read-only); stores are view-only and never limited.
+// read-only); stores are view-only and never limited. The picture is the store's
+// own: staff set it here, and without one the company's logo shows.
 
 function Detail({ label, value }: { label: string; value: string | null }) {
   useTheme()
@@ -31,6 +34,7 @@ export default function CompanyScreen() {
   const refresh = useAccountStore((st) => st.refresh)
   const deviceCode = useHeartbeat((st) => st.deviceCode)
   const [email, setEmail] = useState('')
+  const [pictureBusy, setPictureBusy] = useState<'save' | 'remove' | null>(null)
 
   useEffect(() => {
     auth.getSession().then(({ data }) => setEmail(data.session?.user?.email ?? ''))
@@ -39,6 +43,33 @@ export default function CompanyScreen() {
 
   if (account?.type !== 'b2b_company') return null
   const { client, stores } = account
+
+  async function changePicture(kind: 'save' | 'remove', change: () => Promise<void>, done: string) {
+    setPictureBusy(kind)
+    try {
+      await change()
+      await refresh(true)
+      toast(done)
+    } catch (e: any) {
+      toast(e?.message || 'Something went wrong — please try again.', { tone: 'error' })
+    } finally {
+      setPictureBusy(null)
+    }
+  }
+
+  async function choosePicture() {
+    const dataUri = await pickImageDataUri('library', { quality: 0.9, allowsEditing: true })
+    if (dataUri) await changePicture('save', () => setStorePicture(dataUri), 'Store picture updated.')
+  }
+
+  async function removePicture() {
+    const ok = await confirmDialog({
+      title: 'Remove the store picture?',
+      body: 'This store will show your company’s logo instead, if it has one.',
+      confirmLabel: 'Remove', caution: true,
+    })
+    if (ok) await changePicture('remove', removeStorePicture, 'Store picture removed.')
+  }
 
   async function signOut() {
     const ok = await confirmDialog({
@@ -55,13 +86,24 @@ export default function CompanyScreen() {
     <Page width="app" footer={<LegalFooter business />}>
       <View style={s.head}>
         {client.logoUrl
-          ? <Image source={{ uri: client.logoUrl }} style={s.logo} resizeMode="contain" accessibilityLabel={`${client.companyName} logo`} />
+          ? <Image source={{ uri: client.logoUrl }} style={s.logo} resizeMode="contain" accessibilityLabel={`${client.storeName || client.companyName} picture`} />
           : <View style={[s.logo, s.logoEmpty]}><Initials name={client.companyName} size={26} tone="light" /></View>}
         <View style={{ flex: 1, minWidth: 0, gap: Space.xs }}>
           <Title size="h1">{client.companyName}</Title>
           <Text style={s.muted} numberOfLines={1}>Signed in as {email}</Text>
         </View>
       </View>
+      {client.ownLogo !== undefined && (
+        <View style={s.picture}>
+          <PillButton label={client.ownLogo ? 'Change picture' : 'Add store picture'} icon="gallery" variant="outline" size="sm"
+            loading={pictureBusy === 'save'} disabled={!!pictureBusy} onPress={choosePicture} />
+          {client.ownLogo && (
+            <PillButton label="Remove" variant="caution" size="sm"
+              loading={pictureBusy === 'remove'} disabled={!!pictureBusy} onPress={removePicture} />
+          )}
+          <Text style={s.pictureNote}>Shown only in this store. PNG, JPEG or WebP, up to 2 MB.</Text>
+        </View>
+      )}
 
       <View style={s.columns}>
         <View style={s.colMain}>
@@ -121,6 +163,8 @@ export default function CompanyScreen() {
 const s = themed(() => StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: Space.base },
   logo: { width: 72, height: 72, borderRadius: Radius.lg, backgroundColor: Colors.bgCard },
+  picture: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.sm },
+  pictureNote: { ...Typography.caption, color: Colors.textMuted },
   logoEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgDark },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.lg, alignItems: 'flex-start' },
   // flexShrink + minWidth: on a phone narrower than the basis the column fits the

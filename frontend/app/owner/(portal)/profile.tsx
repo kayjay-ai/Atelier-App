@@ -309,7 +309,7 @@ export default function OwnerProfile() {
     try {
       const { logoUrl } = await setOwnerLogo(dataUri)
       setProfile({ ...me!, organization: { ...me!.organization, logoUrl } })
-      toast('Logo updated. Your stores show it too.')
+      toast('Logo updated.')
     } catch (e) {
       toast(ownerErrorText(e), { tone: 'error' })
     } finally {
@@ -318,7 +318,7 @@ export default function OwnerProfile() {
   }
 
   async function removeLogo() {
-    if (!(await confirmDialog({ title: 'Remove the logo?', body: 'The portal and your stores will show your organization’s initials instead.', confirmLabel: 'Remove', caution: true }))) return
+    if (!(await confirmDialog({ title: 'Remove the logo?', body: 'The portal, and stores without their own picture, will show your organization’s initials instead.', confirmLabel: 'Remove', caution: true }))) return
     setLogoBusy('remove')
     try {
       await removeOwnerLogo()
@@ -393,7 +393,7 @@ export default function OwnerProfile() {
             <Text style={p.value} selectable>{me.owner.email}</Text>
           </Row>
           <Row label="Organization / brand" note="Set by Atelier"><Text style={p.value}>{me.organization.name}</Text></Row>
-          <Row label="Logo" note="One for your whole organization: shown here and in every store. PNG, JPEG or WebP, up to 2 MB.">
+          <Row label="Logo" note="One for your whole organization: shown here and in every store that hasn’t set its own picture. PNG, JPEG or WebP, up to 2 MB.">
             <View style={p.logoRow}>
               {me.organization.logoUrl
                 ? <Image source={{ uri: me.organization.logoUrl }} style={p.logo} resizeMode="contain" accessibilityLabel={`${me.organization.name} logo`} />

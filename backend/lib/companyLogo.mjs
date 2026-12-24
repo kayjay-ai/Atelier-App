@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { serviceDb } from './db.mjs'
+import { serviceDb, isMissingSchema } from './db.mjs'
 import { decodeDataUri } from './objectStore.mjs'
 
 // =============================================================================
@@ -10,6 +10,10 @@ import { decodeDataUri } from './objectStore.mjs'
 // logo_url holds "storage:customer-photos/company-logos/…". Each read turns that
 // into a signed link (logoLink); a plain https URL (set by the admin) is shown as
 // it is.
+//
+// A store can also have its own picture (b2b_stores.logo_url, store-picture.sql),
+// set by its staff on Company Profile and shown only in that store, instead of the
+// company's logo. Its files are under store-logos/<store id>/.
 // =============================================================================
 
 export const LOGO_BUCKET = 'customer-photos'
@@ -46,7 +50,7 @@ export function storedLogoPath(value, companyId) {
  * A logo upload checked and named: { bytes, contentType, path, value } or a
  * reason it can't be used ('not_image' | 'too_big').
  */
-export function prepareLogo(companyId, dataUri) {
+export function prepareLogo(id, dataUri, folder = 'company-logos') {
   const img = decodeDataUri(dataUri, { maxBytes: LOGO_MAX_BYTES })
   if (!img) {
     const tooBig = /^data:image\/[a-z0-9.+-]+;base64,/i.test(String(dataUri ?? '')) && String(dataUri).length > LOGO_MAX_BYTES
@@ -54,6 +58,54 @@ export function prepareLogo(companyId, dataUri) {
   }
   const ext = EXT[img.contentType]
   if (!ext) return { error: 'not_image' }
-  const path = `company-logos/${companyId}/${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`
+  const path = `${folder}/${id}/${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`
   return { ...img, path, value: `${STORED}${LOGO_BUCKET}/${path}` }
+}
+
+// ── A store's own picture ────────────────────────────────────────────────────
+
+const STORE_FOLDER = 'store-logos'
+const NOT_SET_UP = { error: 'not_set_up' }
+
+// By folder, not store id: a store's id can change, and its picture's path keeps the old one.
+function storedStorePath(value) {
+  const v = String(value ?? '')
+  return v.startsWith(`${STORED}${LOGO_BUCKET}/${STORE_FOLDER}/`) ? v.slice(`${STORED}${LOGO_BUCKET}/`.length) : null
+}
+
+const removeFile = (db, path) => db.storage.from(LOGO_BUCKET).remove([path])
+  .then(({ error } = {}) => { if (error) throw error })
+  .catch((err) => console.warn('[Atelier] old store picture not removed:', err?.message))
+
+/** Point the store at `value` (null = none), then delete the file it had. Returns null, or why it couldn't. */
+async function replaceStoreLogo(db, storeId, value) {
+  const { data: row, error: readErr } = await db.from('b2b_stores').select('logo_url').eq('store_id', storeId).maybeSingle()
+  if (isMissingSchema(readErr)) return NOT_SET_UP
+  if (readErr) throw readErr
+  const { error } = await db.from('b2b_stores').update({ logo_url: value }).eq('store_id', storeId)
+  if (error) throw error
+  const old = storedStorePath(row?.logo_url)
+  if (old) await removeFile(db, old)
+  return null
+}
+
+/** Set a store's picture from a data URI (PNG, JPEG or WebP): { value }, or { error: 'not_image' | 'too_big' | 'not_set_up' }. */
+export async function setStoreLogo(db, storeId, dataUri) {
+  const logo = prepareLogo(storeId, dataUri, STORE_FOLDER)
+  if (logo.error) return { error: logo.error }
+  const { error: upErr } = await db.storage.from(LOGO_BUCKET).upload(logo.path, logo.bytes, { contentType: logo.contentType, upsert: true })
+  if (upErr) throw new Error(`store picture upload: ${upErr.message}`)
+  try {
+    const refused = await replaceStoreLogo(db, storeId, logo.value)
+    if (refused) await removeFile(db, logo.path)
+    return refused ?? { value: logo.value }
+  } catch (err) {
+    await removeFile(db, logo.path)
+    throw err
+  }
+}
+
+/** Remove a store's picture and its file: { value: null }, or { error: 'not_set_up' }. */
+export async function removeStoreLogo(db, storeId) {
+  return (await replaceStoreLogo(db, storeId, null)) ?? { value: null }
 }

@@ -5,6 +5,18 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import { apiCall, fetchStoreUnreadCount, postEvent } from './api'
 import type { CustomerFolder, CustomerMeasurements, CustomerTryOn, SizeResult } from './types'
 
+// ─── The store's own picture (Company Profile) ────────────────────────────────
+
+/** Set it (PNG, JPEG or WebP, up to 2 MB): shown in this store instead of the company's logo. */
+export async function setStorePicture(dataUri: string): Promise<void> {
+  await apiCall('POST', '/api/store/logo', { dataUri })
+}
+
+/** Remove it: the store shows the company's logo again. */
+export async function removeStorePicture(): Promise<void> {
+  await apiCall('DELETE', '/api/store/logo')
+}
+
 // ─── B2B customer folders ─────────────────────────────────────────────────────
 // Walk-in customers (15-day lifetime: expired folders vanish), with their photos
 // and results, through the Atelier API (backend/routes/appData.mjs,
