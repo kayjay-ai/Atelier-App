@@ -3,6 +3,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { captureFromWebcam, webcamPreferred } from './webCamera'
 import { confirmDialog } from './ui'
+import { firstRowSeeThrough, PNG_HEAD_BYTES } from './pngEdge'
 
 /**
  * The camera or photos were refused (now, or earlier in the device's
@@ -19,6 +20,30 @@ async function explainPermission(source: 'camera' | 'library') {
     cancelLabel: 'Not now',
   })
   if (open) Linking.openSettings().catch(() => {})
+}
+
+const readBase64 = (uri: string, part: { position?: number; length?: number } = {}) =>
+  FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, ...part })
+
+/** A see-through PNG is sent whole, so not past this size (the API takes images up to 15 MB). */
+const CLEAR_PNG_MAX_BASE64 = 11_000_000
+
+/**
+ * Android: the picker's `base64` is always a JPEG, whatever the picture was, and
+ * a JPEG turns see-through edges black. Its file is still a PNG, so a picture
+ * with see-through edges is read from there. Null = use the JPEG, much smaller.
+ */
+async function seeThroughPng(uri: string): Promise<string | null> {
+  if (Platform.OS !== 'android' || !/\.png$/i.test(uri)) return null
+  try {
+    const head = atob(await readBase64(uri, { position: 0, length: PNG_HEAD_BYTES }))
+    if (!firstRowSeeThrough(Uint8Array.from(head, (c) => c.charCodeAt(0)))) return null
+    const png = await readBase64(uri)
+    return png.length <= CLEAR_PNG_MAX_BASE64 ? `data:image/png;base64,${png}` : null
+  } catch (err) {
+    console.warn('[Atelier] could not check the picture for see-through edges:', err)
+    return null
+  }
 }
 
 // Camera or photo-library pick, returned as a data URI (what the API and the
@@ -62,8 +87,10 @@ export async function pickImageDataUri(
 
   const asset = picked.assets[0]
   if (asset.uri.startsWith('data:')) return asset.uri
+  const clear = await seeThroughPng(asset.uri)
+  if (clear) return clear
   const mime = asset.mimeType ?? 'image/jpeg'
-  if (asset.base64) return `data:${mime};base64,${asset.base64}`
-  const raw = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 })
-  return `data:${mime};base64,${raw}`
+  // On Android `base64` is a JPEG even when mimeType says otherwise (see above).
+  if (asset.base64) return `data:${Platform.OS === 'android' ? 'image/jpeg' : mime};base64,${asset.base64}`
+  return `data:${mime};base64,${await readBase64(asset.uri)}`
 }
