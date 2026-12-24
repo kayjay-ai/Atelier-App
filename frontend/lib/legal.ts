@@ -1,6 +1,6 @@
 // ─── Legal: the Privacy Policy and the Customer Data Protection Terms ─────────
-// The published wording: the privacy policy effective Dec 24, 2026 (paying
-// on the website and payment details added; Dec 23 added Google sign-in) and the
+// The published wording: the privacy policy effective Dec 24, 2026 (membership
+// and payment details added; Dec 23 added Google sign-in) and the
 // Customer Data Protection Terms version 2026-12-22. That version names Amazon
 // Web Services (database, file storage, backups and sign-in) in place of
 // Supabase. The Dec 18 version before it added every AI feature that uses
@@ -134,7 +134,7 @@ export const PRIVACY_POLICY: LegalDoc = {
       id: 'plans-credits-payments',
       title: 'Plans, credits and payments',
       blocks: [
-        p('Payments are made on the Atelier website and processed by Cashfree Payments. When you buy from the Android app, it opens the website, already linked to your account, so you can choose a credit package, plan or top-up and pay there. That link works for one hour and can be used only for payments. Once your payment is confirmed, you return to the app and your credits are updated.'),
+        p('We provide membership in our app: credit packages for individuals, and monthly plans and top-ups for businesses. Payments are processed by Cashfree Payments.'),
         p('Dates and times in this section are India Standard Time.'),
         h('Atelier app (D2C): credit packages'),
         list(
