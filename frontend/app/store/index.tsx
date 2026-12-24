@@ -194,7 +194,7 @@ export default function StoreHomeScreen() {
       refreshAccount(true)
       // A paywall is credits used up; a plan that has ended comes with the server's own sentence.
       setFailure(outcome.kind === 'paywall'
-        ? { message: outcome.result.paywall ? 'Credits used up — upgrade your plan or add credits.' : outcome.message, toPlan: true }
+        ? { message: outcome.result.paywall ? 'Credits used up — choose a plan or top-up in Plan & Credits.' : outcome.message, toPlan: true }
         : { message: outcome.message })
       setPhase('failed')
       return
@@ -454,7 +454,7 @@ export default function StoreHomeScreen() {
             )}
 
             {phase === 'idle' && customer && garment && !planEnded && notActivated && (
-              <Notice tone="warning" title="Buy credits to activate your store"
+              <Notice tone="warning" title="Choose a plan to activate your store"
                 text="Try-ons and Size Assist start once your store has a plan. You can add customers and their photos now."
                 actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
             )}
@@ -463,7 +463,7 @@ export default function StoreHomeScreen() {
               <View style={s.stack}>
                 {features.tryon && (
                   outOfCredits ? (
-                    <Notice tone="error" title="Credits used up" text="Upgrade your plan or add top-up credits to keep trying on."
+                    <Notice tone="error" title="Credits used up" text="Choose a plan or top-up to keep trying on."
                       actionLabel="Open Plan & Credits" onAction={() => router.navigate('/store/plan')} />
                   ) : (
                     <PillButton variant="primary" label="Try it on · 1 credit" icon="tryOn" onPress={generate} />

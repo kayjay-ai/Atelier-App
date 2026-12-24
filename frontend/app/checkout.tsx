@@ -89,7 +89,7 @@ export default function CheckoutScreen() {
       ? <Finished outcome={{ state: 'pending', kind, orderId: returned }} />
       : (
         <EmptyState icon="lock" title="Open this page from the app"
-          body="This payment link has expired or wasn’t opened from the Atelier app. Go back to the app and tap the buy button again." />
+          body="This payment link has expired or wasn’t opened from the Atelier app. Go back to the app and choose a plan again." />
       )
   } else if (status === 'error' || !session) {
     body = <EmptyState icon="offline" title="Couldn’t open checkout" body="Check your internet connection, then try again." action={{ label: 'Try again', onPress: load }} />

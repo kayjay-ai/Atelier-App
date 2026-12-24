@@ -4,13 +4,15 @@
 
 Decided on 2026-12-24: the Android app doesn't use Google Play Billing for now. Everything is paid on the website with Cashfree.
 
-1. In the app, "Buy credits" (shoppers) or "Choose a plan or top-up" (stores) asks the server for a link: `POST /api/pay/link`, `backend/lib/payLink.mjs`.
+1. In the app, "Choose a plan" (shoppers, on Premium) or "Choose a plan or top-up" (stores, on Plan & Credits) asks the server for a link: `POST /api/pay/link`, `backend/lib/payLink.mjs`.
 2. The app opens the link in a browser tab: `https://atelierbyquasar.in/checkout`, `frontend/app/checkout.tsx`.
    The link pays for the account used in the app, so nobody signs in again. It works for one hour, and only for paying.
 3. The user chooses a pack, plan or top-up there and pays with Cashfree. The server confirms the payment and adds the credits, as on the rest of the website.
 4. The page shows "Payment confirmed" and opens the app again, with the new credits showing. If the browser doesn't allow that, the page has an "Open the Atelier app" button.
 
 `APP_WEB_CHECKOUT=off` on the server hides these buttons in the app without a new build.
+
+**Wording (from versionCode 7).** The Android app speaks of plans and top-ups. It shows no prices, amounts, payments, invoices or Automatic renewal section for shoppers and stores; those are on the website, which shows every price before anyone pays. The wording is chosen with `say()` in `frontend/lib/wording.ts`. The web and iPad text is unchanged.
 
 **Google Play policy.** Google's [Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738) (section 4) says apps "may not lead users to a payment method other than Google Play's billing system", and names buttons and links.
 The exceptions need enrolment in one of Google's programs. The India program we read about ([answer 13306652](https://support.google.com/googleplay/android-developer/answer/13306652)) covers alternative billing inside the app, reported to Google. It doesn't clearly cover a link to our own website.

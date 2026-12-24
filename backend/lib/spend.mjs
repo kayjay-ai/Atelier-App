@@ -111,7 +111,7 @@ export function createSpender(ledgers = realLedgers) {
           return {
             ok: false,
             status: 402,
-            body: { fallback: true, paywall: true, message: 'Credits used up — upgrade your plan or add credits.', client: { creditsBalance: 0 } },
+            body: { fallback: true, paywall: true, message: 'Credits used up — choose a plan or top-up.', client: { creditsBalance: 0 } },
           }
         }
         const msg = STORE_REFUSED[spend.reason] ?? 'Your account is paused — contact Atelier support.'

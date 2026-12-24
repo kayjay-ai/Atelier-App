@@ -1,6 +1,6 @@
 // ─── Legal: the Privacy Policy and the Customer Data Protection Terms ─────────
-// The published wording: the privacy policy effective Dec 24, 2026 (membership
-// and payment details added; Dec 23 added Google sign-in) and the
+// The published wording: the privacy policy effective Dec 24, 2026 (where plans
+// are sold and payment details added; Dec 23 added Google sign-in) and the
 // Customer Data Protection Terms version 2026-12-22. That version names Amazon
 // Web Services (database, file storage, backups and sign-in) in place of
 // Supabase. The Dec 18 version before it added every AI feature that uses
@@ -67,7 +67,7 @@ export const PRIVACY_POLICY: LegalDoc = {
   title: 'Atelier privacy policy',
   linkLabel: 'Privacy Policy',
   effective: 'Dec 24, 2026',
-  description: 'How NexoQuasar Innovates Private Limited uses, protects, keeps and deletes personal data in Atelier, how plans, credits and payments work, and how to exercise your privacy rights.',
+  description: 'How NexoQuasar Innovates Private Limited uses, protects, keeps and deletes personal data in Atelier, how plans and credits work, and how to exercise your privacy rights.',
   audience: 'For everyone who uses Atelier',
   intro: [
     p(`${COMPANY.legalName} (“NexoQuasar”, “we”) operates Atelier from ${COMPANY.address}. Atelier provides try-on, size guidance and style suggestions in two ways:`),
@@ -132,16 +132,16 @@ export const PRIVACY_POLICY: LegalDoc = {
     },
     {
       id: 'plans-credits-payments',
-      title: 'Plans, credits and payments',
+      title: 'Plans and credits',
       blocks: [
-        p('We provide membership in our app: credit packages for individuals, and monthly plans and top-ups for businesses. Payments are processed by Cashfree Payments.'),
+        p('Credit packages, plans and top-ups are not sold in the Atelier Android app. They are purchased separately, outside the app, and payments are processed by Cashfree Payments.'),
         p('Dates and times in this section are India Standard Time.'),
         h('Atelier app (D2C): credit packages'),
         list(
           'The Atelier app uses one-time credit packages, not subscriptions. A package does not renew and nothing is charged automatically.',
           'Unused credits expire 90 days after the package is bought and are then removed from your account.',
-          'When your credits run out, you can buy the same package again.',
-          '**Cancelling.** You can cancel buying credits from the Premium page in the app. Credits you have already bought stay on your account and can still be used until they expire. You can undo this at any time.',
+          'When your credits run out, you can choose the same package again.',
+          '**Cancelling.** You can cancel from the Premium page, and credit packages are then no longer offered to you. Credits you already have stay on your account and can still be used until they expire. You can undo this at any time.',
           '**Pausing.** You can pause your account from the Premium page. While it is paused, Atelier’s AI features are off for your account. If your account is still paused when a calendar month ends, all credits left on it expire, including free starter credits. Resume before the month ends to keep them. Pausing does not extend the 90 days after which credits expire.',
           'If you delete your account, any remaining credits are lost and cannot be restored or transferred.',
         ),
@@ -155,7 +155,7 @@ export const PRIVACY_POLICY: LegalDoc = {
           '**Deleting the account.** If a business deletes its account, all remaining credits, including top-up credits, are lost and cannot be restored or transferred.',
         ),
         h('Refunds'),
-        p('Payments for subscriptions, top-ups and credit packages are non-refundable, except where the law requires a refund. Instead, a subscription can be cancelled or its credits paused, buying credits in the app can be cancelled or the account paused, and any account can be deleted.'),
+        p('Payments for subscriptions, top-ups and credit packages are non-refundable, except where the law requires a refund. Instead, a subscription can be cancelled or its credits paused, credit packages can be cancelled so that they are no longer offered, an app account can be paused, and any account can be deleted.'),
       ],
     },
     {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View, StyleSheet } from 'react-native'
+import { say } from '../../lib/wording'
 import { router, useLocalSearchParams } from 'expo-router'
 import { ApiError, ownerLogin } from '../../lib/api'
 import { adoptOwnerSession, safeNext, takePrefill, usePrefill, useOwnerStore } from '../../lib/owner'
@@ -59,7 +60,7 @@ export default function OwnerLogin() {
   if (checking) return <Loading />
 
   return (
-    <AuthShell title="Owner sign-in" subtitle="Follow every store in your organization: status, devices, credits and payments.">
+    <AuthShell title="Owner sign-in" subtitle={say('Follow every store in your organization: status, devices and credits.', 'Follow every store in your organization: status, devices, credits and payments.')}>
       {notice && <Banner tone="info" text={notice} />}
 
       <Field

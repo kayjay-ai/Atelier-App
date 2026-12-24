@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
-import { View, Text, StyleSheet, Platform } from 'react-native'
+import { View, Text, StyleSheet } from 'react-native'
+import { ON_ANDROID, say } from '../../lib/wording'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { auth } from '../../lib/auth'
 import { useMembershipStore, isPremium, creditsLeft } from '../../lib/store'
@@ -66,7 +67,7 @@ export default function PremiumScreen() {
     if (!/^atelier_[A-Za-z0-9_]{1,80}$/.test(orderId) || !claimConfirmation(orderId)) return
     confirmPurchase(orderId)
       .then((st) => reportPurchase(st))
-      .catch(() => showAlert('Couldn’t check your payment', 'If money was taken, your credits are added automatically once the payment is confirmed.'))
+      .catch(() => showAlert(say('Couldn’t check your plan', 'Couldn’t check your payment'), say('If money was taken, your credits are added automatically once it’s confirmed.', 'If money was taken, your credits are added automatically once the payment is confirmed.')))
       .finally(() => load())
   }, [params.order_id, userId, router, load])
 
@@ -88,7 +89,7 @@ export default function PremiumScreen() {
   if (checked && !userId) {
     return (
       <Page width="reading" footer={<LegalFooter />}>
-        <EmptyState icon="premium" title="Atelier Premium" body={`Sign in to get your ${FREE_CREDITS} free try-ons and buy more.`}
+        <EmptyState icon="premium" title="Atelier Premium" body={`Sign in to get your ${FREE_CREDITS} free try-ons${say('', ' and buy more')}.`}
           action={{ label: 'Sign in', onPress: () => router.push('/auth') }} />
       </Page>
     )
@@ -105,7 +106,7 @@ export default function PremiumScreen() {
 
   return (
     <Page width="app" footer={<LegalFooter />}>
-      <PageHeader title="Premium" subtitle="Credits for try-ons. Plans are one-time packs: nothing renews automatically." />
+      <PageHeader title="Premium" subtitle={say('Credits for try-ons. Plans are one-time: nothing renews automatically.', 'Credits for try-ons. Plans are one-time packs: nothing renews automatically.')} />
 
       {!!notice && <Notice tone={notice.tone} text={notice.text} onClose={() => setNotice(null)} />}
       {paused && (
@@ -129,7 +130,7 @@ export default function PremiumScreen() {
                   : `Free starter credits — ${balance} of ${FREE_CREDITS} left.`
                 : paused
                   ? `Paused: these credits expire on ${fmtDay(membership?.creditsExpireAt)} unless you resume.`
-                  : 'Each try-on uses one credit. Credits you buy expire 90 days after you buy them.'}
+                  : say('Each try-on uses one credit. Plan credits expire 90 days after they’re added.', 'Each try-on uses one credit. Credits you buy expire 90 days after you buy them.')}
           </Text>
           {!premium && !onFreeCredits && !!membership?.expiring && (
             <Text style={s.balanceHint}>
@@ -142,10 +143,10 @@ export default function PremiumScreen() {
 
       {!premium && (
         <View style={{ gap: Space.base }}>
-          <SectionHeader title={Platform.OS === 'android' ? 'Buy credits' : 'Choose a plan'} />
+          <SectionHeader title={say('Plans', 'Choose a plan')} />
           {cancelled ? (
             <Card>
-              <Text style={s.subtle}>You cancelled buying credits, so plans are hidden. Choose “Keep buying” below to see them again.</Text>
+              <Text style={s.subtle}>{say('You cancelled plans, so they’re hidden. Choose “Keep plans” below to see them again.', 'You cancelled buying credits, so plans are hidden. Choose “Keep buying” below to see them again.')}</Text>
             </Card>
           ) : (
             <PurchaseOptions onPurchased={() => load()} />
@@ -161,7 +162,7 @@ export default function PremiumScreen() {
           ) : last ? (
             <View style={{ gap: Space.xs }}>
               <Text style={s.bodyStrong}>{planName(last.type)} · {last.credits_granted} credits</Text>
-              <Text style={s.subtle}>Bought {fmtDate(last.paid_at ?? last.created_at)}. Buy again whenever you need more.</Text>
+              <Text style={s.subtle}>{say('Started', 'Bought')} {fmtDate(last.paid_at ?? last.created_at)}. {say('Choose a plan again', 'Buy again')} whenever you need more.</Text>
             </View>
           ) : (
             <Text style={s.subtle}>You’re on free starter credits. Choose a plan above when you need more.</Text>
@@ -176,7 +177,7 @@ export default function PremiumScreen() {
 
       {purchases.length > 0 && (
         <View style={{ gap: Space.base }}>
-          <SectionHeader title="Purchase history" />
+          <SectionHeader title={say('Plan history', 'Purchase history')} />
           <Card padded={false}>
             {purchases.map((p, i) => (
               <View key={p.id} style={[s.historyRow, i > 0 && s.historyBorder]}>
@@ -184,7 +185,7 @@ export default function PremiumScreen() {
                   <Text style={s.bodyStrong}>{planName(p.type)}</Text>
                   <Text style={s.subtle}>{fmtDate(p.paid_at ?? p.created_at)} · +{p.credits_granted} credits</Text>
                 </View>
-                <Text style={s.amount}>{inr(Number(p.amount_inr))}</Text>
+                {!ON_ANDROID && <Text style={s.amount}>{inr(Number(p.amount_inr))}</Text>}
               </View>
             ))}
           </Card>
@@ -218,11 +219,11 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
   useTheme()
   async function cancel() {
     const ok = await confirmDialog({
-      title: 'Stop buying credits?',
-      body: 'Plans won’t be offered and you can’t buy credits until you undo this. Nothing is charged automatically either way. The credits you already have stay yours to use.',
-      confirmLabel: 'Stop buying', cancelLabel: 'Keep buying', danger: true,
+      title: say('Cancel plans?', 'Stop buying credits?'),
+      body: say('Plans won’t be offered until you undo this. Nothing renews automatically either way. The credits you already have stay yours to use.', 'Plans won’t be offered and you can’t buy credits until you undo this. Nothing is charged automatically either way. The credits you already have stay yours to use.'),
+      confirmLabel: say('Cancel plans', 'Stop buying'), cancelLabel: say('Keep plans', 'Keep buying'), danger: true,
     })
-    if (ok) onAction('cancel', 'Buying credits is off. Your credits stay on your account.')
+    if (ok) onAction('cancel', say('Plans are cancelled. Your credits stay on your account.', 'Buying credits is off. Your credits stay on your account.'))
   }
 
   async function pause() {
@@ -239,11 +240,11 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
       <SectionHeader title="Cancel or pause" />
       <Card padded={false}>
         {!premium && (cancelled ? (
-          <ControlRow title="Buying cancelled" text="You can’t buy credits until you undo this. The credits you have stay usable.">
-            <PillButton label="Keep buying" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', 'You can buy credits again.')} />
+          <ControlRow title={say('Plans cancelled', 'Buying cancelled')} text={say('You can’t choose a plan until you undo this. The credits you have stay usable.', 'You can’t buy credits until you undo this. The credits you have stay usable.')}>
+            <PillButton label={say('Keep plans', 'Keep buying')} size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', say('You can choose a plan again.', 'You can buy credits again.'))} />
           </ControlRow>
         ) : (
-          <ControlRow title="Cancel" text="Stop buying credits. Nothing renews, so nothing more is charged; the credits you have stay usable.">
+          <ControlRow title="Cancel" text={say('Stop being offered plans. Nothing renews; the credits you have stay usable.', 'Stop buying credits. Nothing renews, so nothing more is charged; the credits you have stay usable.')}>
             <PillButton label="Cancel" size="sm" variant="ghost" disabled={busy} onPress={cancel} />
           </ControlRow>
         ))}

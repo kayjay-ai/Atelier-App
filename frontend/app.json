@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.quasar.ateliermobile",
-      "versionCode": 6,
+      "versionCode": 7,
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "adaptiveIcon": {
         "backgroundColor": "#202021",

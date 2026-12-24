@@ -11,6 +11,7 @@ import type { Membership, PricingOption, PurchaseType } from './types'
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from './theme'
 import { Field, PillButton, Tag } from './ui'
 import { openWebCheckout } from './webCheckout'
+import { say } from './wording'
 
 /**
  * Plans from the server (admin-editable names / prices), with the built-in
@@ -70,11 +71,11 @@ export function reportPurchase(status: PaymentStatus, credits?: number) {
     const added = credits ? `+${credits} credit${credits > 1 ? 's' : ''} added — ` : 'Credits added — '
     showAlert('Credits added', `${added}you now have ${status.membership.creditsBalance}.`, 'success')
   } else if (status.review || status.paid) {
-    showAlert('Payment received', 'We’re checking this payment before adding your credits. If they don’t appear soon, contact Atelier support.')
+    showAlert(say('Almost there', 'Payment received'), say('We’re checking your plan before adding your credits. If they don’t appear soon, contact Atelier support.', 'We’re checking this payment before adding your credits. If they don’t appear soon, contact Atelier support.'))
   } else if (/^(EXPIRED|TERMINATED)$/i.test(status.orderStatus)) {
-    showAlert('Payment not completed', 'No money was taken. Please try again.', 'error')
+    showAlert(say('Plan not completed', 'Payment not completed'), 'No money was taken. Please try again.', 'error')
   } else {
-    showAlert('Payment not completed', 'We haven’t received your payment. If money was taken, your credits are added automatically once the payment is confirmed.')
+    showAlert(say('Plan not confirmed yet', 'Payment not completed'), say('If money was taken, your credits are added automatically once it’s confirmed. Check back in a few minutes.', 'We haven’t received your payment. If money was taken, your credits are added automatically once the payment is confirmed.'))
   }
 }
 
@@ -92,10 +93,10 @@ type PurchaseProps = {
 }
 
 export function PurchaseOptions(props: PurchaseProps) {
-  return Platform.OS === 'android' ? <BuyOnWebsite {...props} /> : <PackChooser {...props} />
+  return Platform.OS === 'android' ? <ChoosePlan {...props} /> : <PackChooser {...props} />
 }
 
-function BuyOnWebsite({ onPurchased }: PurchaseProps) {
+function ChoosePlan({ onPurchased }: PurchaseProps) {
   useTheme()
   const { canPay } = usePricing()
   const [busy, setBusy] = useState(false)
@@ -122,7 +123,8 @@ function BuyOnWebsite({ onPurchased }: PurchaseProps) {
         onPurchased?.(m)
       }
     } catch (e: any) {
-      showAlert('Something went wrong', e?.message || 'Couldn’t open the Atelier website. Please try again.', 'error')
+      console.warn('[Atelier] opening the checkout page failed:', e?.message)
+      showAlert('Something went wrong', 'Couldn’t open plans. Check your connection and try again.', 'error')
     } finally {
       setBusy(false)
     }
@@ -131,16 +133,11 @@ function BuyOnWebsite({ onPurchased }: PurchaseProps) {
   return (
     <View style={s.website}>
       {canPay === false ? (
-        <Text style={s.websiteText}>Buying credits isn’t available right now. Please try again in a little while.</Text>
+        <Text style={s.websiteText}>Plans aren’t available right now. Please try again in a little while.</Text>
       ) : (
-        <>
-          <Text style={s.websiteText}>
-            Choose a credit pack and pay on the Atelier website. When your payment is confirmed, you come back here with your new credits.
-          </Text>
-          <PillButton label={busy ? 'Opening the website…' : 'Buy credits'} variant="gold" size="md" loading={busy} disabled={canPay === null} onPress={open} />
-        </>
+        <PillButton label={busy ? 'Opening…' : 'Choose a plan'} variant="gold" size="md" loading={busy} disabled={canPay === null} onPress={open} />
       )}
-      <Text style={s.note}>1 credit = 1 try-on. Credits stack and expire 90 days after you buy them. Size advice and style tips are free.</Text>
+      <Text style={s.note}>1 credit = 1 try-on. Credits stack and expire 90 days after they’re added. Size advice and style tips are free.</Text>
     </View>
   )
 }

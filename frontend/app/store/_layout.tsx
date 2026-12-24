@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, AppState, Image } from 'react-native'
+import { say } from '../../lib/wording'
 import { composeEmail } from '../../lib/emailChooser'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Redirect, router, usePathname } from 'expo-router'
@@ -150,7 +151,7 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
   if (notActivated) {
     // No plan bought yet (heartbeat 'pending'): buying one activates the store.
     warning = { key: 'not_activated', tone: 'warn',
-      text: 'Your store isn’t active yet — buy credits in Plan & Credits to activate it and start try-ons.' }
+      text: 'Your store isn’t active yet — choose a plan in Plan & Credits to activate it and start try-ons.' }
   } else if (client.paused) {
     // Paused by the store or its owner (Plan & Credits → Pause): plan credits only.
     warning = { key: 'paused', tone: 'warn',
@@ -172,13 +173,13 @@ function StoreBanner({ lapsed }: { lapsed: boolean }) {
     // A store that has never had a plan or trial (just accepted its invite).
     warning = { key: 'noplan', tone: 'warn', text: 'Welcome to Atelier — choose a plan in Plan & Credits to start try-ons.' }
   } else if (credits <= 0) {
-    warning = { key: 'out', tone: 'error', text: 'Credits used up — new try-ons are paused. Renew, upgrade or buy top-up credits in Plan & Credits.' }
+    warning = { key: 'out', tone: 'error', text: 'Credits used up — new try-ons are paused. Choose a plan or top-up in Plan & Credits.' }
   } else if (reserved > 0 && credits - reserved <= 0) {
     warning = { key: `reserved:${client.renewalAt}`, tone: 'warn',
-      text: 'All your remaining credits are reserved for the end of your billing cycle. Release some in Plan & Credits to keep using try-ons.' }
+      text: say('All your remaining credits are reserved for the end of your plan’s cycle. Release some in Plan & Credits to keep using try-ons.', 'All your remaining credits are reserved for the end of your billing cycle. Release some in Plan & Credits to keep using try-ons.') }
   } else if (low) {
     warning = { key: 'low', tone: 'warn',
-      text: `${pctLeft}% of your plan credits are left (${credits.toLocaleString('en-IN')}). Upgrade or buy top-up credits in Plan & Credits.` }
+      text: `${pctLeft}% of your plan credits are left (${credits.toLocaleString('en-IN')}). Choose a plan or top-up in Plan & Credits.` }
   } else if (cancelled) {
     warning = { key: `cancelled:${client.renewalAt}`, tone: 'warn',
       text: `Your plan is cancelled and ends on ${fmtDay(renewal!)}. Keep it in Plan & Credits if you change your mind.` }

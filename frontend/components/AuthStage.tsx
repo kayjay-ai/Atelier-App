@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, Animated, Easing, Platform, StyleSheet, type LayoutChangeEvent } from 'react-native'
+import { say } from '../lib/wording'
 import Svg, { Path, Circle, Ellipse, Rect, Line, Defs, RadialGradient, Stop, type PathProps } from 'react-native-svg'
 import { Colors, Typography, Weight, themed, useTheme } from '../lib/theme'
 import { useReducedMotion } from '../lib/ui'
@@ -181,7 +182,7 @@ const NOTES: Record<StageAudience, Note[]> = {
   personal: [
     { x: 1120, y: 1300, to: 420, text: 'In your palette' },
     { x: 2475, y: 1000, to: 3700, text: 'Shoulder · 42 cm' },
-    { x: 1185, y: 2700, to: 420, text: 'Worth buying' },
+    { x: 1185, y: 2700, to: 420, text: say('Worth it', 'Worth buying') },
     { x: 2450, y: 2520, to: 3700, text: 'Size M · a good fit' },
   ],
   company: [
@@ -191,7 +192,7 @@ const NOTES: Record<StageAudience, Note[]> = {
     { part: 'garment5', x: 3690, y: 2650, to: 4050, text: 'Sent on WhatsApp' },
   ],
   owner: [
-    { part: 'storeTop', x: 1401, y: 1380, to: 650, text: 'Payment received' },
+    { part: 'storeTop', x: 1401, y: 1380, to: 650, text: say('Plan renewed', 'Payment received') },
     { part: 'storeTop', x: 2589, y: 1380, to: 3300, text: 'Bandra · Active' },
     { part: 'storeLeft', x: 355, y: 3260, to: -50, text: 'Low credits' },
     { part: 'storeRight', x: 3634, y: 3260, to: 4050, text: '4 devices online' },

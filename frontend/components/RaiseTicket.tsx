@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { View, Text, ScrollView, StyleSheet } from 'react-native'
+import { say } from '../lib/wording'
 import { raiseSupportTicket, type RaisedTicket, type TicketCategory } from '../lib/api'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../lib/theme'
 import { Chip, Field, Icon, PillButton, Sheet } from '../lib/ui'
@@ -13,7 +14,7 @@ import { Chip, Field, Icon, PillButton, Sheet } from '../lib/ui'
 const TOPICS: { id: TicketCategory; label: string }[] = [
   { id: 'question', label: 'A question' },
   { id: 'problem', label: 'Something isn’t working' },
-  { id: 'payment', label: 'Payments or credits' },
+  { id: 'payment', label: say('Plans or credits', 'Payments or credits') },
   { id: 'account', label: 'My account' },
   { id: 'feedback', label: 'Feedback or an idea' },
   { id: 'other', label: 'Something else' },
@@ -97,7 +98,7 @@ export function RaiseTicketSheet({ visible, onClose }: { visible: boolean; onClo
           </View>
 
           <Field label="Subject" value={subject} onChangeText={setSubject} maxLength={SUBJECT_MAX}
-            placeholder="For example: Paid but no credits" tone="card" containerStyle={{ marginTop: 0 }}
+            placeholder={say('For example: My credits haven’t arrived', 'For example: Paid but no credits')} tone="card" containerStyle={{ marginTop: 0 }}
             error={problem?.field === 'subject' ? problem.text : null} returnKeyType="next" />
 
           <Field label="Message" value={message} onChangeText={setMessage} multiline maxLength={MESSAGE_MAX}

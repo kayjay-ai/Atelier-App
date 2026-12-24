@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet, Modal, useWindowDimensions } from 'react-native'
+import { say } from '../../lib/wording'
 import { pickImageDataUri } from '../../lib/imageInput'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { useProfileStore, useGarmentStore, useMembershipStore, useTryOnCacheStore, tryOnCacheKey, isPremium } from '../../lib/store'
@@ -333,7 +334,7 @@ export default function HomeScreen() {
     const outOfCredits = !!m && typeof m.creditsBalance === 'number' && m.creditsBalance <= 0
     if (outOfCredits) {
       // Out of credits → reveal the purchase options inline (no dead block).
-      setCreditNote("You're out of credits. Buy more to keep generating:")
+      setCreditNote(say('You’re out of credits. Choose a plan to keep generating:', "You're out of credits. Buy more to keep generating:"))
       return false
     }
     setCreditNote(null)
@@ -434,7 +435,7 @@ export default function HomeScreen() {
     if (outcome.kind === 'paywall') {
       postEvent('paywall_viewed', { metadata: { feature: 'tryon' } })
       setPaywall(true)
-      setCreditNote(outcome.message)
+      setCreditNote(say('You’re out of credits. Choose a plan to keep generating:', outcome.message))
       setAction('tryon', 'error')
       return
     }
@@ -582,11 +583,11 @@ export default function HomeScreen() {
       {(creditNote || paywall) && (
         membershipStore.membership?.cancelledAt ? (
           <Notice tone="info" title="You’re out of credits"
-            text="You cancelled buying credits. Undo it on the Premium page to buy more."
+            text={say('You cancelled plans. Undo it on the Premium page to get more.', 'You cancelled buying credits. Undo it on the Premium page to buy more.')}
             actionLabel="Open Premium" onAction={() => router.push('/premium')} />
         ) : (
           <Card variant="sunken" style={{ gap: Space.base }}>
-            <Text style={s.buyTitle}>{creditNote ?? 'You’re out of credits. Buy more to keep generating:'}</Text>
+            <Text style={s.buyTitle}>{creditNote ?? say('You’re out of credits. Choose a plan to keep generating:', 'You’re out of credits. Buy more to keep generating:')}</Text>
             <PurchaseOptions onPurchased={() => { setCreditNote(null); setPaywall(false) }} />
           </Card>
         )

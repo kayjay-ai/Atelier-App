@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { View, Text, Image, StyleSheet } from 'react-native'
+import { say } from '../../lib/wording'
 import { router, useFocusEffect } from 'expo-router'
 import { auth } from '../../lib/auth'
 import { useAccountStore } from '../../lib/account'
@@ -74,7 +75,7 @@ export default function CompanyScreen() {
               <Detail label="Email" value={client.contactEmail} />
               <Detail label="Phone" value={client.contactPhone} />
               <Detail label="GSTIN" value={client.gstin} />
-              <Detail label="Billing address" value={client.billingAddress} />
+              <Detail label={say('Address', 'Billing address')} value={client.billingAddress} />
             </View>
           </Card>
 

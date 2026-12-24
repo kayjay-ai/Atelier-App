@@ -21,7 +21,7 @@ const TEMPLATES = {
   low_credits: {
     b2b_store: (r) => ({
       subject: `${r.name}: ${r.creditsLeft} Atelier credits left`,
-      body: `${r.pctLeft}% of your plan credits are left (${r.creditsLeft}). Upgrade or top up your plan so your devices keep working.`,
+      body: `${r.pctLeft}% of your plan credits are left (${r.creditsLeft}). Choose a plan or top-up so your devices keep working.`,
     }),
     b2c_user: (r) => ({
       subject: `You have ${r.creditsLeft} try-on${r.creditsLeft === 1 ? '' : 's'} left`,
@@ -31,7 +31,7 @@ const TEMPLATES = {
   out_of_credits: {
     b2b_store: (r) => ({
       subject: `${r.name}: Atelier credits used up`,
-      body: 'Your company has used all its credits, so new try-ons are paused on every device. Upgrade or top up your plan to continue.',
+      body: 'Your company has used all its credits, so new try-ons are paused on every device. Choose a plan or top-up to continue.',
     }),
     b2c_user: (r) => ({
       subject: 'You are out of try-ons',
@@ -49,13 +49,13 @@ const TEMPLATES = {
     }),
   },
   upgrade_offer: {
-    b2b_store: (r) => ({ subject: `An upgrade for ${r.name}`, body: 'Get more credits every month by moving to a bigger plan.' }),
+    b2b_store: (r) => ({ subject: `A bigger plan for ${r.name}`, body: 'Get more credits every month by moving to a bigger plan.' }),
     b2c_user: (r) => ({ subject: 'Try on more with Premium', body: `Hi ${r.name}, Premium gives you more try-ons every month.` }),
   },
 }
 
 const sendCreditEmail = ({ to, subject, body, linkUrl }) =>
-  sendEmail({ to, subject, body, link: linkUrl ? { url: linkUrl, label: 'Upgrade your plan' } : null })
+  sendEmail({ to, subject, body, link: linkUrl ? { url: linkUrl, label: 'Choose a plan' } : null })
 
 /** Recipient details: name, email and the numbers the templates use. */
 async function loadRecipient(db, recipientType, recipientId) {

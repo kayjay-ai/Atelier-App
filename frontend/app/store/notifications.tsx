@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { ON_ANDROID, say } from '../../lib/wording'
 import { router, useFocusEffect } from 'expo-router'
 import {
   fetchStoreNotifications, markAllStoreNotificationsRead, setStoreNotificationRead,
@@ -21,7 +22,7 @@ import { RowMenu } from '../../components/owner/kit'
 const STORE_CATEGORY_META: Record<StoreNotificationCategory, { label: string; icon: IconName }> = {
   credits:   { label: 'Credits',      icon: 'credits' },
   plan:      { label: 'Plan',         icon: 'premium' },
-  payments:  { label: 'Payments',     icon: 'payment' },
+  payments:  { label: say('Plan', 'Payments'), icon: say<IconName>('premium', 'payment') },
   customers: { label: 'Customers',    icon: 'profile' },
   devices:   { label: 'Devices',      icon: 'devices' },
   messages:  { label: 'From Atelier', icon: 'mail' },
@@ -32,9 +33,10 @@ const STORE_CATEGORY_META: Record<StoreNotificationCategory, { label: string; ic
 const FILTERS: { id: 'unread' | StoreNotificationCategory; label: string }[] = [
   { id: 'unread', label: 'Unread' },
   ...(['credits', 'plan', 'payments', 'customers', 'devices', 'messages'] as StoreNotificationCategory[])
+    .filter((c) => !(ON_ANDROID && c === 'payments')) // Android: under Plan
     .map((c) => ({ id: c, label: STORE_CATEGORY_META[c].label })),
 ]
-const PRIMARY_FILTERS = 4 // Unread, Credits, Plan, Payments
+const PRIMARY_FILTERS = ON_ANDROID ? 3 : 4 // Unread, Credits, Plan (and Payments)
 
 function groupOf(iso: string): string {
   const start = new Date(); start.setHours(0, 0, 0, 0)
@@ -80,7 +82,7 @@ export default function StoreNotifications() {
   const unreadOnly = filters.includes('unread')
   const cats = filters.filter((f) => f !== 'unread')
   const items = useMemo(
-    () => all && all.filter((n) => (!unreadOnly || !n.read) && (cats.length === 0 || cats.includes(n.category))),
+    () => all && all.filter((n) => (!unreadOnly || !n.read) && (cats.length === 0 || cats.includes(ON_ANDROID && n.category === 'payments' ? 'plan' : n.category))),
     [all, filters], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
@@ -137,7 +139,7 @@ export default function StoreNotifications() {
     <Page width="reading" gap={Space.base} footer={<LegalFooter business />}>
       <PageHeader
         title="Notifications"
-        subtitle="Payments, credits, your plan, customers and devices — and messages from Atelier."
+        subtitle={say('Credits, your plan, customers and devices — and messages from Atelier.', 'Payments, credits, your plan, customers and devices — and messages from Atelier.')}
         actions={<PillButton label="Mark all as read" icon="check" variant="outline" size="sm" onPress={readAll} disabled={!anyUnread} />}
       />
 
@@ -154,7 +156,7 @@ export default function StoreNotifications() {
           icon="bell"
           title={filters.length === 0 ? 'No notifications yet' : unreadOnly && cats.length === 0 ? 'You’re all caught up' : 'Nothing here'}
           body={filters.length === 0
-            ? 'Payments, credit and plan reminders, customer folders about to be deleted and new devices will show up here.'
+            ? say('Credit and plan reminders, customer folders about to be deleted and new devices will show up here.', 'Payments, credit and plan reminders, customer folders about to be deleted and new devices will show up here.')
             : unreadOnly && cats.length === 0 ? 'Everything has been read.' : 'No notifications match these filters.'}
           action={filters.length > 0 ? { label: 'Clear filters', onPress: () => setFilters([]) } : undefined}
         />

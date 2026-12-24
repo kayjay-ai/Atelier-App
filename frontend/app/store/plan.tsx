@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, StyleSheet, Linking, useWindowDimensions, Platform } from 'react-native'
+import { ON_ANDROID, say } from '../../lib/wording'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { useAccountStore, usableCredits } from '../../lib/account'
 import { SUPPORT_EMAIL } from '../../lib/b2b'
@@ -67,7 +68,6 @@ async function loadInvoices(_clientId: string): Promise<Invoice[]> {
 
 const STATUS_LABEL: Record<Invoice['payment_status'], string> = { paid: 'Paid', due: 'Due', overdue: 'Overdue', waived: 'Waived' }
 
-const ON_ANDROID = Platform.OS === 'android'
 
 export default function PlanScreen() {
   useTheme()
@@ -109,7 +109,7 @@ export default function PlanScreen() {
       setBilling(await fetchB2BBilling())
       setBillingError(null)
     } catch (e: any) {
-      setBillingError(e?.message ?? 'Could not load billing.')
+      setBillingError(e?.message ?? say('Could not load your plan.', 'Could not load billing.'))
     }
   }, [clientId])
 
@@ -129,7 +129,8 @@ export default function PlanScreen() {
     try {
       await openWebCheckout('store')
     } catch (e: any) {
-      setNotice({ tone: 'error', text: e?.message ?? 'Couldn’t open the Atelier website. Please try again.' })
+      console.warn('[Atelier] opening the checkout page failed:', e?.message)
+      setNotice({ tone: 'error', text: 'Couldn’t open plans. Check your connection and try again.' })
     } finally {
       setOpening(false)
       reloadAll()
@@ -144,7 +145,7 @@ export default function PlanScreen() {
     confirmedReturn.current = orderId
     confirmB2BPayment(orderId)
       .then((st) => setNotice(noticeFor(st)))
-      .catch((e) => setNotice({ tone: 'error', text: e?.message ?? 'Could not check the payment.' }))
+      .catch((e) => setNotice({ tone: 'error', text: e?.message ?? say('Could not check your plan. Please try again.', 'Could not check the payment.') }))
       .finally(() => { reloadAll(); router.setParams({ order_id: undefined }) })
   }, [params.order_id, clientId, reloadAll, router])
 
@@ -205,9 +206,11 @@ export default function PlanScreen() {
   const cancelled = !!(controls?.cancelledAt ?? client.planCancelledAt)
   const paused = controls?.paused ?? client.paused ?? false
   const reserved = controls?.reservedCredits ?? client.reservedCredits ?? 0
+  // Android has no Automatic renewal section, so the date itself says whether the plan renews.
+  const wontRenew = ON_ANDROID && !!billing?.autopay && billing.autopay.state !== 'on' && !billing.playPlan
   const periodLine = !planCreditsEnd ? null
     : onTrial ? `Free trial ${endPassed ? 'ended' : 'ends'} ${fmtDate(planCreditsEnd)}`
-      : `${endPassed ? 'Plan ended' : cancelled ? 'Cancelled · ends' : 'Renews'} ${fmtDate(planCreditsEnd)}`
+      : `${endPassed ? 'Plan ended' : cancelled ? 'Cancelled · ends' : wontRenew ? 'Ends' : 'Renews'} ${fmtDate(planCreditsEnd)}`
   const planName = billing?.store.planName ?? plan?.name ?? null
 
   // Until the server answers, show the plans without GST totals or buttons —
@@ -301,29 +304,17 @@ export default function PlanScreen() {
       </View>
 
       {total <= 0 && !renewalAt && !trialEndsAt
-        ? <Notice tone="info" title="Choose a plan to start" text="Pick a plan below. Its credits are added as soon as the payment goes through." />
+        ? <Notice tone="info" title="Choose a plan to start" text={say('Your credits are added as soon as your plan is confirmed.', 'Pick a plan below. Its credits are added as soon as the payment goes through.')} />
         : total <= 0
-        ? <Notice tone="error" title="Credits used up" text="New try-ons are stopped until you renew, upgrade or add top-up credits." />
+        ? <Notice tone="error" title="Credits used up" text="New try-ons are stopped until you choose a plan or top-up." />
         : low && <Notice tone="warning" text={`Running low — ${lowPct}% or less of your plan credits are left.`} />}
       {!!billingError && <Notice tone="error" text={billingError} actionLabel="Try again" onAction={reloadAll} />}
 
       {ON_ANDROID ? (
-        <View style={s.block}>
-          <SectionHeader title="Plans and top-ups" />
-          <Card>
-            {billing && !billing.webCheckout ? (
-              <Text style={s.body}>Buying isn’t available in the app right now. Please try again later or contact Atelier support.</Text>
-            ) : (
-              <>
-                <Text style={s.body}>
-                  Choose a plan or top-up credits and pay on the Atelier website. When your payment is confirmed, you come back here with your credits updated.
-                </Text>
-                <PillButton label={opening ? 'Opening the website…' : 'Choose a plan or top-up'} loading={opening}
-                  disabled={!billing} disabledReason="Loading your plan…" onPress={buyOnWebsite} style={{ alignSelf: 'flex-start' }} />
-              </>
-            )}
-          </Card>
-        </View>
+        billing && !billing.webCheckout
+          ? <Notice tone="info" text="Plans and top-ups aren’t available right now. Please try again later or contact Atelier support." />
+          : <PillButton label={opening ? 'Opening…' : 'Choose a plan or top-up'} loading={opening}
+              disabled={!billing} disabledReason="Loading your plan…" onPress={buyOnWebsite} />
       ) : (
         <PlanChooser plans={plans} billing={billing} planLapsed={planLapsed} onChoose={setPurchase}
           onRequestCredits={!payEnabled && SUPPORT_EMAIL ? () => requestChange('Add credits', client.companyName) : undefined} />
@@ -344,16 +335,16 @@ export default function PlanScreen() {
         </View>
       )}
 
-      {!!billing?.autopay && !billing.playPlan && (
-        <AutoRenew autopay={billing.autopay} terms={billing.terms} planName={planName} onReturned={() => afterAutopay()}
-          onWebsite={ON_ANDROID ? buyOnWebsite : undefined} />
+      {/* Android: renewal is set up on the checkout page, and stopped under Cancel plan below. */}
+      {!ON_ANDROID && !!billing?.autopay && !billing.playPlan && (
+        <AutoRenew autopay={billing.autopay} terms={billing.terms} planName={planName} onReturned={() => afterAutopay()} />
       )}
 
       {!!controls && (
         <ManagePlan controls={controls} renewalAt={renewalAt} busy={controlBusy} onAction={control} />
       )}
 
-      {billing && billing.payments.length > 0 && (
+      {!ON_ANDROID && billing && billing.payments.length > 0 && (
         <View style={s.block}>
           <SectionHeader title="Payments" detail="Amounts include GST." />
           <Card padded={false}>
@@ -375,7 +366,7 @@ export default function PlanScreen() {
         </View>
       )}
 
-      <View style={s.block}>
+      {!ON_ANDROID && <View style={s.block}>
         <SectionHeader title="Invoices" detail="Plan price, excluding GST." />
         <Card padded={false}>
           {invoices.length === 0 ? (
@@ -398,7 +389,7 @@ export default function PlanScreen() {
             )
           })}
         </Card>
-      </View>
+      </View>}
 
       {purchase && (
         <ConfirmPurchase
@@ -433,7 +424,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
   async function cancel() {
     const ok = await confirmDialog({
       title: 'Cancel your plan?',
-      body: `Your plan won’t renew and you won’t be charged for the next billing period (automatic renewal is turned off). You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again. Top-up credits stay on the account. You can undo this until ${cycleEnd}.`,
+      body: `${say('Your plan won’t renew (automatic renewal is turned off).', 'Your plan won’t renew and you won’t be charged for the next billing period (automatic renewal is turned off).')} You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again. Top-up credits stay on the account. You can undo this until ${cycleEnd}.`,
       confirmLabel: 'Cancel plan', cancelLabel: 'Keep plan', danger: true,
     })
     if (ok) onAction('cancel', `Your plan is cancelled. It ends on ${cycleEnd}.`)
@@ -442,7 +433,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
   async function pause() {
     const ok = await confirmDialog({
       title: 'Pause plan credits?',
-      body: `Try-ons can’t use your plan credits until you resume. Top-up credits can still be used. Pausing doesn’t stop your billing cycle: plan credits still expire on ${cycleEnd}.`,
+      body: `Try-ons can’t use your plan credits until you resume. Top-up credits can still be used. Pausing doesn’t stop your ${say('plan’s', 'billing')} cycle: plan credits still expire on ${cycleEnd}.`,
       confirmLabel: 'Pause plan credits',
     })
     if (ok) onAction('pause', 'Your plan credits are paused. Resume them here whenever you’re ready.')
@@ -475,13 +466,13 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
         {c.cancelledAt ? (
           <ControlRow title="Plan cancelled"
             text={`Your plan won’t renew. You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again.`}>
-            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', 'Your plan is no longer cancelled. Turn automatic renewal on again below so it renews.')} />}
+            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', say('Your plan is no longer cancelled. To have it renew by itself again, open “Choose a plan or top-up” and turn on automatic renewal.', 'Your plan is no longer cancelled. Turn automatic renewal on again below so it renews.'))} />}
           </ControlRow>
         ) : (
           <ControlRow title="Cancel plan"
             text={c.canCancel
-              ? `Stop your plan at the end of this billing period (${cycleEnd}). You keep using your credits until then.`
-              : 'There’s no paid plan running to cancel.'}>
+              ? `Stop your plan at the end of this ${say('', 'billing ')}period (${cycleEnd}). You keep using your credits until then.`
+              : say('There’s no plan running to cancel.', 'There’s no paid plan running to cancel.')}>
             {c.canCancel && <PillButton label="Cancel plan" size="sm" variant="ghost" disabled={busy} onPress={cancel} />}
           </ControlRow>
         )}
@@ -494,7 +485,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
           </ControlRow>
         ) : (
           <ControlRow title="Pause plan credits"
-            text="Stop try-ons from using your plan credits on every device; top-up credits can still be used. Pausing doesn’t stop your billing cycle: unused plan credits still expire at its end.">
+            text={`Stop try-ons from using your plan credits on every device; top-up credits can still be used. Pausing doesn’t stop your ${say('plan’s', 'billing')} cycle: unused plan credits still expire at its end.`}>
             {c.canPause && <PillButton label="Pause" size="sm" variant="outline" disabled={busy} onPress={pause} />}
           </ControlRow>
         )}
@@ -510,7 +501,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
           <ControlRow title="Reserve plan credits"
             text={c.canReserve
               ? `Keep plan credits for the last ${c.releaseDays} days of your cycle instead of pausing. They unlock by themselves on ${releaseOn}.`
-              : `You can reserve plan credits while a paid plan is running, until ${c.releaseDays} days before it ends.`}>
+              : `You can reserve plan credits while a ${say('', 'paid ')}plan is running, until ${c.releaseDays} days before it ends.`}>
             {c.canReserve && c.reserveMax > 0 && <PillButton label="Reserve" size="sm" variant="outline" disabled={busy} onPress={reserve} />}
           </ControlRow>
         )}

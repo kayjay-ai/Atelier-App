@@ -44,7 +44,7 @@ export class BillingError extends Error {
 // Built-in Terms (backend/legal/b2b-terms.html, served at /legal/b2b-terms).
 // Bump this together with the version line in that file whenever it changes —
 // stores must then accept the new version before their next payment.
-export const BUILTIN_TERMS_VERSION = '2026-12-18.3'
+export const BUILTIN_TERMS_VERSION = '2026-12-24'
 
 /**
  * The Terms the store must accept before paying: B2B_TERMS_URL when set (your

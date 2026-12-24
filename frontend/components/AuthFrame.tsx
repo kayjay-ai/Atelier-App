@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef } from 'react'
 import {
   View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, Animated, Easing, useWindowDimensions,
 } from 'react-native'
+import { say } from '../lib/wording'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Colors, Typography, Space, Layout, themed, useTheme } from '../lib/theme'
@@ -31,7 +32,7 @@ const STAGE = {
   },
   owner: {
     title: 'Every Store, One View',
-    line: 'Invite your stores, share credits, and follow devices, try-ons and payments in one place.',
+    line: say('Invite your stores, share credits, and follow devices and try-ons in one place.', 'Invite your stores, share credits, and follow devices, try-ons and payments in one place.'),
   },
 } as const
 

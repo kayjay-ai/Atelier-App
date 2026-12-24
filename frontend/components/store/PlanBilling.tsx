@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { View, Text, ScrollView, StyleSheet, Linking, useWindowDimensions, Platform } from 'react-native'
+import { say } from '../../lib/wording'
 import { inr } from '../../lib/pricing'
 import {
   fetchB2BBilling, createB2BOrder, startB2BAutopay,
@@ -32,14 +33,14 @@ export type BillingNotice = { tone: 'ok' | 'info' | 'error'; text: string }
 export function noticeFor(st: B2BPaymentStatus): BillingNotice {
   if (st.status === 'paid') {
     const r = st.result ?? {}
-    if (!r.kind) return { tone: 'ok', text: 'Payment received.' }
+    if (!r.kind) return { tone: 'ok', text: say('Your plan is updated.', 'Payment received.') }
     return r.kind === 'topup'
-      ? { tone: 'ok', text: `Payment received — ${Number(r.credits_added ?? 0).toLocaleString('en-IN')} top-up credits added.` }
-      : { tone: 'ok', text: `Payment received — your plan is active until ${fmtDate((r.renewal_at as string) ?? null)}.` }
+      ? { tone: 'ok', text: `${say('', 'Payment received — ')}${Number(r.credits_added ?? 0).toLocaleString('en-IN')} top-up credits added.` }
+      : { tone: 'ok', text: `${say('Your', 'Payment received — your')} plan is active until ${fmtDate((r.renewal_at as string) ?? null)}.` }
   }
-  if (st.status === 'failed') return { tone: 'error', text: 'The payment was not completed. No money was taken for this order.' }
-  if (st.status === 'review') return { tone: 'error', text: 'We received your payment but need to check it before applying it. Atelier support will contact you, and will either add your credits or refund the payment.' }
-  return { tone: 'info', text: 'We’re still confirming your payment with the bank. This can take a minute — refresh this page shortly.' }
+  if (st.status === 'failed') return { tone: 'error', text: say('This wasn’t completed. No money was taken.', 'The payment was not completed. No money was taken for this order.') }
+  if (st.status === 'review') return { tone: 'error', text: say('We need to check this before updating your plan. Atelier support will contact you, and will either add your credits or return your money.', 'We received your payment but need to check it before applying it. Atelier support will contact you, and will either add your credits or refund the payment.') }
+  return { tone: 'info', text: say('We’re still confirming this with your bank. It can take a minute — check back shortly.', 'We’re still confirming your payment with the bank. This can take a minute — refresh this page shortly.') }
 }
 
 export function autopayNotice(a: B2BAutopay | null): BillingNotice {
@@ -167,13 +168,11 @@ export function PlanChooser({ plans, billing, planLapsed, onChoose, onRequestCre
 // daily job charges it on the day each cycle ends (backend/lib/autopay.mjs).
 // What may be done comes from the server (canTurnOn / reason).
 
-export function AutoRenew({ autopay: a, terms, planName, onReturned, onWebsite }: {
+export function AutoRenew({ autopay: a, terms, planName, onReturned }: {
   autopay: B2BAutopay
   terms: B2BBilling['terms']
   planName: string | null
   onReturned: () => void
-  /** Android app: turning it on happens on the website, opened by this. */
-  onWebsite?: () => void
 }) {
   useTheme()
   const [open, setOpen] = useState(false)
@@ -225,7 +224,7 @@ export function AutoRenew({ autopay: a, terms, planName, onReturned, onWebsite }
             <PillButton
               label={a.state === 'off' ? 'Turn on' : 'Turn on again'} size="sm"
               variant={a.state === 'off' ? 'secondary' : 'outline'}
-              onPress={() => { if (onWebsite) { onWebsite(); return } setAgreed(false); setError(null); setOpen(true) }}
+              onPress={() => { setAgreed(false); setError(null); setOpen(true) }}
             />
           )}
         </ControlRow>

@@ -63,7 +63,7 @@ const NOTICE_TITLE = {
   low_credits: 'Credits running low',
   out_of_credits: 'Credits used up',
   plan_ending: 'Your plan renews soon',
-  upgrade_offer: 'An upgrade for your store',
+  upgrade_offer: 'A bigger plan for your store',
   custom: 'Message from Atelier',
 }
 /** Automatic reminders repeat while the condition lasts; the feed keeps the newest of each. */
@@ -114,7 +114,8 @@ export function noticesToItems(rows) {
     const title = r.template === 'custom' || r.trigger === 'manual'
       ? (r.subject || NOTICE_TITLE[r.template] || 'Message from Atelier')
       : NOTICE_TITLE[r.template] ?? (r.subject || 'Message from Atelier')
-    const body = r.body || r.subject || ''
+    // Reminders sent before Dec 24, 2026 say "Upgrade or top up your plan"; shown in today's words.
+    const body = (r.body || r.subject || '').replace('Upgrade or top up your plan', 'Choose a plan or top-up')
     if (!body) continue
     out.push({
       id: `${NOTICE_PREFIX}${r.id}`, category, title, body,

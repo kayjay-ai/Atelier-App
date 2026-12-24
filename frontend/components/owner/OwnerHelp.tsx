@@ -26,7 +26,7 @@ const STATUSES: { status: OwnerStoreStatus; text: string }[] = [
   { status: 'invite_expired', text: 'The link went unused for 7 days. Resend the invite from the store’s menu, or delete the store.' },
   { status: 'pending', text: 'The manager accepted and set up their login, but hasn’t bought a plan yet.' },
   { status: 'active', text: 'On a plan or free trial, with credits left.' },
-  { status: 'low_credits', text: 'Under 10% of the plan’s credits left. The manager can top up or upgrade from Plan & Credits in the store app.' },
+  { status: 'low_credits', text: 'Under 10% of the plan’s credits left. The manager can choose a plan or top-up from Plan & Credits in the store app.' },
   { status: 'expired', text: 'The plan or free trial ended, or the credits ran out, and it wasn’t renewed. Try-ons stop until the manager buys a plan.' },
   { status: 'deactivated', text: 'You turned the store off. Its iPads are signed out and its credits are frozen. To turn it back on, contact Atelier support.' },
 ]
