@@ -3,6 +3,7 @@ import { cashfreeConfigured, cashfreeMode, createOrder, getOrder, getSubscriptio
 import { serviceDb, isMissingSchema } from './db.mjs'
 import { onStorePaid } from './ownerNotify.mjs'
 import { storePaidNotice } from './storeNotify.mjs'
+import { webCheckoutOn } from './payLink.mjs'
 
 // =============================================================================
 // B2B in-app payments — a store pays for a plan or a credit top-up through
@@ -301,6 +302,8 @@ export async function billingOverview(storeId, { apiBase } = {}) {
     // store's plan when Google Play bills it ({ productId, autoRenewing, expiresAt }).
     play: { ...play, enabled: play.enabled && !!terms && !store.noMigration },
     playPlan,
+    // Whether the Android app may send the store to the website to pay (lib/payLink.mjs).
+    webCheckout: webCheckoutOn(),
     setup: { cashfree: cashfreeConfigured(), terms: !!terms, database: !store.noMigration },
     mode: cashfreeMode(),
     gstInclusive: false,
@@ -536,7 +539,7 @@ export async function checkB2BPurchase(storeId, kind, itemId) {
   return { db, store, item, catalog }
 }
 
-export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent, externalTransactionToken = null, os = null }) {
+export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent, externalTransactionToken = null, os = null, returnPath = '/store/plan' }) {
   if (!cashfreeConfigured()) throw new BillingError(503, 'Payments are not set up yet.', 'not_configured')
   const terms = requireTerms({ acceptTerms, termsVersion, apiBase })
   // The Android app pays with Cashfree only after the store chose it on Google
@@ -583,7 +586,7 @@ export async function createB2BOrder({ user, storeId, kind, itemId, acceptTerms,
   // back to the API's own /pay/b2b pages (routes/b2b.mjs), kept for older builds.
   const webBase = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '')
   const returnUrl = platform === 'web'
-    ? `${appBase}/store/plan?order_id={order_id}`
+    ? `${appBase}${returnPath}?order_id={order_id}`
     : webBase
       ? `${webBase}/pay/return?order_id={order_id}`
       : `${apiBase}/pay/b2b/return?order_id={order_id}`

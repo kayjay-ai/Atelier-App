@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
-import { View, Text, StyleSheet } from 'react-native'
+import { View, Text, StyleSheet, Platform } from 'react-native'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { auth } from '../../lib/auth'
 import { useMembershipStore, isPremium, creditsLeft } from '../../lib/store'
@@ -56,7 +56,8 @@ export default function PremiumScreen() {
 
   // Checkout can come back here with ?order_id=: on the web when the payment page
   // took over the whole tab (e.g. inside another app's browser), and in the app
-  // from the in-app browser's return link. Confirm it once, with the server.
+  // from the in-app browser's return link (Android: the website's checkout page,
+  // app/checkout.tsx). Confirm it once, with the server.
   const params = useGlobalSearchParams<{ order_id?: string }>()
   useEffect(() => {
     const orderId = typeof params.order_id === 'string' ? params.order_id : null
@@ -141,7 +142,7 @@ export default function PremiumScreen() {
 
       {!premium && (
         <View style={{ gap: Space.base }}>
-          <SectionHeader title="Choose a plan" />
+          <SectionHeader title={Platform.OS === 'android' ? 'Buy credits' : 'Choose a plan'} />
           {cancelled ? (
             <Card>
               <Text style={s.subtle}>You cancelled buying credits, so plans are hidden. Choose “Keep buying” below to see them again.</Text>

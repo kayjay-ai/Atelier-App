@@ -99,6 +99,8 @@ export default function RootLayout() {
         <Stack.Screen name="store"  options={{ headerShown: false }} />
         <Stack.Screen name="owner"  options={{ headerShown: false }} />
         <Stack.Screen name="invite" options={{ headerShown: false }} />
+        {/* Paying on the website from the Android app (web only). */}
+        <Stack.Screen name="checkout" options={{ headerShown: false, title: 'Checkout' }} />
         {/* Public legal pages, linked from the footer on every page. */}
         <Stack.Screen name="privacy" options={{ headerShown: false, title: 'Privacy Policy' }} />
         <Stack.Screen name="data-protection" options={{ headerShown: false, title: 'Data Protection Terms' }} />

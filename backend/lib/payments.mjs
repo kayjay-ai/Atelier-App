@@ -47,9 +47,10 @@ export const creditPack = {
    * Create a Cashfree order for a credit pack. The amount comes from pricing,
    * never from the client.
    * @param {{ platform?: 'web'|'native' }} args  native: the app opens checkoutUrl in
-   *   an in-app browser (the web app's /pay pages), which returns to atelier://premium
+   *   an in-app browser (the web app's /pay pages), which returns to atelier://premium.
+   *   returnPath: the web page Cashfree comes back to
    */
-  async createOrder({ user, type, appUrl, phone, platform, os = null, externalTransactionToken = null, state = null }) {
+  async createOrder({ user, type, appUrl, returnPath = '/premium', phone, platform, os = null, externalTransactionToken = null, state = null }) {
     if (!cashfreeConfigured()) throw new BillingError(400, 'Payments are not configured on the server.', 'not_configured')
     const native = platform === 'native'
     if (native && !creditPack.appCheckout()) {
@@ -97,7 +98,7 @@ export const creditPack = {
         customerEmail: user.email,
         customerPhone,
         orderNote: `Atelier: ${option.label} (${option.credits} credit${option.credits === 1 ? '' : 's'})`,
-        returnUrl: native ? `${webBase}/pay/return?order_id={order_id}` : `${appUrl}/premium?order_id={order_id}`,
+        returnUrl: native ? `${webBase}/pay/return?order_id={order_id}` : `${appUrl}${returnPath}?order_id={order_id}`,
         notifyUrl: apiUrl ? `${apiUrl}/api/payments/webhook` : undefined,
       })
     } catch (err) {

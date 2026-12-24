@@ -108,7 +108,7 @@ Body measurements are clothing sizes, not health or fitness data, so they go und
 - [ ] Web app deployed, so https://atelierbyquasar.in/delete-account opens
 - [ ] Cashfree production keys on the server (otherwise every purchase says payments aren't configured)
 - [ ] The two reviewer accounts work in a release build
-- [ ] The upload is `versionCode` 4 or higher (4 sells through Google Play Billing and is built with R8)
-- [ ] Google Play Billing set up and tested on internal testing: products, service account, notifications,
-      licence testers, and user choice billing if enrolled. All steps are in [billing.md](billing.md).
+- [ ] The upload is `versionCode` 5 or higher (from 5, everything is paid on the website; 4 sold through Google Play Billing)
+- [ ] API and web app deployed first: the app's buy buttons open https://atelierbyquasar.in/checkout
+- [ ] The team has accepted the Google Play policy risk of paying on the website: see [billing.md](billing.md)
 - [ ] The privacy policy names the providers the app uses on the day of review (Amazon Web Services since the Dec 22, 2026 version)

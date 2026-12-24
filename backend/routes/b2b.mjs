@@ -11,7 +11,8 @@ import { startAutopay } from '../lib/autopay.mjs'
 import { prepareStorePurchase, verifyStorePurchase } from '../lib/payments.mjs'
 import { ATELIER_BUSY_MESSAGE } from '../lib/fallbacks.mjs'
 import { serviceDb } from '../lib/db.mjs'
-import { callerOf } from '../lib/identity.mjs'
+import { callerOf, payerOf } from '../lib/identity.mjs'
+import { CHECKOUT_PATH } from '../lib/payLink.mjs'
 import { allow } from '../lib/rateLimit.mjs'
 import { storeFeed, storeUnreadCount, setStoreRead, markAllStoreRead, newDeviceNotice } from '../lib/storeNotify.mjs'
 
@@ -110,7 +111,17 @@ router.post('/api/b2b/notice/:id/dismiss', async (req, res) => {
 
 // The signed-in store, or a response has been sent.
 async function requireStore(req, res) {
-  const { user, store: company } = await callerOf(req)
+  return storeOf(await callerOf(req), res)
+}
+
+/** The payment routes also accept a store the Android app sent to the website to pay (payerOf). */
+async function requirePayingStore(req, res) {
+  const payer = await payerOf(req)
+  const who = storeOf(payer, res)
+  return who && { ...who, fromApp: payer.fromApp }
+}
+
+function storeOf({ user, store: company }, res) {
   if (!user) {
     res.status(401).json({ error: 'Sign in again.' })
     return null
@@ -174,7 +185,7 @@ function billingFailed(res, err, what) {
 
 // GET /api/b2b/billing — plans, top-up packs, what this store may buy, Terms, history.
 router.get('/api/b2b/billing', async (req, res) => {
-  const who = await requireStore(req, res)
+  const who = await requirePayingStore(req, res)
   if (!who) return
   try {
     return res.json(await billingOverview(who.storeId, { apiBase: publicApiBase(req) }))
@@ -203,7 +214,7 @@ router.post('/api/b2b/billing/controls', async (req, res) => {
 
 // POST /api/b2b/payments  { kind: 'plan'|'topup', itemId, acceptTerms, termsVersion, platform }
 router.post('/api/b2b/payments', async (req, res) => {
-  const who = await requireStore(req, res)
+  const who = await requirePayingStore(req, res)
   if (!who) return
   if (!allow('b2b-pay-create', who.storeId, ORDERS_PER_HOUR, 3_600_000)) {
     return res.status(429).json({ error: 'Too many payment attempts — try again in a while.', code: 'too_many' })
@@ -213,7 +224,8 @@ router.post('/api/b2b/payments', async (req, res) => {
   try {
     const order = await createB2BOrder({
       user: who.user, storeId: who.storeId, kind, itemId, acceptTerms, termsVersion,
-      platform: platform === 'web' ? 'web' : 'native',
+      platform: platform === 'web' || who.fromApp ? 'web' : 'native',
+      returnPath: who.fromApp ? CHECKOUT_PATH : undefined,
       // Android builds that sell through Google Play: os, and the token from
       // Google's choice screen when the store picked Cashfree (lib/alternativeBilling.mjs).
       os: os === 'android' ? 'android' : null,
@@ -236,7 +248,7 @@ router.post('/api/b2b/payments', async (req, res) => {
 // subscriptionsCheckout; app: checkoutUrl), or covered: true when the mandate
 // already covers the plan.
 router.post('/api/b2b/autopay', async (req, res) => {
-  const who = await requireStore(req, res)
+  const who = await requirePayingStore(req, res)
   if (!who) return
   if (!allow('b2b-autopay', who.storeId, 20, 3_600_000)) {
     return res.status(429).json({ error: 'Too many attempts — try again in a while.', code: 'too_many' })
@@ -247,7 +259,8 @@ router.post('/api/b2b/autopay', async (req, res) => {
     return res.json(await startAutopay({
       user: who.user, storeId: who.storeId, acceptTerms, termsVersion,
       planId: typeof planId === 'string' && planId ? planId.slice(0, 64) : null,
-      platform: platform === 'web' ? 'web' : 'native',
+      platform: platform === 'web' || who.fromApp ? 'web' : 'native',
+      returnPath: who.fromApp ? CHECKOUT_PATH : undefined,
       apiBase: publicApiBase(req),
       appBase: process.env.APP_PUBLIC_URL || req.headers.origin || 'http://localhost:8081',
       ip: fwd[fwd.length - 1] || req.socket?.remoteAddress,
@@ -300,7 +313,7 @@ router.post('/api/b2b/play/verify', async (req, res) => {
 
 // GET /api/b2b/payments/:orderId — verify with Cashfree and apply if paid.
 router.get('/api/b2b/payments/:orderId', async (req, res) => {
-  const who = await requireStore(req, res)
+  const who = await requirePayingStore(req, res)
   if (!who) return
   if (!/^b2b_[A-Za-z0-9_]{1,80}$/.test(req.params.orderId)) return res.status(404).json({ error: 'Order not found.', code: 'unknown_order' })
   try {

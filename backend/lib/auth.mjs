@@ -304,6 +304,15 @@ export function unseal(text) {
   }
 }
 
+/** The user a sealed payment token (lib/payLink.mjs) pays for, or null. Not a sign-in: only payment routes ask. */
+export async function getUserFromPayToken(sealed) {
+  const t = unseal(sealed)
+  if (t?.use !== 'pay' || !(t.exp > Date.now())) return null
+  const user = await userById(t.uid)
+  if (!user || (user.banned_until && Date.parse(user.banned_until) > Date.now())) return null
+  return { id: user.id, email: user.email, phone: null, email_confirmed_at: user.email_confirmed_at, session_id: null }
+}
+
 /** A new 6-digit code for this email and purpose; older unused ones stop working. */
 export async function issueCode(email, purpose) {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')

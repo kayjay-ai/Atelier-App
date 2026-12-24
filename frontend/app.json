@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.quasar.ateliermobile",
-      "versionCode": 4,
+      "versionCode": 5,
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "adaptiveIcon": {
         "backgroundColor": "#202021",
@@ -51,11 +51,10 @@
             "usesCleartextTraffic": true,
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
-            "extraProguardRules": "# Atelier keep rules (R8). React Native, Expo and the libraries below ship their\n# own consumer rules; these cover what is reached by reflection or from JS.\n# Payments: Google Play Billing through expo-iap / OpenIAP.\n-keep class com.android.billingclient.** { *; }\n-keep class dev.hyo.openiap.** { *; }\n-keep class expo.modules.iap.** { *; }\n# Sign-in and the app's native modules (secure store, web browser, device id, files):\n# Expo modules are looked up by name from JS.\n-keep class expo.modules.** { *; }\n-keep class * extends expo.modules.kotlin.modules.Module { *; }\n# React Native modules used from JS.\n-keep class com.facebook.react.turbomodule.** { *; }\n-keep class com.swmansion.** { *; }\n-keep class com.horcrux.svg.** { *; }\n-keep class com.th3rdwave.safeareacontext.** { *; }\n-keep class com.reactnativecommunity.asyncstorage.** { *; }\n-keep class com.worklets.** { *; }\n# Kotlin / JSON reflection used by the libraries above.\n-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod\n-dontwarn com.google.errorprone.annotations.**\n-dontwarn javax.annotation.**"
+            "extraProguardRules": "# Atelier keep rules (R8). React Native, Expo and the libraries below ship their\n# own consumer rules; these cover what is reached by reflection or from JS.\n# Sign-in and the app's native modules (secure store, web browser, device id, files):\n# Expo modules are looked up by name from JS.\n-keep class expo.modules.** { *; }\n-keep class * extends expo.modules.kotlin.modules.Module { *; }\n# React Native modules used from JS.\n-keep class com.facebook.react.turbomodule.** { *; }\n-keep class com.swmansion.** { *; }\n-keep class com.horcrux.svg.** { *; }\n-keep class com.th3rdwave.safeareacontext.** { *; }\n-keep class com.reactnativecommunity.asyncstorage.** { *; }\n-keep class com.worklets.** { *; }\n# Kotlin / JSON reflection used by the libraries above.\n-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod\n-dontwarn com.google.errorprone.annotations.**\n-dontwarn javax.annotation.**"
           }
         }
       ],
-      "expo-iap",
       "expo-font",
       "expo-secure-store",
       [

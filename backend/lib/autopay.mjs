@@ -197,7 +197,7 @@ async function planOf(db, planId) {
  * current plan and return what the app needs to open Cashfree's authorisation.
  * An older mandate (pending, on hold, or too small for the plan) is cancelled.
  */
-export async function startAutopay({ user, storeId, planId = null, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent }) {
+export async function startAutopay({ user, storeId, planId = null, acceptTerms, termsVersion, platform, apiBase, appBase, ip, userAgent, returnPath = '/store/plan' }) {
   if (!cashfreeConfigured()) throw new BillingError(503, 'Payments are not set up yet.', 'not_configured')
   const terms = termsConfig(apiBase)
   if (!terms) throw new BillingError(503, 'Payments are not set up yet.', 'no_terms')
@@ -251,7 +251,7 @@ export async function startAutopay({ user, storeId, planId = null, acceptTerms, 
   const webBase = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '')
   // Web: back to Plan & Credits, which then opens the payment for this plan (?buy=).
   const returnUrl = platform === 'web'
-    ? `${appBase}/store/plan?autopay=${subscriptionId}${planId ? `&buy=${encodeURIComponent(plan.id)}` : ''}`
+    ? `${appBase}${returnPath}?autopay=${subscriptionId}${planId ? `&buy=${encodeURIComponent(plan.id)}` : ''}`
     : webBase ? `${webBase}/pay/return?autopay=${subscriptionId}` : `${apiBase}/pay/b2b/return?autopay=${subscriptionId}`
 
   const { error: upErr } = await db.from('b2b_autopay').upsert({

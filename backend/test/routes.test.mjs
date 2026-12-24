@@ -29,6 +29,8 @@ const ROUTES = [
   'POST /api/admin/prompt-test', 'GET /api/admin/prompt-tests/:id',
   // Raise a ticket (routes/support.mjs)
   'POST /api/support/tickets',
+  // The Android app sends people to the website to pay (lib/payLink.mjs)
+  'POST /api/pay/link', 'GET /api/pay/session',
   // Google Play Billing in the Android app (lib/playBilling.mjs)
   'POST /api/payments/play/verify', 'POST /api/payments/google/rtdn', 'POST /api/b2b/play/prepare', 'POST /api/b2b/play/verify',
   // Owner portal + the store manager's invite link (routes/owner.mjs)

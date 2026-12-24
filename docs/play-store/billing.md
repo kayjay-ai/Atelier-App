@@ -1,6 +1,28 @@
-# Google Play Billing, user choice billing (Cashfree) and R8
+# Paying from the Android app, Google Play Billing (kept for later) and R8
 
-From versionCode 4, the Android app sells everything through Google Play.
+## How the Android app sells now (from versionCode 5)
+
+Decided on 2026-12-24: the Android app doesn't use Google Play Billing for now. Everything is paid on the website with Cashfree.
+
+1. In the app, "Buy credits" (shoppers) or "Choose a plan or top-up" (stores) asks the server for a link: `POST /api/pay/link`, `backend/lib/payLink.mjs`.
+2. The app opens the link in a browser tab: `https://atelierbyquasar.in/checkout`, `frontend/app/checkout.tsx`.
+   The link pays for the account used in the app, so nobody signs in again. It works for one hour, and only for paying.
+3. The user chooses a pack, plan or top-up there and pays with Cashfree. The server confirms the payment and adds the credits, as on the rest of the website.
+4. The page shows "Payment confirmed" and opens the app again, with the new credits showing. If the browser doesn't allow that, the page has an "Open the Atelier app" button.
+
+`APP_WEB_CHECKOUT=off` on the server hides these buttons in the app without a new build.
+
+**Google Play policy.** Google's [Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738) (section 4) says apps "may not lead users to a payment method other than Google Play's billing system", and names buttons and links.
+The exceptions need enrolment in one of Google's programs. The India program we read about ([answer 13306652](https://support.google.com/googleplay/android-developer/answer/13306652)) covers alternative billing inside the app, reported to Google. It doesn't clearly cover a link to our own website.
+So Google may reject the app, or remove it later, because of these buttons. If that happens, set `APP_WEB_CHECKOUT=off`, or bring back the flow below.
+
+**Bringing Google Play Billing back.** The server side is still here and is off until its settings are filled in. The app side was removed: get it from commit `533fc3a` (`frontend/lib/playBilling*.ts`, `frontend/lib/cashfreeChoiceSheet.tsx`, their use in `purchaseOptions.tsx` and `store/plan.tsx`, the `expo-iap` package and plugin, and its R8 keep rules).
+
+Sections 1 to 5 below describe that flow, not the current app.
+
+## The Google Play Billing flow (not in use)
+
+In versionCode 4, the Android app sold everything through Google Play.
 For users in India, Google's choice screen can offer Cashfree instead (user choice billing).
 Users elsewhere only see Google Play: Google decides from the user's Play country.
 The web app and the iPad are unchanged and pay with Cashfree.
@@ -97,7 +119,7 @@ The 30-minute job (`npm run job:reconcile`) also re-checks plans that should hav
 
 R8 is on for release builds: in `frontend/app.json`, `expo-build-properties` has `enableMinifyInReleaseBuilds`, `enableShrinkResourcesInReleaseBuilds` and the keep rules in `extraProguardRules`.
 
-- The keep rules cover Google Play Billing (`com.android.billingclient`, OpenIAP, expo-iap), the Expo modules used for sign-in and storage, and the React Native libraries that are reached from JS.
+- The keep rules cover the Expo modules used for sign-in and storage, and the React Native libraries that are reached from JS.
 - The Gemini calls run on our server, not in the app, so the app has nothing of Gemini for R8 to remove.
 - `npm run android:release -w frontend` keeps each build's `mapping.txt` in `~/.atelier/mappings/<version>-<versionCode>/`.
 - The `.aab` already contains the mapping file, and Play Console reads it from there. If App bundle explorer → Downloads still says that no deobfuscation file is present, upload the kept `mapping.txt` there by hand.

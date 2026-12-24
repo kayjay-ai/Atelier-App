@@ -1,6 +1,7 @@
 import { getUserFromRequest, membershipEnabled } from './membership.mjs'
 import { getClientContext, findDevice, deviceKeyFromRequest } from './clients.mjs'
 import { findOwnerSession } from './ownerAuth.mjs'
+import { payTokenOf, payerFromToken } from './payLink.mjs'
 
 // =============================================================================
 // Who is calling, worked out at most once per request (routes, gates and the
@@ -41,6 +42,42 @@ async function resolve(req) {
     }
   }
   return { user, tokenInvalid: hasToken && !user && membershipEnabled(), store, storeError, device }
+}
+
+// =============================================================================
+// Who is paying, for the payment routes only: the signed-in caller, or someone
+// the Android app sent to the website with a payment token (lib/payLink.mjs).
+// fromApp is true for the second. Never throws. callerOf() refuses these tokens,
+// so they open nothing but the routes that ask here.
+// =============================================================================
+
+const payerCache = new WeakMap()
+
+/** @returns {Promise<{ user: object|null, store: object|null, storeError: Error|null, fromApp: boolean }>} */
+export function payerOf(req) {
+  if (!payerCache.has(req)) payerCache.set(req, resolvePayer(req))
+  return payerCache.get(req)
+}
+
+async function resolvePayer(req) {
+  const token = payTokenOf(req)
+  if (!token) return { ...(await callerOf(req)), fromApp: false }
+  let user = null
+  let store = null
+  let storeError = null
+  try {
+    user = await payerFromToken(token)
+  } catch (err) {
+    console.warn('[Atelier] payment token check failed:', err?.message)
+  }
+  if (user) {
+    try {
+      store = await getClientContext(user.id)
+    } catch (err) {
+      storeError = err
+    }
+  }
+  return { user, store, storeError, fromApp: true }
 }
 
 // =============================================================================

@@ -2,37 +2,33 @@ import { useEffect, useState } from 'react'
 import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as WebBrowser from 'expo-web-browser'
-import { createPayment, getPaymentStatus, fetchPricing, verifyPlayCreditPack, type PaymentStatus, type PlayInfo } from './api'
-import { auth } from './auth'
-import { buyOnPlay, connectPlay, finishPlayPurchase, playProducts, playSupported, unfinishedPlayPurchases, type PlayProduct } from './playBilling'
-import { CashfreeChoiceSheet } from './cashfreeChoiceSheet'
+import { createPayment, getPaymentStatus, fetchPricing, type PaymentStatus } from './api'
 import { showAlert } from './notify'
 import { CheckoutNotOpened, openCashfreeCheckout } from './cashfreeCheckout'
 import { PRICING_OPTIONS, inr } from './pricing'
-import { useMembershipStore } from './store'
+import { creditsLeft, useMembershipStore } from './store'
 import type { Membership, PricingOption, PurchaseType } from './types'
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from './theme'
 import { Field, PillButton, Tag } from './ui'
+import { openWebCheckout } from './webCheckout'
 
 /**
  * Plans from the server (admin-editable names / prices), with the built-in
- * fallback, and whether this device may buy: always on the web; in the Android
- * app through Google Play when the server sells there (play.enabled); on iOS
- * only when the server allows Cashfree in the app (B2C_APP_CHECKOUT).
+ * fallback, and whether this device may buy: always on the web; on iOS when the
+ * server allows Cashfree in the app (B2C_APP_CHECKOUT); in the Android app, on
+ * the website, when the server allows sending people there (APP_WEB_CHECKOUT).
+ * canPay is null until the server has answered.
  */
-export function usePricing(): { options: PricingOption[]; canPay: boolean; play: PlayInfo | null } {
+export function usePricing(): { options: PricingOption[]; canPay: boolean | null } {
   const [options, setOptions] = useState<PricingOption[]>(PRICING_OPTIONS)
-  const [appCheckout, setAppCheckout] = useState(false)
-  const [play, setPlay] = useState<PlayInfo | null>(null)
+  const [allowed, setAllowed] = useState<boolean | null>(Platform.OS === 'web' ? true : null)
   useEffect(() => {
     fetchPricing().then((p) => {
       if (p?.options?.length) setOptions(p.options)
-      setAppCheckout(p?.appCheckout === true)
-      setPlay(p?.play ?? null)
+      if (Platform.OS !== 'web') setAllowed((Platform.OS === 'android' ? p?.webCheckout : p?.appCheckout) === true)
     })
   }, [])
-  const canPay = Platform.OS === 'web' || (playSupported ? play?.enabled === true : appCheckout)
-  return { options, canPay, play }
+  return { options, canPay: allowed }
 }
 
 export function usePricingOptions(): PricingOption[] {
@@ -82,13 +78,73 @@ export function reportPurchase(status: PaymentStatus, credits?: number) {
   }
 }
 
-// The three Premium plans side by side (stacked on narrow phones), recommended
-// one highlighted. Reused on the Premium tab and in the out-of-credits paywall.
-// Web (and iOS): server-created Cashfree order → hosted checkout → SERVER
-// verifies → server grants credits → we sync the balance from the server.
-// Android: Google Play's purchase flow (lib/playBilling) → SERVER verifies with
-// Google → server grants; or, after Google's choice screen (India), Cashfree as
-// on the web with the choice token. Credits are never granted client-side.
+// Buying credits: on the Premium tab, in the out-of-credits paywall, and on the
+// website's checkout page (app/checkout.tsx).
+// Android app: one button that opens that page; nothing is bought in the app.
+// Web (and iOS): the three plans side by side (stacked on narrow phones) →
+// server-created Cashfree order → hosted checkout → SERVER verifies → server
+// grants credits → we sync the balance from the server. Credits are never
+// granted client-side.
+type PurchaseProps = {
+  onPurchased?: (m: Membership | null) => void
+  /** Told how a checkout ended, instead of the message this shows by itself. */
+  onOutcome?: (status: PaymentStatus, order: { orderId: string; credits: number }) => void
+}
+
+export function PurchaseOptions(props: PurchaseProps) {
+  return Platform.OS === 'android' ? <BuyOnWebsite {...props} /> : <PackChooser {...props} />
+}
+
+function BuyOnWebsite({ onPurchased }: PurchaseProps) {
+  useTheme()
+  const { canPay } = usePricing()
+  const [busy, setBusy] = useState(false)
+
+  async function open() {
+    if (busy) return
+    setBusy(true)
+    const before = creditsLeft(useMembershipStore.getState().membership)
+    try {
+      const orderId = await openWebCheckout('shopper')
+      if (orderId) {
+        // The link back also opens the Premium tab: whichever is first says how it went.
+        const tell = claimConfirmation(orderId)
+        const status = await confirmPurchase(orderId)
+        if (tell) reportPurchase(status)
+        if (status.paid && status.membership) onPurchased?.(status.membership)
+        return
+      }
+      // Browser closed by hand. The payment may still have gone through.
+      const m = await useMembershipStore.getState().refresh()
+      const after = creditsLeft(m)
+      if (before !== null && after !== null && after > before) {
+        reportPurchase({ paid: true, orderStatus: 'PAID', membership: m }, after - before)
+        onPurchased?.(m)
+      }
+    } catch (e: any) {
+      showAlert('Something went wrong', e?.message || 'Couldn’t open the Atelier website. Please try again.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <View style={s.website}>
+      {canPay === false ? (
+        <Text style={s.websiteText}>Buying credits isn’t available right now. Please try again in a little while.</Text>
+      ) : (
+        <>
+          <Text style={s.websiteText}>
+            Choose a credit pack and pay on the Atelier website. When your payment is confirmed, you come back here with your new credits.
+          </Text>
+          <PillButton label={busy ? 'Opening the website…' : 'Buy credits'} variant="gold" size="md" loading={busy} disabled={canPay === null} onPress={open} />
+        </>
+      )}
+      <Text style={s.note}>1 credit = 1 try-on. Credits stack and expire 90 days after you buy them. Size advice and style tips are free.</Text>
+    </View>
+  )
+}
+
 const PHONE_KEY = 'atelier.checkoutPhone'
 
 /** A 10-digit Indian mobile number from what was typed (+91 / 0 prefixes allowed), or null. */
@@ -97,11 +153,9 @@ export function tenDigitMobile(input: string): string | null {
   return /^[6-9]\d{9}$/.test(digits) ? digits : null
 }
 
-const STATE_KEY = 'atelier.checkoutState'
-
-export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership | null) => void }) {
+function PackChooser({ onPurchased, onOutcome }: PurchaseProps) {
   useTheme()
-  const { options, canPay, play } = usePricing()
+  const { options, canPay } = usePricing()
   const { width } = useWindowDimensions()
   // One row on iPad / desktop, stacked on phones — decided from the space the
   // cards actually get (the iPad side rail takes some), not the window.
@@ -111,38 +165,9 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
   // Cashfree needs the payer's mobile number; remembered on this device.
   const [phone, setPhone] = useState('')
   const [phoneError, setPhoneError] = useState<string | null>(null)
-  // Android: prices from Google Play, and the Cashfree step after Google's choice screen.
-  const viaPlay = playSupported
-  const [playPrices, setPlayPrices] = useState<Record<string, PlayProduct> | null>(null)
-  const [choice, setChoice] = useState<{ opt: PricingOption; token: string } | null>(null)
-  const [taxState, setTaxState] = useState<string | null>(null)
   useEffect(() => {
     AsyncStorage.getItem(PHONE_KEY).then((v) => { if (v) setPhone(v) }).catch(() => {})
-    AsyncStorage.getItem(STATE_KEY).then((v) => { if (v) setTaxState(v) }).catch(() => {})
   }, [])
-  const productIds = options.map((o) => o.playProductId).filter((x): x is string => !!x).join(',')
-  useEffect(() => {
-    if (!viaPlay || !play?.enabled || !productIds) return
-    let live = true
-    connectPlay(play.userChoice).then(async (ok) => {
-      if (!live) return
-      if (!ok) { setPlayPrices({}); return }
-      const prices = await playProducts(productIds.split(','), 'in-app')
-      if (live) setPlayPrices(prices)
-      // A purchase the app never handed to the server (closed mid-way): finish it now.
-      const ours = new Set(productIds.split(','))
-      for (const p of await unfinishedPlayPurchases()) {
-        if (!ours.has(p.productId) || p.pending) continue
-        const r = await verifyPlayCreditPack(p.productId, p.purchaseToken).catch(() => null)
-        if (r?.status === 'granted') {
-          await finishPlayPurchase(p, true)
-          if (r.membership) useMembershipStore.getState().setMembership(r.membership)
-          if (live) onPurchased?.(r.membership)
-        }
-      }
-    })
-    return () => { live = false }
-  }, [viaPlay, play?.enabled, play?.userChoice, productIds])
   const recommended = options.find((o) => o.recommended)?.type ?? options[Math.min(1, options.length - 1)]?.type
 
   async function buy(opt: PricingOption) {
@@ -152,7 +177,6 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
       showAlert('Buying isn’t available right now', 'Please try again in a little while.')
       return
     }
-    if (viaPlay) return buyOnGooglePlay(opt)
     const mobile = tenDigitMobile(phone)
     if (!mobile) { setPhoneError('Enter your 10-digit mobile number to pay.'); return }
     setPhoneError(null)
@@ -165,74 +189,12 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
     }
   }
 
-  // Android: every purchase starts in Google Play. The server verifies it with
-  // Google and adds the credits; only then is it consumed on the device.
-  async function buyOnGooglePlay(opt: PricingOption) {
-    const productId = opt.playProductId
-    if (!productId || !playPrices?.[productId]) {
-      showAlert('Not available yet', 'This pack isn’t on Google Play yet. Please try again later.')
-      return
-    }
-    const userId = (await auth.getSession()).data.session?.user.id
-    if (!userId) { showAlert('Sign in first', 'Sign in to buy credits.'); return }
-    setBusy(opt.type)
-    try {
-      const out = await buyOnPlay({ productId, type: 'in-app', accountId: userId })
-      if (out.kind === 'cancelled') return
-      if (out.kind === 'error') { showAlert('Purchase not completed', out.message, 'error'); return }
-      if (out.kind === 'alternative') {
-        // Chose Cashfree on Google's choice screen: mobile number and state, then Cashfree.
-        setChoice({ opt, token: out.token })
-        return
-      }
-      if (out.kind === 'pending' || out.purchase.pending) {
-        showAlert('Payment pending', 'Google Play is waiting for your payment. Your credits are added as soon as it goes through.')
-        return
-      }
-      let r
-      try {
-        r = await verifyPlayCreditPack(productId, out.purchase.purchaseToken)
-      } catch (e: any) {
-        showAlert('Couldn’t check your purchase', e?.message || 'Your credits are added automatically once Google Play confirms the purchase.')
-        return
-      }
-      if (r.status === 'granted') {
-        await finishPlayPurchase(out.purchase, true)
-        reportPurchase({ paid: true, orderStatus: 'PAID', membership: r.membership }, r.credits ?? opt.credits)
-        onPurchased?.(r.membership)
-      } else if (r.status === 'pending') {
-        showAlert('Payment pending', 'Google Play is waiting for your payment. Your credits are added as soon as it goes through.')
-      } else if (r.status === 'review') {
-        reportPurchase({ paid: true, orderStatus: 'PAID', review: true, membership: null })
-      } else {
-        showAlert('Purchase not completed', 'Google Play cancelled this purchase. No money was taken.', 'error')
-      }
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function payChosenCashfree(mobile: string, state: string) {
-    if (!choice) return
-    const { opt, token } = choice
-    setPhone(mobile); setTaxState(state)
-    AsyncStorage.setItem(PHONE_KEY, mobile).catch(() => {})
-    AsyncStorage.setItem(STATE_KEY, state).catch(() => {})
-    setBusy(opt.type)
-    try {
-      setChoice(null)
-      await payWithCashfree(opt, mobile, { externalTransactionToken: token, state })
-    } finally {
-      setBusy(null)
-    }
-  }
-
   // Server-created Cashfree order → hosted checkout → the SERVER verifies and adds the credits.
-  async function payWithCashfree(opt: PricingOption, mobile: string, chosen?: { externalTransactionToken: string; state: string }) {
+  async function payWithCashfree(opt: PricingOption, mobile: string) {
     const native = Platform.OS !== 'web'
     try {
       // The amount is computed server-side; the client only names the pack.
-      const order = await createPayment(opt.type, mobile, native ? 'native' : 'web', chosen)
+      const order = await createPayment(opt.type, mobile, native ? 'native' : 'web')
       claimConfirmation(order.orderId)
       try {
         if (native) {
@@ -255,22 +217,17 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
         showAlert('Couldn’t check your payment', 'If money was taken, your credits are added automatically once the payment is confirmed. Check back in a few minutes.')
         return
       }
-      reportPurchase(status, order.credits)
+      if (onOutcome) onOutcome(status, { orderId: order.orderId, credits: order.credits })
+      else reportPurchase(status, order.credits)
       if (status.paid && status.membership) onPurchased?.(status.membership)
     } catch (e: any) {
       showAlert('Payment not completed', e?.message || 'Something went wrong. Please try again.', 'error')
     }
   }
 
-  const priceOf = (opt: PricingOption) => {
-    if (!viaPlay) return inr(opt.amountInr)
-    const p = opt.playProductId ? playPrices?.[opt.playProductId] : undefined
-    return p?.displayPrice ?? (playPrices ? '—' : inr(opt.amountInr))
-  }
-
   return (
     <View style={{ gap: Space.base }}>
-      {canPay && !viaPlay && (
+      {canPay && (
         <Field
           label="Mobile number"
           hint="The payment provider needs it. It’s remembered on this device."
@@ -294,7 +251,7 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
                 <Text style={[s.name, featured && s.onDark]}>{opt.label}</Text>
                 {featured && <Tag label="Recommended" tone="dark" />}
               </View>
-              <Text style={[s.price, featured && s.onDark]} numberOfLines={1}>{priceOf(opt)}</Text>
+              <Text style={[s.price, featured && s.onDark]} numberOfLines={1}>{inr(opt.amountInr)}</Text>
               <Text style={[s.credits, featured && s.onDark]}>{opt.credits} try-on credit{opt.credits === 1 ? '' : 's'}</Text>
               <View style={s.spacer} />
               <PillButton
@@ -312,18 +269,6 @@ export function PurchaseOptions({ onPurchased }: { onPurchased?: (m: Membership 
         })}
       </View>
       <Text style={s.note}>1 credit = 1 try-on. Credits stack and expire 90 days after you buy them. Size advice and style tips are free.</Text>
-      {viaPlay && (
-        <CashfreeChoiceSheet
-          visible={!!choice}
-          states={play?.states ?? []}
-          phone={phone}
-          state={taxState}
-          busy={!!busy}
-          tenDigit={tenDigitMobile}
-          onCancel={() => setChoice(null)}
-          onPay={payChosenCashfree}
-        />
-      )}
     </View>
   )
 }
@@ -344,6 +289,8 @@ const s = themed(() => StyleSheet.create({
   price:   { ...Typography.numeral, fontSize: 36, lineHeight: 44, marginTop: Space.sm },
   credits: { ...Typography.body, ...Weight.medium },
   onDark:  { color: Colors.textOnDark },
+  website: { gap: Space.md },
+  websiteText: { ...Typography.body },
   note:    { ...Typography.caption, textAlign: 'center' },
   spacer:  { flexGrow: 1 }, // pins the button to the bottom so the row's buttons line up
 }))
