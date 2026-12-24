@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, Linking, useWindowDimensions, Platform } from 'react-native'
+import { View, Text, StyleSheet, useWindowDimensions, Platform } from 'react-native'
 import { ON_ANDROID, say } from '../../lib/wording'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { useAccountStore, usableCredits } from '../../lib/account'
 import { SUPPORT_EMAIL } from '../../lib/b2b'
 import { inr } from '../../lib/pricing'
-import { apiCall, fetchB2BBilling, setB2BPlanControl, type B2BBilling, type B2BPlanAction, type B2BPlanControls } from '../../lib/api'
+import { fetchB2BBilling, setB2BPlanControl, type B2BBilling, type B2BPlanAction, type B2BPlanControls } from '../../lib/api'
 import { confirmB2BPayment } from '../../lib/b2bCheckout'
 import { openWebCheckout } from '../../lib/webCheckout'
 import { composeEmail } from '../../lib/emailChooser'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Tag, TextLink, Title, confirmDialog, promptDialog,
+  Card, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Tag, Title, confirmDialog, promptDialog,
 } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
 import {
-  AutoRenew, ConfirmPurchase, ControlRow, PlanChooser, autopayNotice, fmtDate, noticeFor, setupProblemOf,
+  ConfirmPurchase, ControlRow, PlanChooser, autopayNotice, fmtDate, noticeFor, setupProblemOf,
   type BillingNotice, type Purchase, type ShownPlan,
 } from '../../components/store/PlanBilling'
 
@@ -24,9 +24,10 @@ import {
 // /api/b2b/billing); the app never decides an amount. Billing rules:
 //   • plans renew automatically: buying one is two steps, authorise the
 //     Cashfree mandate, then pay the first month (ConfirmPurchase; the server
-//     refuses a plan order without a mandate, lib/autopay.mjs). AutoRenew below
-//     turns it on again for a plan that has none. No grace period: plan
-//     credits expire at the end of each cycle;
+//     refuses a plan order without a mandate, lib/autopay.mjs). This screen has
+//     no Automatic renewal or Invoices section; the date at the top says
+//     whether the plan renews. No grace period: plan credits expire at the
+//     end of each cycle;
 //   • any plan payment (incl. upgrades, full price) starts a new cycle today;
 //   • top-up credits never expire and are spent after plan credits;
 //   • top-ups: only packs the plan offers, on a running plan that isn't
@@ -47,28 +48,6 @@ function requestChange(subject: string, company: string) {
   composeEmail({ to: SUPPORT_EMAIL, subject, body: `Company: ${company}\n\n` })
 }
 
-interface Invoice {
-  id: string
-  plan_id: string
-  started_at: string
-  renewal_at: string
-  amount_inr: number
-  payment_status: 'paid' | 'due' | 'overdue' | 'waived'
-  invoice_url: string | null
-}
-
-// Billing periods (b2b_subscriptions, the signed-in store's own). Paid in-app plans add one too.
-async function loadInvoices(_clientId: string): Promise<Invoice[]> {
-  try {
-    return (await apiCall<{ invoices: Invoice[] }>('GET', '/api/store/invoices')).invoices ?? []
-  } catch {
-    return []
-  }
-}
-
-const STATUS_LABEL: Record<Invoice['payment_status'], string> = { paid: 'Paid', due: 'Due', overdue: 'Overdue', waived: 'Waived' }
-
-
 export default function PlanScreen() {
   useTheme()
   const { width } = useWindowDimensions()
@@ -78,7 +57,6 @@ export default function PlanScreen() {
   const account = useAccountStore((st) => st.account)
   const session = useAccountStore((st) => st.session)
   const refresh = useAccountStore((st) => st.refresh)
-  const [invoices, setInvoices] = useState<Invoice[]>([])
   const [billing, setBilling] = useState<B2BBilling | null>(null)
   const [billingError, setBillingError] = useState<string | null>(null)
   const [purchase, setPurchase] = useState<Purchase | null>(null)
@@ -116,8 +94,7 @@ export default function PlanScreen() {
   const reloadAll = useCallback(() => {
     refresh(true)
     loadBilling()
-    if (clientId) loadInvoices(clientId).then(setInvoices)
-  }, [refresh, loadBilling, clientId])
+  }, [refresh, loadBilling])
 
   useFocusEffect(useCallback(() => { reloadAll() }, [reloadAll]))
 
@@ -206,8 +183,8 @@ export default function PlanScreen() {
   const cancelled = !!(controls?.cancelledAt ?? client.planCancelledAt)
   const paused = controls?.paused ?? client.paused ?? false
   const reserved = controls?.reservedCredits ?? client.reservedCredits ?? 0
-  // Android has no Automatic renewal section, so the date itself says whether the plan renews.
-  const wontRenew = ON_ANDROID && !!billing?.autopay && billing.autopay.state !== 'on' && !billing.playPlan
+  // There is no Automatic renewal section, so the date itself says whether the plan renews.
+  const wontRenew = !!billing?.autopay && billing.autopay.state !== 'on' && !billing.playPlan
   const periodLine = !planCreditsEnd ? null
     : onTrial ? `Free trial ${endPassed ? 'ended' : 'ends'} ${fmtDate(planCreditsEnd)}`
       : `${endPassed ? 'Plan ended' : cancelled ? 'Cancelled · ends' : wontRenew ? 'Ends' : 'Renews'} ${fmtDate(planCreditsEnd)}`
@@ -335,11 +312,6 @@ export default function PlanScreen() {
         </View>
       )}
 
-      {/* Android: renewal is set up on the checkout page, and stopped under Cancel plan below. */}
-      {!ON_ANDROID && !!billing?.autopay && !billing.playPlan && (
-        <AutoRenew autopay={billing.autopay} terms={billing.terms} planName={planName} onReturned={() => afterAutopay()} />
-      )}
-
       {!!controls && (
         <ManagePlan controls={controls} renewalAt={renewalAt} busy={controlBusy} onAction={control} />
       )}
@@ -365,31 +337,6 @@ export default function PlanScreen() {
           </Card>
         </View>
       )}
-
-      {!ON_ANDROID && <View style={s.block}>
-        <SectionHeader title="Invoices" detail="Plan price, excluding GST." />
-        <Card padded={false}>
-          {invoices.length === 0 ? (
-            <Text style={[s.muted, { padding: Space.lg }]}>No invoices yet. They appear here after your first plan payment.</Text>
-          ) : invoices.map((inv, i) => {
-            const planName = plans.find((p) => p.id === inv.plan_id)?.name ?? inv.plan_id
-            const tone = inv.payment_status === 'paid' ? 'success' : inv.payment_status === 'overdue' ? 'error' : inv.payment_status === 'due' ? 'warning' : 'neutral'
-            return (
-              <View key={inv.id} style={[s.listRow, i > 0 && s.listBorder]}>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={s.bodyStrong}>{planName}</Text>
-                  <Text style={s.muted}>{fmtDate(inv.started_at)} – {fmtDate(inv.renewal_at)}</Text>
-                </View>
-                <View style={s.listRight}>
-                  <Text style={s.amount}>{inr(inv.amount_inr)}</Text>
-                  <Tag label={STATUS_LABEL[inv.payment_status]} tone={tone as any} />
-                  {!!inv.invoice_url && <TextLink label="Invoice" icon="download" onPress={() => Linking.openURL(inv.invoice_url!)} />}
-                </View>
-              </View>
-            )
-          })}
-        </Card>
-      </View>}
 
       {purchase && (
         <ConfirmPurchase
@@ -466,7 +413,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
         {c.cancelledAt ? (
           <ControlRow title="Plan cancelled"
             text={`Your plan won’t renew. You can keep using your credits until ${cycleEnd}; after that, try-ons stop until you choose a plan again.`}>
-            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', say('Your plan is no longer cancelled. To have it renew by itself again, open “Choose a plan or top-up” and turn on automatic renewal.', 'Your plan is no longer cancelled. Turn automatic renewal on again below so it renews.'))} />}
+            {c.canUndoCancel && <PillButton label="Keep my plan" size="sm" variant="outline" disabled={busy} onPress={() => onAction('undo_cancel', say('Your plan is no longer cancelled. To have it renew by itself again, open “Choose a plan or top-up” and turn on automatic renewal.', `Your plan is no longer cancelled. It runs until ${cycleEnd} and won’t renew by itself; renew it here once it ends.`))} />}
           </ControlRow>
         ) : (
           <ControlRow title="Cancel plan"

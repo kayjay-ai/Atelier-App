@@ -12,8 +12,8 @@ import { Card, Checkbox, Notice, PillButton, SectionHeader, Sheet, Tag } from '.
 
 // Choosing and paying for a store's plan or top-up credits: the plans and packs,
 // the confirm-and-pay step, and automatic renewal. Shown in Plan & Credits
-// (app/store/plan.tsx: web and iPad) and on the website's checkout page, where
-// the Android app sends stores to pay (app/checkout.tsx).
+// (app/store/plan.tsx: web and iPad, without AutoRenew) and on the website's
+// checkout page, where the Android app sends stores to pay (app/checkout.tsx).
 
 export const fmtDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
@@ -341,7 +341,7 @@ export function ConfirmPurchase({ purchase, billing, setupProblem, credits, resu
               covered ? '' : ' First you authorise a mandate for up to that amount (UPI AutoPay, card or bank mandate), then you pay for this month.'}`
           : ap?.state === 'on' && purchase.plan.totalInr <= (ap.maxAmountInr ?? 0)
             ? 'Automatic renewal stays on and renews this plan from your next billing month.'
-            : 'To renew by itself each month, turn on automatic renewal after paying.',
+            : 'It doesn’t renew by itself: when it ends, choose a plan again to continue.',
         ...(ap?.required && !covered && purchase.plan.totalInr > 15_000
           ? ['Plans above ₹15,000 renew through a bank mandate (eNACH): you approve it once with net banking or a debit card. It can take a few days for the bank to confirm; you can pay for this month meanwhile.']
           : []),

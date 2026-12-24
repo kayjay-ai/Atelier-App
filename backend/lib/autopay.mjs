@@ -523,7 +523,7 @@ async function chargeOne(db, row, now) {
   if (fresh?.status !== 'active') {
     notifyStore({
       storeId: row.store_id, category: 'plan', title: 'Your plan won’t renew by itself',
-      body: `Your automatic renewal is no longer active at your bank or payment app, so your plan won’t renew on ${fmtDay(renewalAt)}. Turn automatic renewal on again in Plan & Credits, or renew there.`,
+      body: `Your automatic renewal is no longer active at your bank or payment app, so your plan won’t renew on ${fmtDay(renewalAt)}. Renew it in Plan & Credits once it ends to keep try-ons running.`,
       link: { screen: 'plan' }, dedupeKey: `autopay_inactive:${store.renewal_at}`,
     })
     return 'skipped'
@@ -535,8 +535,8 @@ async function chargeOne(db, row, now) {
   if (total > Number(row.max_amount_inr)) {
     await setLastError(db, row, 'above_mandate')
     notifyStore({
-      storeId: row.store_id, category: 'plan', title: 'Turn automatic renewal on again',
-      body: `Your ${plan.name} plan costs more than your automatic renewal allows, so it won’t renew by itself on ${fmtDay(renewalAt)}. Turn automatic renewal on again in Plan & Credits, or renew there.`,
+      storeId: row.store_id, category: 'plan', title: 'Your plan won’t renew by itself',
+      body: `Your ${plan.name} plan costs more than your automatic renewal allows, so it won’t renew by itself on ${fmtDay(renewalAt)}. Renew it in Plan & Credits once it ends to keep try-ons running.`,
       link: { screen: 'plan' }, dedupeKey: `autopay_above:${store.renewal_at}`,
     })
     return 'skipped'

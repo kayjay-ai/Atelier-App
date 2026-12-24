@@ -12,7 +12,7 @@ Decided on 2026-12-24: the Android app doesn't use Google Play Billing for now. 
 
 `APP_WEB_CHECKOUT=off` on the server hides these buttons in the app without a new build.
 
-**Wording (from versionCode 7).** The Android app speaks of plans and top-ups. It shows no prices, amounts, payments, invoices or Automatic renewal section for shoppers and stores; those are on the website, which shows every price before anyone pays. The wording is chosen with `say()` in `frontend/lib/wording.ts`. The web and iPad text is unchanged.
+**Wording (from versionCode 7).** The Android app speaks of plans and top-ups. It shows no prices, amounts, payments, invoices or Automatic renewal section for shoppers and stores; those are on the website, which shows every price before anyone pays. The wording is chosen with `say()` in `frontend/lib/wording.ts`. The web and iPad text is unchanged, but since 2026-12-24 their Plan & Credits page has no Automatic renewal or Invoices section either. Automatic renewal is set up when buying a plan, and can be turned on again only on the checkout page.
 
 **Google Play policy.** Google's [Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738) (section 4) says apps "may not lead users to a payment method other than Google Play's billing system", and names buttons and links.
 The exceptions need enrolment in one of Google's programs. The India program we read about ([answer 13306652](https://support.google.com/googleplay/android-developer/answer/13306652)) covers alternative billing inside the app, reported to Google. It doesn't clearly cover a link to our own website.
