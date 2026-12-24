@@ -333,3 +333,32 @@ test('every AI call\'s usage row gets its time and estimated cost, from the call
     assert.ok(c.ms >= 1200)
   }
 })
+
+test('a try-on notes its stages as text (seconds) and as a list in milliseconds', async () => {
+  const { newMeter, withMeter } = await import('../lib/aiCost.mjs')
+  const { runTryOnGeneration } = await import('../lib/tryon.mjs')
+  const ai = {
+    models: {
+      generateContent: async (req) => {
+        await new Promise((r) => setTimeout(r, 15))
+        if (req.config?.responseModalities) {
+          return { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: Buffer.from('a new picture').toString('base64') } }] } }], usageMetadata: usage(10, 0, 10) }
+        }
+        const last = req.contents[0].parts.at(-1).text
+        const answer = /preparing a virtual try-on/.test(last) ? { garment: 'shirt', category: 'top', restricted: false }
+          : /Detect the head/.test(last) ? []
+          : { sameCustomer: true, garmentModelFaceVisible: false, anatomyOk: true, backgroundPreserved: true, framingPreserved: true, garmentApplied: true, garmentComplete: true, leftoverClothing: false, missingClothing: false, revealing: false }
+        return { candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }], usageMetadata: usage(10, 10) }
+      },
+    },
+  }
+  const meter = newMeter()
+  await withMeter(meter, () => runTryOnGeneration(ai, 'gemini-3.1-flash-lite-image', { userPhotoBase64: PNG, resolvedGarmentBase64: PNG2, garmentName: 'Shirt' }))
+  const { stages, stageMs } = meter.notes
+  assert.deepEqual(stageMs.map((s) => s.name), ['plan+detect', 'face', 'generate', 'verify'])
+  assert.ok(stageMs.every((s) => Number.isInteger(s.ms) && s.ms >= 0))
+  assert.ok(stageMs.find((s) => s.name === 'generate').ms >= 14, 'milliseconds, not seconds')
+  assert.equal(stages.split(', ').length, 4)
+  assert.match(stages, /^plan\+detect \d+\.\ds, face \d+\.\ds, generate \d+\.\ds, verify \d+\.\ds$/)
+  assert.equal(meter.calls, 4)
+})

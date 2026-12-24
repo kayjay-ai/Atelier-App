@@ -345,11 +345,17 @@ const MAX_IDENTITY_RETRIES = 2
 export async function runTryOnGeneration(ai, primaryModel, payload) {
   // Every stage is timed and logged on one line, so real try-ons show where the
   // time goes (and how close a request comes to a network or proxy timeout).
+  // The same steps also go on the usage_events row: `stages` as this text and
+  // `stageMs` as [{ name, ms }] (app.mjs callCost).
   const started = Date.now()
   const steps = []
+  const stageMs = []
   const timed = async (name, work) => {
     const t = Date.now()
-    try { return await work } finally { steps.push(`${name} ${secondsSince(t)}`) }
+    try { return await work } finally {
+      steps.push(`${name} ${secondsSince(t)}`)
+      stageMs.push({ name, ms: Date.now() - t })
+    }
   }
   let outcome = 'failed'
   try {
@@ -359,6 +365,7 @@ export async function runTryOnGeneration(ai, primaryModel, payload) {
   } finally {
     console.log(`[Atelier] try-on timing: ${outcome} in ${secondsSince(started)} (${steps.join(', ')})`)
     noteOnMeter('stages', steps.join(', '))
+    noteOnMeter('stageMs', stageMs)
   }
 }
 

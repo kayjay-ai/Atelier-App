@@ -64,7 +64,8 @@ const INPUT_SOURCES = new Set(['link', 'screenshot', 'upload', 'gallery', 'camer
 /**
  * The call's time and estimated Gemini cost, for usage_events.metadata:
  * ms (the whole request), geminiCalls, costUsd (an estimate, lib/aiCost.mjs),
- * and for a try-on the image model and the time of each stage.
+ * and for a try-on the image model and the time of each stage: `stages` as text
+ * ("plan+detect 2.1s, …", seconds) and `stageMs` as [{ name, ms }] (milliseconds).
  */
 export function callCost(res) {
   const meter = res.locals.meter
@@ -77,6 +78,7 @@ export function callCost(res) {
     costUsd: totals.usd,
     ...(typeof body.model === 'string' ? { model: body.model } : {}),
     ...(totals.notes.stages ? { stages: totals.notes.stages } : {}),
+    ...(totals.notes.stageMs?.length ? { stageMs: totals.notes.stageMs } : {}),
   }
 }
 
