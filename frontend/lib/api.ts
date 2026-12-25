@@ -4,6 +4,7 @@ import { deviceKeySync, getDeviceKey, deviceName, devicePlatform, appVersion } f
 import { reportNetworkFailure, reportNetworkOk } from './offline'
 import { awaitHeldTryOn } from './tryOnAttempt'
 import { payToken } from './payToken'
+import type { StoreNotificationLink } from './storeLink'
 import type { PayKind } from './payReturn'
 import * as Crypto from 'expo-crypto'
 import { Platform } from 'react-native'
@@ -393,8 +394,8 @@ export interface StoreNotification {
   category: StoreNotificationCategory
   title: string
   body: string
-  /** Where tapping it goes. */
-  link: { screen: 'plan' | 'customers' | 'customer' | 'company'; folderId?: string } | null
+  /** Where tapping it goes: a screen of the app or a web page (lib/storeLink.ts). */
+  link: StoreNotificationLink | null
   read: boolean
   createdAt: string
   /** 'atelier' = a message or reminder from Atelier; 'store' = an event at this store. */

@@ -31,7 +31,7 @@ const count = (n) => Number(n).toLocaleString('en-IN')
  * @param {'credits'|'plan'|'payments'|'customers'|'devices'|'messages'} n.category
  * @param {string} n.title
  * @param {string} n.body
- * @param {object} [n.link]      { screen: 'plan'|'customers'|'customer'|'company', folderId? }
+ * @param {object} [n.link]      { screen: 'tryon'|'customers'|'customer'|'plan'|'company', folderId? } or { url: 'https://…' }
  * @param {string} [n.dedupeKey] the same key is never posted twice for a store
  * @returns {Promise<{ posted: boolean, reason?: string }>}
  */

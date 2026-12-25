@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, Linking } from 'react-native'
 import { ON_ANDROID, say } from '../../lib/wording'
 import { router, useFocusEffect } from 'expo-router'
 import {
@@ -7,6 +7,7 @@ import {
   type StoreNotification, type StoreNotificationCategory,
 } from '../../lib/api'
 import { useStoreUnread } from '../../lib/b2b'
+import { storeLinkTarget } from '../../lib/storeLink'
 import { fmtDateTime, relativeTime } from '../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import { EmptyState, FilterChips, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName, hoverProps } from '../../lib/ui'
@@ -115,11 +116,10 @@ export default function StoreNotifications() {
   /** Tapping an item marks it read and opens what it is about. */
   function open(n: StoreNotification) {
     if (!n.read) setRead(n, true)
-    const l = n.link
-    if (l?.screen === 'plan') router.navigate('/store/plan')
-    else if (l?.screen === 'customers') router.navigate('/store/customers')
-    else if (l?.screen === 'customer' && l.folderId) router.push(`/store/customer/${l.folderId}`)
-    else if (l?.screen === 'company') router.navigate('/store/company')
+    const to = storeLinkTarget(n.link)
+    if (to?.kind === 'web') Linking.openURL(to.url).catch(() => toast('Couldn’t open that link.', { tone: 'error' }))
+    else if (to?.kind === 'tab') router.navigate(to.route)
+    else if (to?.kind === 'customer') router.push(`/store/customer/${to.folderId}`)
   }
 
   const sections = useMemo(() => {
@@ -167,7 +167,7 @@ export default function StoreNotifications() {
             {sec.data.map((n) => {
               const meta = STORE_CATEGORY_META[n.category] ?? STORE_CATEGORY_META.messages
               const menu = [
-                ...(n.link ? [{ label: 'Open', icon: 'arrowRight' as const, onPress: () => open(n) }] : []),
+                ...(storeLinkTarget(n.link) ? [{ label: 'Open', icon: 'arrowRight' as const, onPress: () => open(n) }] : []),
                 { label: n.read ? 'Mark as unread' : 'Mark as read', icon: 'check' as const, onPress: () => setRead(n, !n.read) },
               ]
               // The row is tappable but not a button: on the web the role makes it a
