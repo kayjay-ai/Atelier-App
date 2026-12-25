@@ -49,7 +49,7 @@ const ROUTES = [
   // Sign-in on Cognito (routes/auth.mjs) and signed photo links (routes/files.mjs)
   'POST /api/auth/sign-up', 'POST /api/auth/verify', 'POST /api/auth/resend', 'POST /api/auth/sign-in', 'POST /api/auth/refresh',
   'POST /api/auth/sign-out', 'POST /api/auth/recovery/check', 'POST /api/auth/recovery/complete', 'GET /f/:token',
-  'GET /api/auth/options', 'GET /api/auth/google/start', 'GET /api/auth/google/callback', 'POST /api/auth/google/finish',
+  'GET /api/auth/options', 'GET /api/auth/google/start', 'GET /api/auth/google/callback', 'GET /api/auth/google/signed-out', 'POST /api/auth/google/finish',
   // What the app read and wrote in the database directly (routes/appData.mjs)
   ...APP_DATA_ROUTES,
 ]
@@ -143,6 +143,70 @@ test('Google sign-in: off without COGNITO_DOMAIN, only back to the app or web ap
   const fin = await post(app.url, '/api/auth/google/finish', { handoff: 'nope', verifier: 'x' })
   assert.equal(fin.status, 400)
   assert.equal(fin.body.code, 'google_failed')
+})
+
+test('Google sign-in: started on another API address, it moves to the public one before setting its cookie', async () => {
+  const was = { API_PUBLIC_URL: process.env.API_PUBLIC_URL, COGNITO_DOMAIN: process.env.COGNITO_DOMAIN, COGNITO_USER_POOL_ID: process.env.COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID: process.env.COGNITO_CLIENT_ID }
+  const q = { to: 'atelier://auth', challenge: 'a'.repeat(43) }
+  const start = (extra = {}) => fetch(`${app.url}/api/auth/google/start?${new URLSearchParams({ ...q, ...extra })}`, { redirect: 'manual' })
+  try {
+    Object.assign(process.env, { COGNITO_DOMAIN: 'login.example.com', COGNITO_USER_POOL_ID: 'ap-south-1_test', COGNITO_CLIENT_ID: 'client' })
+    process.env.API_PUBLIC_URL = 'https://api.example.com'
+    const other = await start()
+    assert.equal(other.status, 302)
+    assert.equal(other.headers.get('set-cookie'), null, 'no cookie on an address Google does not come back to')
+    const next = new URL(other.headers.get('location'))
+    assert.equal(next.origin + next.pathname, 'https://api.example.com/api/auth/google/start')
+    assert.equal(next.searchParams.get('to'), q.to)
+    assert.equal(next.searchParams.get('challenge'), q.challenge)
+    // Never more than one move, even if the Host header doesn't match afterwards.
+    assert.match((await start({ moved: '1' })).headers.get('location'), /^https:\/\/login\.example\.com\//)
+    process.env.API_PUBLIC_URL = app.url
+    const same = await start()
+    assert.match(same.headers.get('location'), /^https:\/\/login\.example\.com\//, 'already on the public address: straight to sign-in')
+    assert.match(same.headers.get('set-cookie'), /^atelier_google=/)
+  } finally {
+    for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  }
+})
+
+test('Google sign-in: a code Cognito refuses means a new Cognito session, then Google again, at most twice', async () => {
+  const keys = ['API_PUBLIC_URL', 'COGNITO_DOMAIN', 'COGNITO_USER_POOL_ID', 'COGNITO_CLIENT_ID']
+  const was = keys.map((k) => [k, process.env[k]])
+  const realFetch = globalThis.fetch
+  let exchanges = 0
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://login.example.com/oauth2/token')) return realFetch(url, init)
+    exchanges++
+    return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 })
+  }
+  const go = (path, cookie) => realFetch(`${app.url}/api/auth/google/${path}`, { redirect: 'manual', headers: cookie ? { cookie } : {} })
+  const cookieOf = (r) => r.headers.get('set-cookie').split(';')[0]
+  try {
+    Object.assign(process.env, { API_PUBLIC_URL: app.url, COGNITO_DOMAIN: 'login.example.com', COGNITO_USER_POOL_ID: 'ap-south-1_test', COGNITO_CLIENT_ID: 'client' })
+    assert.equal((await go('signed-out')).status, 400, 'no flow cookie')
+    let r = await go(`start?${new URLSearchParams({ to: 'atelier://auth', challenge: 'a'.repeat(43) })}`)
+    for (let round = 1; round <= 2; round++) {
+      const cookie = cookieOf(r)
+      const state = new URL(round === 1 ? r.headers.get('location') : (await go('signed-out', cookie)).headers.get('location')).searchParams.get('state')
+      r = await go(`callback?${new URLSearchParams({ code: 'stale', state })}`, cookie)
+      const out = new URL(r.headers.get('location'))
+      assert.equal(out.origin + out.pathname, 'https://login.example.com/logout')
+      assert.equal(out.searchParams.get('logout_uri'), `${app.url}/api/auth/google/signed-out`)
+      const next = new URL((await go('signed-out', cookieOf(r))).headers.get('location'))
+      assert.equal(next.pathname, '/oauth2/authorize')
+      assert.equal(next.searchParams.get('identity_provider'), 'Google')
+      assert.notEqual(next.searchParams.get('state'), state, 'a new state each round')
+    }
+    const cookie = cookieOf(r)
+    const last = new URL((await go('signed-out', cookie)).headers.get('location')).searchParams.get('state')
+    const end = await go(`callback?${new URLSearchParams({ code: 'stale', state: last })}`, cookie)
+    assert.match(end.headers.get('location'), /^atelier:\/\/auth#google_error=google_failed/, 'then it stops')
+    assert.equal(exchanges, 3)
+  } finally {
+    globalThis.fetch = realFetch
+    for (const [k, v] of was) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  }
 })
 
 test('Google sign-in: the handoff works only with the app secret, once', async () => {

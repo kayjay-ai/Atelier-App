@@ -521,8 +521,17 @@ function idTokenVerifier() {
   return idVerifier
 }
 
+/**
+ * Ends the browser's Cognito session, then goes to `returnTo` (it must be one of
+ * the app client's allowed sign-out URLs in Cognito). Google's own session stays.
+ */
+export function cognitoLogoutUrl(returnTo) {
+  return `https://${cognitoDomain()}/logout?${new URLSearchParams({ client_id: clientId(), logout_uri: returnTo })}`
+}
+
 const googleFailed = () => new AuthError(400, 'google_failed', 'Google sign-in didn’t finish. Try again.')
 
+/** Cognito's tokens for a callback code, or null when it refuses the code (invalid_grant). */
 async function exchangeCode({ code, redirectUri, codeVerifier }) {
   let res
   try {
@@ -539,6 +548,7 @@ async function exchangeCode({ code, redirectUri, codeVerifier }) {
   const json = await res.json().catch(() => ({}))
   if (!res.ok || !json.access_token || !json.id_token) {
     console.warn(`[Atelier] Google code exchange failed (${res.status}): ${json.error ?? 'no tokens'}`)
+    if (json.error === 'invalid_grant') return null
     throw googleFailed()
   }
   return { AccessToken: json.access_token, IdToken: json.id_token, RefreshToken: json.refresh_token, ExpiresIn: json.expires_in }
@@ -557,12 +567,15 @@ async function dropGoogleUser(tokens, username) {
 /**
  * Finish a Google sign-in from Cognito's callback code.
  * allowEmail(email) says whether this email may sign in with Google (shoppers only).
- * Returns { session } or { again: true } (linked to the email login: go round once more).
+ * Returns { session } or { again: true }: go round once more, with a new Cognito
+ * session. Either the Google login was just linked to the email login, or the
+ * browser's Cognito session is for a login that linking removed (invalid_grant).
  * Throws AuthError (google_failed, google_email_unverified, google_not_allowed, user_banned…).
  */
 export async function signInWithGoogle({ code, redirectUri, codeVerifier, allowEmail }) {
   if (!googleConfigured()) throw unavailable()
   const tokens = await exchangeCode({ code, redirectUri, codeVerifier })
+  if (!tokens) return { again: true }
   let id
   try {
     id = await idTokenVerifier().verify(tokens.IdToken)

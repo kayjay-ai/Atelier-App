@@ -6,7 +6,7 @@ import { serviceDb, isMissingSchema } from '../lib/db.mjs'
 import {
   AuthError, signUp, resendSignupCode, confirmSignup, signInWithPassword,
   refreshSession, revoke, checkCode, resetPasswordWithCode,
-  googleConfigured, googleAuthorizeUrl, signInWithGoogle, seal, unseal,
+  googleConfigured, googleAuthorizeUrl, cognitoLogoutUrl, signInWithGoogle, seal, unseal,
 } from '../lib/auth.mjs'
 
 // =============================================================================
@@ -26,6 +26,7 @@ import {
 //   GET  /api/auth/google/start?to=&challenge=   browser → Cognito → Google
 //   GET  /api/auth/google/callback    Cognito's callback; back to `to` with
 //                                     #google=<handoff> or #google_error=<code>&message=
+//   GET  /api/auth/google/signed-out  back from ending the Cognito session: on to Google again
 //   POST /api/auth/google/finish      { handoff, verifier }      → { session }
 //
 // Google is for shoppers only: a store or owner login's email is refused.
@@ -188,6 +189,20 @@ const dev = () => process.env.NODE_ENV !== 'production'
 const apiBase = (req) => (process.env.API_PUBLIC_URL || '').trim().replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
 /** Registered in Cognito as the app client's callback URL. */
 const callbackUrl = (req) => `${apiBase(req)}/api/auth/google/callback`
+/** Registered in Cognito as an allowed sign-out URL. */
+const signedOutUrl = (req) => `${apiBase(req)}/api/auth/google/signed-out`
+
+/**
+ * The API answers on more than one address, but Google always comes back to
+ * callbackUrl(), and a cookie set on another address isn't sent there. This is
+ * the same start link on that address, or null when the browser is already on it
+ * (`moved` stops a loop if a proxy changes the Host header).
+ */
+function startOnCallbackHost(req, { to, challenge }) {
+  const base = apiBase(req)
+  if (req.query.moved || new URL(base).host === String(req.get('host') ?? '').toLowerCase()) return null
+  return `${base}/api/auth/google/start?${new URLSearchParams({ to, challenge, moved: '1' })}`
+}
 
 function webOrigins() {
   const out = []
@@ -233,11 +248,17 @@ function backTo(res, to, params) {
 const flowExpired = (res) => res.status(400).type('text/plain; charset=utf-8')
   .send('This Google sign-in took too long, or was opened in another browser. Go back to Atelier and try again.')
 
+// Extra rounds through Cognito: one for a stale Cognito session, one for linking.
+const GOOGLE_MAX_ROUNDS = 2
+
 function goToGoogle(req, res, { to, challenge, round }) {
   const verifier = crypto.randomBytes(32).toString('base64url')
   const state = crypto.randomBytes(16).toString('base64url')
   setFlowCookie(res, seal({ s: state, v: verifier, to, ac: challenge, r: round, exp: Date.now() + GOOGLE_FLOW_MS }), GOOGLE_FLOW_MS / 1000)
   res.setHeader('Cache-Control', 'no-store')
+  // Another round needs a new Cognito session: the browser's one is for a login
+  // that linking removed, and Cognito refuses every code it gives out.
+  if (round > 0) return res.redirect(302, cognitoLogoutUrl(signedOutUrl(req)))
   return res.redirect(302, googleAuthorizeUrl({ redirectUri: callbackUrl(req), state, codeChallenge: sha256(verifier) }))
 }
 
@@ -275,11 +296,23 @@ router.get('/api/auth/google/start', (req, res) => {
   if (!to) return res.status(400).type('text/plain; charset=utf-8').send('This sign-in link isn’t valid. Go back to Atelier and try again.')
   const challenge = String(req.query.challenge ?? '')
   if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) return backTo(res, to, { google_error: 'google_failed', message: 'Google sign-in didn’t start. Try again.' })
+  const moved = startOnCallbackHost(req, { to, challenge })
+  if (moved) {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.redirect(302, moved)
+  }
   if (!allow('google-start-ip', clientIp(req), 30, 10 * 60_000)) {
     return backTo(res, to, { google_error: 'over_request_rate_limit', message: 'Too many attempts — try again in a few minutes.' })
   }
   if (!googleConfigured()) return backTo(res, to, { google_error: 'auth_unavailable', message: 'Google sign-in isn’t available right now. Use your email and password.' })
   return goToGoogle(req, res, { to, challenge, round: 0 })
+})
+
+router.get('/api/auth/google/signed-out', (req, res) => {
+  const flow = unseal(readCookie(req, GOOGLE_COOKIE))
+  if (!flow || !(flow.exp > Date.now()) || !returnTarget(flow.to)) return flowExpired(res)
+  res.setHeader('Cache-Control', 'no-store')
+  return res.redirect(302, googleAuthorizeUrl({ redirectUri: callbackUrl(req), state: flow.s, codeChallenge: sha256(flow.v) }))
 })
 
 router.get('/api/auth/google/callback', async (req, res) => {
@@ -297,8 +330,8 @@ router.get('/api/auth/google/callback', async (req, res) => {
   try {
     const out = await signInWithGoogle({ code: req.query.code, redirectUri: callbackUrl(req), codeVerifier: flow.v, allowEmail: isShopperEmail })
     if (out.again) {
-      // Linked to the account's email login: once more through Cognito for that login's tokens.
-      if (flow.r >= 1) return backTo(res, to, failed)
+      // Linked to the account's email login, or a stale Cognito session: once more for that login's tokens.
+      if (flow.r >= GOOGLE_MAX_ROUNDS) return backTo(res, to, failed)
       return goToGoogle(req, res, { to, challenge: flow.ac, round: flow.r + 1 })
     }
     return backTo(res, to, { google: seal({ rt: out.session.refresh_token, ac: flow.ac, exp: Date.now() + HANDOFF_MS }) })
