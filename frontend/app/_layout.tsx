@@ -101,6 +101,8 @@ export default function RootLayout() {
         <Stack.Screen name="invite" options={{ headerShown: false }} />
         {/* Paying on the website from the Android app (web only). */}
         <Stack.Screen name="checkout" options={{ headerShown: false, title: 'Checkout' }} />
+        {/* What Atelier is, for people who aren't signed in (Google's sign-in review). */}
+        <Stack.Screen name="about" options={{ headerShown: false, title: 'NexoQuasar Atelier' }} />
         {/* Public legal pages, linked from the footer on every page. */}
         <Stack.Screen name="privacy" options={{ headerShown: false, title: 'Privacy Policy' }} />
         <Stack.Screen name="data-protection" options={{ headerShown: false, title: 'Data Protection Terms' }} />

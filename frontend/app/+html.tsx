@@ -49,6 +49,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 [tabindex]:focus{outline:none;}
 [tabindex]:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 input:focus-visible,textarea:focus-visible{outline:none;}
+/* A pop-up takes the focus when it opens, and the browser gives it to the pop-up's scrolling area: no ring there. */
+[aria-modal="true"] div:not([tabindex]):focus-visible{outline:none;}
 input::placeholder,textarea::placeholder{color:var(--faint);opacity:1;}
 /* The browser's saved-password fill keeps the field's own colours, not its blue. */
 input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus{-webkit-text-fill-color:var(--ink);-webkit-box-shadow:0 0 0 1000px var(--field) inset;box-shadow:0 0 0 1000px var(--field) inset;caret-color:var(--ink);transition:background-color 99999s ease-out 0s;}

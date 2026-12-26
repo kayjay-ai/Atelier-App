@@ -210,7 +210,7 @@ const SIZE_FIELDS: { key: 'heightCm' | 'weightKg' | 'chestIn' | 'waistIn' | 'hip
 ]
 
 function formFrom(m: Measurements | null) {
-  const out: Record<string, string> = { usualSize: m?.usualSize ?? '' }
+  const out: Record<string, string> = {}
   for (const f of SIZE_FIELDS) out[f.key] = m?.[f.key] != null ? String(m[f.key]) : ''
   return out
 }
@@ -239,11 +239,11 @@ function SizeSection({ session }: { session: Session }) {
     const bad = SIZE_FIELDS.filter((f) => form[f.key].trim() && !(num(f.key) > 0))
     if (bad.length) { setMsg({ ok: false, text: noWidow(`Check ${bad.map((f) => f.label.toLowerCase()).join(', ')}: enter a number, or leave it empty.`) }); return }
     const given = SIZE_FIELDS.filter((f) => form[f.key].trim())
-    const usualSize = form.usualSize.trim() || undefined
-    if (!given.length && !usualSize) { setMsg({ ok: false, text: 'Fill in at least one measurement or your usual size.' }); return }
+    if (!given.length) { setMsg({ ok: false, text: 'Fill in at least one measurement.' }); return }
+    // A usual size saved before that field was removed is dropped here, so the
+    // advice never rests on a value the shopper can't see or change.
     const m: Measurements = {
       ...Object.fromEntries(given.map((f) => [f.key, num(f.key)])),
-      usualSize,
       fitPreference: saved?.fitPreference ?? 'true-to-size',
       fitChosen: saved?.fitChosen ?? false,
     }
@@ -260,8 +260,9 @@ function SizeSection({ session }: { session: Session }) {
     }
   }
 
-  // Three fields a row from tablet width, two on phones.
-  const cell = { flexBasis: width < 520 ? '46%' : '30%' } as const
+  // Every row fills the card. Phones: two a row, the last one on its own.
+  // From tablet width: height and weight, then chest, waist and hip.
+  const cell = (i: number) => ({ flexBasis: width < 520 || i < 2 ? '46%' : '30%' }) as const
   return (
     <Card>
       <View style={s.rowBetween}>
@@ -276,18 +277,14 @@ function SizeSection({ session }: { session: Session }) {
       {editing ? (
         <>
           <View style={s.grid}>
-            {SIZE_FIELDS.map(({ key, label, unit }) => (
+            {SIZE_FIELDS.map(({ key, label, unit }, i) => (
               <Field
                 key={key} label={label} value={form[key]} onChangeText={(v) => setForm({ ...form, [key]: v })}
                 keyboardType="decimal-pad" placeholder="0"
                 right={<Text style={s.unit}>{unit}</Text>}
-                containerStyle={[s.field, cell]}
+                containerStyle={[s.field, cell(i)]}
               />
             ))}
-            <Field
-              label="Usual size" value={form.usualSize} onChangeText={(v) => setForm({ ...form, usualSize: v })}
-              placeholder="e.g. M / 32" autoCapitalize="characters" containerStyle={[s.field, cell]}
-            />
           </View>
           {msg && !msg.ok && <Notice tone="error" text={msg.text} />}
           <View style={s.btnRow}>
@@ -297,18 +294,14 @@ function SizeSection({ session }: { session: Session }) {
         </>
       ) : saved ? (
         <View style={s.savedGrid}>
-          {SIZE_FIELDS.map(({ key, label, unit }) => (
-            <View key={key} style={[s.savedItem, saved[key] == null && s.savedMissing]}>
+          {SIZE_FIELDS.map(({ key, label, unit }, i) => (
+            <View key={key} style={[s.savedItem, cell(i), saved[key] == null && s.savedMissing]}>
               {saved[key] != null
                 ? <Text style={s.savedValue}>{saved[key]}<Text style={s.savedUnit}> {unit}</Text></Text>
                 : <Text style={s.missing}>Not added</Text>}
               <Text style={s.savedLabel}>{label}</Text>
             </View>
           ))}
-          <View style={[s.savedItem, !saved.usualSize && s.savedMissing]}>
-            {saved.usualSize ? <Text style={s.savedValue}>{saved.usualSize}</Text> : <Text style={s.missing}>Not added</Text>}
-            <Text style={s.savedLabel}>Usual size</Text>
-          </View>
         </View>
       ) : null}
     </Card>
@@ -623,7 +616,7 @@ const s = themed(() => StyleSheet.create({
   unit:  { ...Typography.caption, paddingRight: Space.base },
 
   savedGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
-  savedItem:  { flexBasis: 100, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.bgSubtle, padding: Space.md, gap: 2 },
+  savedItem:  { flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.bgSubtle, padding: Space.md, gap: 2 },
   savedMissing: { backgroundColor: 'transparent', borderWidth: 1, borderStyle: 'dashed', borderColor: Colors.fieldEdge },
   missing:    { ...Typography.bodySmall, color: Colors.textMuted, lineHeight: 24 },
   savedValue: { ...Typography.h3 },

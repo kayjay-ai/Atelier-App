@@ -1,12 +1,12 @@
 // The shopper fills in what they know: every measurement is optional (at
-// least one of them, or their usual size, is needed to save).
+// least one of them is needed to save).
 export interface Measurements {
   heightCm?: number
   weightKg?: number
   chestIn?: number             // chest / bust
   waistIn?: number
   hipIn?: number
-  usualSize?: string           // e.g. "M / 32"
+  usualSize?: string           // no longer asked for; still in older profiles and app versions
   fitChosen?: boolean          // the user picked a fit (Profile completeness)
   // Stored values kept for compatibility; shown as Slim / Regular / Relaxed.
   fitPreference: 'snug' | 'true-to-size' | 'relaxed'
