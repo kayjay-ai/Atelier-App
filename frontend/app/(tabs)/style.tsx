@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react'
-import { View, Text, StyleSheet, Animated, Easing, Platform } from 'react-native'
+import { useState, useRef, useEffect, type ReactNode } from 'react'
+import { View, Text, ScrollView, StyleSheet, Animated, Easing, Platform, useWindowDimensions } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useProfileStore, photoKeyOf } from '../../lib/store'
 import { fetchColorAnalysis, fetchStyleAnalysis } from '../../lib/api'
@@ -7,17 +7,18 @@ import { auth } from '../../lib/auth'
 import { upsertProfile } from '../../lib/cloud'
 import { imageToDataUri } from '../../lib/dataUri'
 import { isFallback, isRetryable } from '../../lib/aiOutcome'
-import { Colors, Typography, Space, Radius, Weight, Shadow, themed, useTheme } from '../../lib/theme'
-import { EmptyState, Icon, Notice, Page, PillButton, Title, noWidow, useReducedMotion } from '../../lib/ui'
+import { Colors, Typography, Space, Radius, Layout, Weight, Shadow, themed, useTheme } from '../../lib/theme'
+import { EmptyState, Icon, Notice, PageHeader, PillButton, Title, FOOTER_PIN, useReducedMotion } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { DotGrid, IconDisc, MistCard } from '../../components/CardArt'
 import { ReportResult } from '../../components/ReportResult'
 import { StyleProgress } from '../../components/StyleProgress'
 import { swatchHex } from '../../lib/swatch'
 import type { ColorSwatch, StyleReport } from '../../lib/types'
 
-// Style tab (spec §3.4, docs/design/4.svg + 5.svg): one "Reveal my style"
-// button on the charcoal stage → a saved report read from the profile photo,
-// in white cards: colours that suit / to avoid (with why), fits and
+// Style tab (spec §3.4): one "Reveal my style" button on a cocoa band that runs
+// across the page → a saved report read from the profile photo: the colour
+// season on the band, colours to wear more of / skip (with why), then fits and
 // silhouettes to wear / avoid, necklines, lengths and patterns, archetype +
 // 3 outfit ideas, then up to 4 picks from the Atelier catalog (real products
 // only: the server checks them). "Refresh my style" reruns it (e.g. after a new photo).
@@ -41,28 +42,85 @@ function useBreathingShimmer() {
   return anim
 }
 
-/**
- * Colour circles with their names underneath (docs/design/5.svg), on a grid:
- * every cell is the same width, so the circles of each palette line up in the
- * same columns, and a short last row starts at the left. Wide enough for the
- * reason under a colour to run in a few full lines, not one word at a time.
- */
-const SWATCH_MIN = 128
-const SWATCH_GAP = Space.base
-function SwatchList({ colors, faded }: { colors: ColorSwatch[]; faded?: boolean }) {
-  useTheme()
-  const [width, setWidth] = useState(0)
-  const cols = Math.max(1, Math.floor((width + SWATCH_GAP) / (SWATCH_MIN + SWATCH_GAP)))
-  const cell = width ? Math.floor((width - SWATCH_GAP * (cols - 1)) / cols) : SWATCH_MIN
+/** Cards of equal width, `of` to a row. A short last row keeps the same card width. */
+function TileRows({ of, items, children }: { of: number; items: ColorSwatch[]; children: (c: ColorSwatch) => ReactNode }) {
+  const rows = Array.from({ length: Math.ceil(items.length / of) }, (_, r) => items.slice(r * of, r * of + of))
   return (
-    <View style={s.swatchGrid} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {(colors ?? []).filter((c) => swatchHex(c?.hex)).map((c) => (
-        <View key={c.name} style={[s.swatchItem, { width: cell }]} accessible accessibilityLabel={`${c.name}${c.why ? `. ${c.why}` : ''}`}>
-          <View style={[s.swatchDot, { backgroundColor: swatchHex(c.hex) }, faded && s.swatchDotAvoid]} />
-          <Text style={s.swatchName}>{c.name}</Text>
-          {!!c.why && <Text style={s.swatchWhy}>{c.why}</Text>}
+    <View style={{ gap: Space.sm }}>
+      {rows.map((row, r) => (
+        <View key={r} style={s.tiles}>
+          {row.map((c) => <View key={c.name} style={{ flex: 1, minWidth: 0 }}>{children(c)}</View>)}
+          {Array.from({ length: of - row.length }, (_, i) => <View key={`gap${i}`} style={{ flex: 1 }} />)}
         </View>
       ))}
+    </View>
+  )
+}
+
+/** Colours as tile cards (a block of the colour, its name, why it suits), three to a row on every screen. */
+function ColourTiles({ colors }: { colors: ColorSwatch[] }) {
+  useTheme()
+  return (
+    <TileRows of={3} items={shownColours(colors)}>
+      {(c) => (
+        <View style={s.tile} accessible accessibilityLabel={`${c.name}${c.why ? `. ${c.why}` : ''}`}>
+          <View style={[s.tileBlock, { backgroundColor: swatchHex(c.hex) }]} />
+          <Text style={s.tileName}>{c.name}</Text>
+          {!!c.why && <Text style={s.tileWhy}>{c.why}</Text>}
+        </View>
+      )}
+    </TileRows>
+  )
+}
+
+/** A palette as chips: a dot and the name. A colour that says why has it written under the chips. */
+function ColourChips({ colors }: { colors: ColorSwatch[] }) {
+  useTheme()
+  const list = shownColours(colors)
+  return (
+    <View style={{ gap: Space.sm }}>
+      <View style={s.chips}>
+        {list.map((c) => (
+          <View key={c.name} style={s.chip}>
+            <View style={[s.chipDot, { backgroundColor: swatchHex(c.hex) }]} />
+            <Text style={s.chipName}>{c.name}</Text>
+          </View>
+        ))}
+      </View>
+      {list.filter((c) => c.why).map((c) => (
+        <Text key={c.name} style={s.tileWhy}><Text style={s.chipName}>{c.name}</Text>  {c.why}</Text>
+      ))}
+    </View>
+  )
+}
+
+/** Colours to leave out: small cards, two to a row, each swatch crossed off with an X. */
+function SkipCards({ colors }: { colors: ColorSwatch[] }) {
+  useTheme()
+  return (
+    <TileRows of={2} items={shownColours(colors)}>
+      {(c) => (
+        <View style={s.skip} accessible accessibilityLabel={`${c.name}${c.why ? `. ${c.why}` : ''}`}>
+          <View style={[s.skipBlock, { backgroundColor: swatchHex(c.hex) }]}>
+            <View style={s.skipX}><Icon name="close" size={12} color={Colors.text} /></View>
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={s.tileName}>{c.name}</Text>
+            {!!c.why && <Text style={s.tileWhy}>{c.why}</Text>}
+          </View>
+        </View>
+      )}
+    </TileRows>
+  )
+}
+
+/** A heading with its icon in a small circle (Wear more of these / Skip these). */
+function GroupHead({ icon, tone, children }: { icon: 'check' | 'close'; tone: 'tint' | 'mist'; children: string }) {
+  useTheme()
+  return (
+    <View style={s.groupHead}>
+      <IconDisc icon={icon} tone={tone} size={28} />
+      <Text style={s.groupTitle} accessibilityRole="header">{children}</Text>
     </View>
   )
 }
@@ -96,10 +154,16 @@ function ReportCard({ label, heading, children }: { label: string; heading?: str
   )
 }
 
+/** The colours whose value can be drawn. */
+const shownColours = (colors?: ColorSwatch[]) => (colors ?? []).filter((c) => swatchHex(c?.hex))
+
 const LOADING_LINES = ['Reading your colouring…', 'Studying your proportions…', 'Building your palette…', 'Styling three looks…']
 
 export default function StyleScreen() {
   useTheme()
+  const { width } = useWindowDimensions()
+  const gutter = Layout.gutter(width)
+  const wide = width >= 900
   const profile = useProfileStore()
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -161,81 +225,110 @@ export default function StyleScreen() {
   const narrativeLines = style?.narrative?.split('\n').filter(Boolean) ?? []
   const hasDetails = !!(style && (style.necklines?.length || style.lengths?.length || style.patterns?.length))
 
+  // The dots on the band: the first five colours to wear.
+  const dots = [...shownColours(color?.flatteringColors), ...(style?.palettes ?? []).flatMap((p) => shownColours(p.colors))]
+    .filter((c, i, all) => all.findIndex((x) => swatchHex(x.hex) === swatchHex(c.hex)) === i).slice(0, 5)
+  const column = { width: '100%' as const, maxWidth: Layout.app + gutter * 2, alignSelf: 'center' as const, paddingHorizontal: gutter }
+
+  const paragraph = !!color?.narrative && <MistCard><Text style={s.text}>{color.narrative}</Text></MistCard>
+  const wear = color && (
+    <View style={s.group}>
+      <GroupHead icon="check" tone="tint">Wear more of these</GroupHead>
+      <Text style={s.subLabel} accessibilityRole="header">Your palette</Text>
+      <ColourTiles colors={color.flatteringColors} />
+      {(style?.palettes ?? []).map((p) => (
+        <View key={p.name} style={{ gap: Space.sm }}>
+          <Text style={s.subLabel} accessibilityRole="header">{p.name}</Text>
+          <ColourChips colors={p.colors} />
+        </View>
+      ))}
+    </View>
+  )
+  const skip = !!color?.avoid?.length && (
+    <View style={s.group}>
+      <GroupHead icon="close" tone="mist">Skip these</GroupHead>
+      <SkipCards colors={color.avoid} />
+    </View>
+  )
+
   return (
-    <Page tone="dark" width="reading" gap={Space.lg} footer={<LegalFooter tone="dark" />}>
-      <View style={{ gap: Space.xs }}>
-        <Title tone="light">Reveal Your Style</Title>
-        <Text style={s.pageSub}>{noWidow('Colours, cuts and looks that suit you — read from your photo.')}</Text>
+    <ScrollView style={{ flex: 1, backgroundColor: Colors.bg }} contentContainerStyle={{ flexGrow: 1, paddingBottom: Space.lg }}>
+      <View style={[column, { paddingTop: Space.base, paddingBottom: Space.lg }]}>
+        <PageHeader title="Reveal your style" subtitle="Colours, cuts and looks that suit you — read from your photo." />
       </View>
 
-      {!hasPhoto ? (
-        <EmptyState
-          tone="dark" icon="profile" title="Add your photo first"
-          body="Your Style report reads your colouring and proportions from a full-length photo."
-          action={{ label: 'Add your photo', icon: 'takePhoto', onPress: () => router.navigate('/(tabs)/profile') }}
-          style={{ minHeight: 380, justifyContent: 'center' }}
-        />
-      ) : loading ? (
-        <StyleProgress lines={LOADING_LINES} step={line} style={!report && s.heroSize} />
-      ) : !report ? (
-        <View style={[s.hero, s.heroSize]}>
-          <Animated.View style={[s.rings, { transform: [{ scale: ringScale }], pointerEvents: 'none' }]}>
-            <Animated.View style={[s.ring, s.ring1, { opacity: ringOpacity }]} />
-            <Animated.View style={[s.ring, s.ring2, { opacity: ringOpacity }]} />
-            <Animated.View style={[s.ring, s.ring3, { opacity: ringOpacity }]} />
-            <Animated.View style={[s.ring, s.ring4, { opacity: ringOpacity }]} />
-          </Animated.View>
-          <View style={s.btnBlock}>
-            <Icon name="star" size={24} color={Colors.textOnDark} style={s.sparkTR} />
-            <Icon name="star" size={18} color={Colors.textOnDark} style={s.sparkBL} />
-            <PillButton label="Reveal my style" icon="style" variant="gold" size="lg" onPress={styleMe} style={s.revealBtn} />
-          </View>
-          {error && <Notice tone="error" text={error} style={s.notice} />}
-        </View>
-      ) : (
-        <View style={s.refreshRow}>
-          {photoChanged && (
-            <Notice tone="info" title="Refresh your Style report?"
-              text="Your photo has changed since this report was made. Refresh it to see what suits you in the new photo."
-              style={s.notice0} />
+      {/* ── The cocoa band, edge to edge ── */}
+      <View style={s.band}>
+        <DotGrid color={Colors.dotOnDark} />
+        <View style={[column, s.bandInner]}>
+          {!hasPhoto ? (
+            <EmptyState
+              tone="dark" icon="profile" title="Add your photo first"
+              body="Your Style report reads your colouring and proportions from a full-length photo."
+              action={{ label: 'Add your photo', icon: 'takePhoto', onPress: () => router.navigate('/(tabs)/profile') }}
+              style={{ minHeight: 380, justifyContent: 'center' }}
+            />
+          ) : loading ? (
+            <StyleProgress lines={LOADING_LINES} step={line} style={!report && s.heroSize} />
+          ) : !report ? (
+            <View style={[s.hero, s.heroSize]}>
+              <Animated.View style={[s.rings, { transform: [{ scale: ringScale }], pointerEvents: 'none' }]}>
+                <Animated.View style={[s.ring, s.ring1, { opacity: ringOpacity }]} />
+                <Animated.View style={[s.ring, s.ring2, { opacity: ringOpacity }]} />
+                <Animated.View style={[s.ring, s.ring3, { opacity: ringOpacity }]} />
+                <Animated.View style={[s.ring, s.ring4, { opacity: ringOpacity }]} />
+              </Animated.View>
+              <View style={s.btnBlock}>
+                <Icon name="star" size={24} color={Colors.textOnDark} style={s.sparkTR} />
+                <Icon name="star" size={18} color={Colors.textOnDark} style={s.sparkBL} />
+                <PillButton label="Reveal my style" icon="style" variant="brand" size="lg" onPress={styleMe} style={s.revealBtn} />
+              </View>
+              {error && <Notice tone="error" text={error} style={s.notice} />}
+            </View>
+          ) : (
+            <View style={s.season}>
+              <View style={[s.seasonRow, wide && s.seasonRowWide]}>
+                {color && (
+                  <View style={{ gap: Space.sm, flexShrink: 1 }}>
+                    <Text style={s.bandLabel}>YOUR COLOUR SEASON</Text>
+                    <Text style={[s.seasonName, wide && s.seasonNameWide]} accessibilityRole="header">{color.season}</Text>
+                    <View style={s.undertone}><Text style={s.undertoneText}>{color.undertone} undertone</Text></View>
+                  </View>
+                )}
+                {dots.length > 0 && (
+                  <View style={s.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    {dots.map((c, i) => <View key={c.name} style={[s.dot, { backgroundColor: swatchHex(c.hex), marginLeft: i ? -10 : 0 }]} />)}
+                  </View>
+                )}
+              </View>
+              {photoChanged && (
+                <Notice tone="info" title="Refresh your Style report?"
+                  text="Your photo has changed since this report was made. Refresh it to see what suits you in the new photo."
+                  style={s.notice0} />
+              )}
+              <View style={[s.refresh, wide && s.refreshWide]}>
+                <PillButton label="Refresh my style" icon="style" variant="brand" size="md" onPress={styleMe} />
+                <Text style={s.reportDate}>
+                  Free · doesn’t use credits · From {new Date(report.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+                </Text>
+              </View>
+              {error && <Notice tone="error" text={error} />}
+            </View>
           )}
-          <PillButton label="Refresh my style" icon="style" variant="gold" size="md" onPress={styleMe} />
-          <Text style={s.reportDate}>
-            Free · doesn’t use credits · From {new Date(report.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
-          </Text>
-          {error && <Notice tone="error" text={error} style={s.notice} />}
         </View>
-      )}
+      </View>
 
+      <View style={[column, { gap: Space.lg, paddingTop: Space.lg }]}>
       {color && (
-        <ReportCard label="COLOUR ANALYSIS" heading={color.season}>
-          <Text style={s.subhead}>{color.undertone} undertone</Text>
-          <Text style={s.body}>{color.narrative}</Text>
-          <View style={s.group}>
-            <View style={s.groupHead}>
-              <Icon name="check" size={16} color={Colors.success} />
-              <Text style={[s.groupTitle, { color: Colors.success }]}>CHOOSE</Text>
+        <View style={{ gap: Space.base }}>
+          {wide ? (
+            <View style={s.report}>
+              <View style={{ flex: 1.35, minWidth: 0 }}>{wear}</View>
+              <View style={{ flex: 1, minWidth: 0, gap: Space.lg }}>{paragraph}{skip}</View>
             </View>
-            <Text style={s.subLabel} accessibilityRole="header">Your palette</Text>
-            <SwatchList colors={color.flatteringColors} />
-            {!!style?.palettes?.length && style.palettes.map((p) => (
-              <View key={p.name} style={{ gap: Space.sm }}>
-                <Text style={s.subLabel} accessibilityRole="header">{p.name}</Text>
-                <SwatchList colors={p.colors} />
-              </View>
-            ))}
-          </View>
-          {color.avoid?.length > 0 && (
-            <View style={[s.group, s.groupAvoid]}>
-              <View style={s.groupHead}>
-                <Icon name="close" size={16} color={Colors.error} />
-                <Text style={[s.groupTitle, { color: Colors.error }]}>AVOID</Text>
-              </View>
-              <SwatchList colors={color.avoid} faded />
-            </View>
-          )}
+          ) : <View style={{ gap: Space.lg }}>{paragraph}{wear}{skip}</View>}
           <ReportResult feature="color" />
-        </ReportCard>
+        </View>
       )}
 
       {style && (
@@ -303,13 +396,29 @@ export default function StyleScreen() {
           </View>
         </ReportCard>
       )}
-    </Page>
+      </View>
+      <View style={[column, s.footer, FOOTER_PIN]}><LegalFooter links={false} /></View>
+    </ScrollView>
   )
 }
 
 const s = themed(() => StyleSheet.create({
-  // Pulled up under the title, as in PageHeader.
-  pageSub: { ...Typography.body, color: Colors.textOnDarkMuted, marginTop: -6 },
+  footer: { paddingTop: Space.xl },
+  band: { backgroundColor: Colors.bgDark, overflow: 'hidden' },
+  bandInner: { paddingVertical: Space.lg },
+  season: { gap: Space.lg },
+  seasonRow: { gap: Space.lg },
+  seasonRowWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bandLabel: { ...Typography.label, color: Colors.textOnDarkMuted },
+  seasonName: { ...Typography.h1, fontSize: 40, lineHeight: 47, letterSpacing: -0.6, color: Colors.textOnDark },
+  seasonNameWide: { fontSize: 46, lineHeight: 54 },
+  undertone: { alignSelf: 'flex-start', paddingHorizontal: Space.md, paddingVertical: 5, borderRadius: Radius.full, backgroundColor: 'rgba(255,255,255,0.14)' },
+  undertoneText: { ...Typography.bodySmall, color: Colors.textOnDark, textTransform: 'capitalize' },
+  dots: { flexDirection: 'row' },
+  // The ring is the band's own colour, so each circle cuts into the one before it.
+  dot: { width: 52, height: 52, borderRadius: 26, borderWidth: 3, borderColor: Colors.bgDark },
+  refresh: { alignItems: 'flex-start', gap: Space.md },
+  refreshWide: { flexDirection: 'row', alignItems: 'center' },
 
   heroSize: { minHeight: 440 },
   hero:  { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
@@ -326,31 +435,37 @@ const s = themed(() => StyleSheet.create({
   notice:      { marginTop: Space.lg, alignSelf: 'stretch' },
   notice0:     { alignSelf: 'stretch' },
 
-  refreshRow: { alignItems: 'flex-start', gap: Space.sm },
   reportDate: { ...Typography.caption, color: Colors.textOnDarkMuted },
 
-  card:      { backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg, gap: Space.base },
+  card:      { backgroundColor: Colors.bgCard, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border, padding: Space.lg, gap: Space.base },
   cardLabel: { ...Typography.label, color: Colors.text },
-  subhead:   { ...Typography.bodySmall, ...Weight.medium, color: Colors.accentInk, textTransform: 'capitalize', marginTop: -Space.sm },
+  text:      { ...Typography.body },
   body:      { ...Typography.body, flex: 1 },
   bodySmall: { ...Typography.bodySmall, color: Colors.textMuted },
   sectionLabel:   { ...Typography.label, fontSize: 13, lineHeight: 18, letterSpacing: 1.4, color: Colors.text, marginTop: Space.sm },
-  // Colours to choose, then (set apart) colours to avoid.
-  group:      { gap: Space.sm, marginTop: Space.sm },
-  groupAvoid: { paddingTop: Space.base, borderTopWidth: 1, borderTopColor: Colors.border },
-  groupHead:  { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
-  // CHOOSE / AVOID, then each palette's name under it: clear steps down from the card's heading.
-  groupTitle: { ...Typography.label, fontSize: 14, lineHeight: 18, letterSpacing: 1.6 },
-  subLabel:   { ...Typography.h3, color: Colors.text, textTransform: 'capitalize', marginTop: Space.sm },
+  report:     { flexDirection: 'row', alignItems: 'flex-start', gap: Space.lg },
+  group:      { gap: Space.md },
+  groupHead:  { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  groupTitle: { ...Typography.h3, fontSize: 18 },
+  subLabel:   { ...Typography.body, ...Weight.semibold, color: Colors.textMuted, textTransform: 'capitalize' },
   narrativeLabel: { ...Typography.label, color: Colors.accentInk },
   divider:   { height: 1.5, backgroundColor: Colors.primary, opacity: 0.6, marginVertical: Space.xs },
 
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Space.lg, columnGap: SWATCH_GAP },
-  swatchItem: { alignItems: 'center', gap: 6 },
-  swatchDot:  { width: 60, height: 60, borderRadius: 30, borderWidth: 1, borderColor: Colors.border },
-  swatchDotAvoid: { opacity: 0.85 },
-  swatchName: { ...Typography.bodySmall, textAlign: 'center' },
-  swatchWhy:  { ...Typography.caption, textAlign: 'center' },
+  tiles:     { flexDirection: 'row', gap: Space.sm },
+  tile:      { flexGrow: 1, gap: 6, padding: 7, paddingBottom: Space.md, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard },
+  tileBlock: { height: 72, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.dot, marginBottom: 2 },
+  tileName:  { ...Typography.bodySmall, ...Weight.semibold, lineHeight: 18, paddingHorizontal: 3 },
+  tileWhy:   { ...Typography.caption, paddingHorizontal: 3 },
+  chips:     { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
+  chip:      { flexDirection: 'row', alignItems: 'center', gap: Space.sm, minHeight: 38, paddingLeft: Space.sm, paddingRight: 14, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard },
+  chipDot:   { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: Colors.dot },
+  chipName:  { ...Typography.bodySmall, ...Weight.semibold },
+  skip:      { flexGrow: 1, flexDirection: 'row', gap: Space.md, padding: Space.md, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard },
+  skipBlock: { width: 40, height: 40, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.dot },
+  skipX: {
+    position: 'absolute', top: -7, right: -9, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.text,
+  },
 
   bulletList: { gap: Space.sm },
   bulletRow:  { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },

@@ -8,6 +8,7 @@ import {
 } from '../../lib/api'
 import { openB2BCheckout, openB2BAutopay, confirmB2BPayment } from '../../lib/b2bCheckout'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
+import { DotGrid, IconDisc } from '../CardArt'
 import { Card, Checkbox, Notice, PillButton, SectionHeader, Sheet, Tag } from '../../lib/ui'
 
 // Choosing and paying for a store's plan or top-up credits: the plans and packs,
@@ -65,6 +66,8 @@ export function setupProblemOf(billing: B2BBilling | null, billingError: string 
 
 // The three/four plans sit in one row on tablets / desktop; only narrow phones stack them.
 const STACK_BELOW = 560
+/** Four plans go two by two under this, so a price like ₹25,000 is never cut. */
+const PAIR_BELOW = 800
 
 /** A plan as shown before the server answers: no GST totals yet, and nothing to buy. */
 export type ShownPlan = Omit<B2BPlanOption, 'gstInr' | 'totalInr'> & { gstInr: number | null; totalInr: number | null }
@@ -83,37 +86,50 @@ export function PlanChooser({ plans, billing, planLapsed, onChoose, onRequestCre
   const { width } = useWindowDimensions()
   const [plansWidth, setPlansWidth] = useState(0)
   const stackPlans = (plansWidth || width) < STACK_BELOW
+  const pairPlans = !stackPlans && plans.length > 3 && (plansWidth || width) < PAIR_BELOW
   const packs = billing?.packs ?? []
   const topups = billing?.topups ?? null
   // Why the store can't buy top-ups now (the same for every pack its plan offers).
   const topupReason = topups ? topups.reason : (packs.find((k) => k.onPlan !== false && !k.allowed)?.reason ?? null)
   const currentPrice = plans.find((p) => p.current)?.priceInr ?? null
+  const buy = (k: B2BTopupPack) => (
+    <PillButton label="Buy" size="sm" variant="outline" disabled={!k.allowed}
+      disabledReason={k.reason || topupReason || 'Top-up credits can’t be bought right now.'}
+      onPress={() => onChoose({ kind: 'topup', pack: k })} style={s.buy} />
+  )
   return (
     <>
       <View style={s.block}>
         <SectionHeader title="Plans" detail="Monthly. Prices exclude 18% GST." />
-        <View style={[s.plans, stackPlans && s.plansStacked]} onLayout={(e) => setPlansWidth(e.nativeEvent.layout.width)}>
+        <View style={[s.plans, stackPlans && s.plansStacked, pairPlans && s.plansPaired]} onLayout={(e) => setPlansWidth(e.nativeEvent.layout.width)}>
           {plans.map((p) => {
             const showButton = !!p.action && !(p.current && !planLapsed)
             const upgrade = planButtonLabel(p, currentPrice) === 'Upgrade'
             return (
-              <View key={p.id} style={[s.planCard, stackPlans ? s.planCardStack : s.planCardRow, p.current && s.planCurrent]}>
+              <View key={p.id} style={[s.planCard, stackPlans ? s.planCardStack : pairPlans ? s.planCardPair : s.planCardRow, p.current && s.planCurrent]}>
+                {p.current && <DotGrid />}
                 <View style={s.cardHead}>
                   <Text style={s.planName}>{p.name}</Text>
                   {p.current && <Tag label="Current plan" tone="dark" />}
                 </View>
-                <Text style={s.planPrice} numberOfLines={1}>{inr(p.priceInr)}</Text>
-                <Text style={s.muted}>per {p.cycle === 'annual' ? 'year' : 'month'} + 18% GST</Text>
-                <Text style={s.planCredits}>{p.credits.toLocaleString('en-IN')} credits a month</Text>
+                {/* Stacked, there is room for the terms beside the price. */}
+                <View style={stackPlans && s.priceLine}>
+                  <Text style={s.planPrice} numberOfLines={1}>{inr(p.priceInr)}</Text>
+                  <Text style={s.muted}>per {p.cycle === 'annual' ? 'year' : 'month'} + 18% GST</Text>
+                </View>
+                <View style={[s.planCredits, p.current && s.planCreditsCurrent]}>
+                  <IconDisc icon="coins" tone={p.current ? 'white' : 'mist'} size={28} />
+                  <Text style={[s.bodyStrong, { flexShrink: 1 }]}>{p.credits.toLocaleString('en-IN')} credits a month</Text>
+                </View>
                 <View style={{ flexGrow: 1 }} />
                 {showButton && (
                   <PillButton
                     label={planButtonLabel(p, currentPrice)} size="md"
-                    variant={upgrade ? 'secondary' : 'outline'}
+                    variant={upgrade ? 'tint' : 'outline'}
                     disabled={!p.allowed}
                     disabledReason={p.reason || (!billing ? 'Plans can be bought once billing has loaded.' : 'This plan can’t be bought right now.')}
                     onPress={() => { if (p.totalInr != null) onChoose({ kind: 'plan', plan: p as B2BPlanOption }) }}
-                    style={{ marginTop: Space.base }}
+                    style={{ marginTop: Space.sm }}
                   />
                 )}
                 {showButton && !p.allowed && !!p.reason && <Text style={s.reason}>{p.reason}</Text>}
@@ -126,24 +142,25 @@ export function PlanChooser({ plans, billing, planLapsed, onChoose, onRequestCre
       <View style={s.block}>
         <SectionHeader title="Top-up credits" detail="Used after your plan credits. Unused top-up credits carry over and never expire." />
         {!!topups && (
-          <Text style={s.muted}>
-            {`Available while your monthly plan is active, once your plan credits are at ${topups.thresholdPct}% or less (${topups.thresholdCredits.toLocaleString('en-IN')} credits) and your last top-up is used up. Up to ${topups.maxPerCycle} a billing month: you’ve bought ${topups.boughtThisCycle}.`}
-          </Text>
+          <Notice tone="info" text={
+            `Available while your monthly plan is active, once your plan credits are at ${topups.thresholdPct}% or less (${topups.thresholdCredits.toLocaleString('en-IN')} credits) and your last top-up is used up. Up to ${topups.maxPerCycle} a billing month: you’ve bought ${topups.boughtThisCycle}.`} />
         )}
         {packs.length > 0 ? (
           <>
             <View style={[s.plans, stackPlans && s.plansStacked]}>
               {packs.map((k) => (
-                <View key={k.id} style={[s.planCard, s.packCard, stackPlans ? s.planCardStack : s.planCardRow, k.onPlan === false && s.packOff]}>
-                  <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
-                    <Text style={s.planName}>{k.credits.toLocaleString('en-IN')} credits</Text>
+                <View key={k.id} style={[s.planCard, stackPlans ? s.packStacked : s.planCardRow, k.onPlan === false && s.packOff]}>
+                  {/* In a row: the icon and Buy on top, the words below. Stacked: all on one line. */}
+                  {stackPlans
+                    ? <IconDisc icon="coins" color={Colors.caramel} size={44} />
+                    : <View style={s.packHead}><IconDisc icon="coins" color={Colors.caramel} size={40} />{buy(k)}</View>}
+                  <View style={[{ gap: 2 }, stackPlans && { flex: 1, minWidth: 0 }]}>
+                    <Text style={s.packName}>{k.credits.toLocaleString('en-IN')} credits</Text>
                     <Text style={s.muted}>{inr(k.priceInr)} + 18% GST</Text>
                     {/* A pack the plan doesn't offer says which plans do. */}
                     {k.onPlan === false && !!k.reason && <Text style={s.reason}>{k.reason}</Text>}
                   </View>
-                  <PillButton label="Buy" size="sm" variant="outline" disabled={!k.allowed}
-                    disabledReason={k.reason || topupReason || 'Top-up credits can’t be bought right now.'}
-                    onPress={() => onChoose({ kind: 'topup', pack: k })} style={{ minWidth: 96 }} />
+                  {stackPlans && buy(k)}
                 </View>
               ))}
             </View>
@@ -223,7 +240,7 @@ export function AutoRenew({ autopay: a, terms, planName, onReturned }: {
           {a.canTurnOn && (
             <PillButton
               label={a.state === 'off' ? 'Turn on' : 'Turn on again'} size="sm"
-              variant={a.state === 'off' ? 'secondary' : 'outline'}
+              variant={a.state === 'off' ? 'primary' : 'outline'}
               onPress={() => { setAgreed(false); setError(null); setOpen(true) }}
             />
           )}
@@ -477,20 +494,30 @@ const s = themed(() => StyleSheet.create({
   block: { gap: Space.base },
 
   plans: { flexDirection: 'row', gap: Space.md },
+  plansPaired: { flexWrap: 'wrap' },
   plansStacked: { flexDirection: 'column' },
   // Row: equal shares. Stacked: natural height (basis 0 in a column collapses the cards).
   planCardRow:   { flexBasis: 0, flexGrow: 1 },
+  planCardPair:  { flexBasis: '45%', flexGrow: 1 },
   planCardStack: { alignSelf: 'stretch' },
   planCard: {
     minWidth: 0, backgroundColor: Colors.bgCard, borderRadius: Radius.xl,
     borderWidth: 1, borderColor: Colors.border, padding: Space.lg, gap: Space.xs,
   },
-  planCurrent: { borderColor: Colors.secondary, borderWidth: 2 },
-  packCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.base, borderRadius: Radius.lg },
+  planCurrent: { borderColor: Colors.secondary, borderWidth: 1.5, backgroundColor: Colors.bgSubtle, overflow: 'hidden' },
+  priceLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Space.sm },
+  packHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Space.sm, marginBottom: Space.sm },
+  packStacked: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: Space.md, padding: Space.base },
+  packName: { ...Typography.h3, fontSize: 20, lineHeight: 26 },
+  buy: { minWidth: 72 },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.sm, minHeight: 26 },
   planName: { ...Typography.h3 },
-  planPrice: { ...Typography.numeral, fontSize: 36, lineHeight: 44, marginTop: Space.sm },
-  planCredits: { ...Typography.body, ...Weight.medium, marginTop: Space.xs },
+  planPrice: { ...Typography.numeral, fontSize: 36, lineHeight: 44 },
+  planCredits: {
+    flexDirection: 'row', alignItems: 'center', gap: Space.sm, marginTop: Space.sm, paddingVertical: Space.md,
+    borderTopWidth: 1, borderBottomWidth: 1, borderColor: Colors.borderSubtle,
+  },
+  planCreditsCurrent: { borderColor: Colors.border },
   reason: { ...Typography.caption, marginTop: Space.xs },
   reasonStrong: { ...Typography.bodySmall, color: Colors.error },
   packOff: { opacity: 0.7 },

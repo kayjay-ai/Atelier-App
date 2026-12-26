@@ -62,8 +62,8 @@ export function PhotoGuide({ who = 'you', style }: { who?: Who; style?: StylePro
  * The small round "?" beside a title: opens a sheet that says what to do here.
  * Pass the help as children (steps, a PhotoGuide).
  */
-export function HelpButton({ title, label = 'Help', children, style }: {
-  title: string; label?: string; children: ReactNode; style?: StyleProp<ViewStyle>
+export function HelpButton({ title, label = 'Help', tone = 'accent', children, style }: {
+  title: string; label?: string; tone?: 'accent' | 'mist'; children: ReactNode; style?: StyleProp<ViewStyle>
 }) {
   useTheme()
   const [open, setOpen] = useState(false)
@@ -72,10 +72,10 @@ export function HelpButton({ title, label = 'Help', children, style }: {
   return (
     <>
       <TouchableOpacity
-        style={[s.badge, touch && s.badgeTouch, style]} {...hoverProps('icon', label)} onPress={() => setOpen(true)} hitSlop={12}
+        style={[s.badge, tone === 'mist' && s.badgeMist, touch && s.badgeTouch, style]} {...hoverProps('icon', label)} onPress={() => setOpen(true)} hitSlop={12}
         accessibilityRole="button" accessibilityLabel={label}
       >
-        <Icon name="help" size={touch ? 16 : 12} color={Colors.onSecondary} />
+        <Icon name="help" size={touch ? 17 : 15} color={tone === 'mist' ? Colors.secondary : Colors.accentText} />
       </TouchableOpacity>
       <Sheet visible={open} title={title} onClose={() => setOpen(false)} width={560}>
         <ScrollView contentContainerStyle={{ gap: Space.base }}>{children}</ScrollView>
@@ -109,12 +109,12 @@ const s = themed(() => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.sm },
   text: { ...Typography.bodySmall, color: Colors.text, flex: 1, marginTop: -2 },
 
-  // As the "?" beside "Found something you love?": the same size and ink.
   badge: {
-    width: 20, height: 20, borderRadius: 10,
-    backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center',
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: Colors.accentTint, alignItems: 'center', justifyContent: 'center',
   },
-  badgeTouch: { width: 28, height: 28, borderRadius: 14 },
+  badgeMist: { backgroundColor: Colors.bgSubtle },
+  badgeTouch: { width: 34, height: 34, borderRadius: 17 },
 
   step: { flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   stepNum: {
@@ -123,5 +123,4 @@ const s = themed(() => StyleSheet.create({
   },
   stepTitle: { ...Typography.bodySmall, ...Weight.semibold },
   stepBody: { ...Typography.bodySmall, color: Colors.textMuted },
-  card: { borderRadius: Radius.lg },
 }))

@@ -17,6 +17,7 @@ import { getCurrentUserId, saveTryOnToCloud, saveHistoryResults } from '../../li
 import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from '../../lib/theme'
 import { Card, Field, Icon, Notice, Page, PillButton, Tag, Title, hoverProps, noWidow, isTouchDevice } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { IconDisc, MistCard, StackedCards } from '../../components/CardArt'
 import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
 import { PhotoGuide } from '../../components/PhotoGuide'
 import { ReportResult } from '../../components/ReportResult'
@@ -78,7 +79,7 @@ function OnboardingModal({ visible, onDismiss }: { visible: boolean; onDismiss: 
         <View style={m.card}>
           <ScrollView style={m.scrollBox} contentContainerStyle={m.scroll} showsVerticalScrollIndicator={false}>
             <Text style={m.tagline} accessibilityLabel="See. Try. Love.">SEE  ·  TRY  ·  LOVE</Text>
-            <Title size="h2" align="center">How It Works</Title>
+            <Title size="h2" align="center">How it works</Title>
             <Text style={m.sub}>See any piece on yourself before you buy it.</Text>
 
             <View style={m.panelRow}>
@@ -526,6 +527,8 @@ export default function HomeScreen() {
   const confidenceTone = (c?: string) => (c === 'high' ? 'success' : c === 'medium' ? 'warning' : 'error') as 'success' | 'warning' | 'error'
   const clearGarment = () => { setGarment(null); setUrlInput(''); setSafetyWarning(null) }
   const twoCol = width >= 900
+  // The upload and link cards side by side from an upright iPad up.
+  const wideIntake = width >= 760
 
   // ── The piece: photo, brand, name, price, where it came from ──
   const garmentCard = garment && (
@@ -609,7 +612,7 @@ export default function HomeScreen() {
         )}
         {actionState.tryon === 'loading' && (
           <View style={s.resultCard} accessibilityLiveRegion="polite">
-            <View style={s.resultHead}><Title size="h2">AI Try-On</Title></View>
+            <View style={s.resultHead}><Title size="h2">AI try-on</Title></View>
             <TryOnProgress caption={tryOnCopy} />
           </View>
         )}
@@ -618,7 +621,7 @@ export default function HomeScreen() {
             <View style={s.resultCard}>
               <View style={s.resultHead}>
                 <Title size="h2" style={tryOnResult.debug ? { color: Colors.error } : undefined}>
-                  {tryOnResult.debug ? 'Debug mode — stub, not a real generation' : tryOnResult.demo ? 'Demo' : 'AI Try-On'}
+                  {tryOnResult.debug ? 'Debug mode — stub, not a real generation' : tryOnResult.demo ? 'Demo' : 'AI try-on'}
                 </Title>
                 <View style={s.tags}>
                   {paletteMatch && (
@@ -642,7 +645,7 @@ export default function HomeScreen() {
       {/* Find my size */}
       <View style={s.actionSection}>
         <PillButton
-          variant="secondary" ring
+          ring
           icon={retryIn.size > 0 ? 'refresh' : 'size'}
           label={retryIn.size > 0 ? `Retry in ${retryIn.size}s` : 'Find my size'}
           loading={actionState.size === 'loading'}
@@ -662,7 +665,7 @@ export default function HomeScreen() {
             <View style={s.sizeHeader}>
               <Text style={s.sizeBig}>{sizeResult.size}</Text>
               <View style={{ gap: Space.xs, flex: 1 }}>
-                <Title size="h2">Your Size</Title>
+                <Title size="h2">Your size</Title>
                 <Tag label={`${sizeResult.confidence} confidence`} tone={confidenceTone(sizeResult.confidence)} dot />
               </View>
             </View>
@@ -694,7 +697,7 @@ export default function HomeScreen() {
         {verdictResult && (
           <View style={s.resultCard}>
             <View style={s.resultHead}>
-              <Title size="h2">Our Verdict</Title>
+              <Title size="h2">Our verdict</Title>
               <Tag label={callLabel(verdictResult.call)} tone={callTone(verdictResult.call)} dot />
             </View>
             <Text style={s.verdictLine}>{verdictResult.verdict}</Text>
@@ -717,11 +720,12 @@ export default function HomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
-      <Page width={garment ? 'app' : 'reading'} gap={Space.lg} footer={<LegalFooter />}>
+      <Page width="app" gap={Space.lg} footer={<LegalFooter links={false} />}>
         {/* ── The question the app answers ── */}
         <View style={s.header}>
           <View style={s.headerTitleRow}>
-            <Title style={{ flexShrink: 1 }}>Found Something You Love?</Title>
+            {/* On a phone the title wraps: held to its text, so the ? stays right beside it. */}
+            <Title style={{ flexShrink: 1, maxWidth: width < 480 ? 264 : undefined }}>What are we trying on today?</Title>
             <TouchableOpacity
               style={[s.helpBadge, touch && s.helpBadgeTouch]} {...hoverProps('icon', 'How it works')}
               onPress={() => setHasSeenOnboarding(false)}
@@ -729,7 +733,7 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="How it works"
             >
-              <Icon name="help" size={touch ? 16 : 12} color={Colors.onSecondary} />
+              <Icon name="help" size={touch ? 17 : 15} color={Colors.accentText} />
             </TouchableOpacity>
           </View>
           <Text style={s.heroSub}>
@@ -751,31 +755,40 @@ export default function HomeScreen() {
         {/* ── Two ways to add a piece (spec §3.3) ── */}
         {!garment && (
           <View style={s.intake}>
-            <View style={s.uploadCard}>
-              <Icon name="upload" size={36} color={Colors.textOnDark} />
-              <Text style={s.uploadLabel}>Upload product photo</Text>
-              <Text style={s.uploadHint}>A screenshot from any shopping app works</Text>
-              <View style={s.uploadBtns}>
-                <PillButton label="Take a photo" icon="takePhoto" variant="light" size="sm" onPress={() => pickImage('camera')} style={{ flexGrow: 1 }} />
-                <PillButton label="Choose from gallery" icon="gallery" variant="gold" size="sm" onPress={() => pickImage('library')} style={{ flexGrow: 1 }} />
+            <View style={[s.intakeRow, wideIntake && s.intakeRowWide]}>
+              <MistCard style={[s.uploadCard, wideIntake && { flex: 1.5 }]}>
+                <View style={s.uploadRing} pointerEvents="none" />
+                <View style={s.uploadArt}><StackedCards kind="shirt" size={wideIntake ? 96 : width < 380 ? 64 : 78} /></View>
+                <IconDisc icon="upload" tone="white" size={46} />
+                <View style={s.uploadWords}>
+                  <Title size="h2">Add a piece you love</Title>
+                  <Text style={s.uploadHint}>A screenshot from any shopping app works</Text>
+                </View>
+                <View style={wideIntake ? s.uploadBtns : s.uploadBtnsStacked}>
+                  <PillButton label="Take a photo" icon="takePhoto" variant="outline" size="md" onPress={() => pickImage('camera')} />
+                  <PillButton label="Choose from gallery" icon="photo" size="md" onPress={() => pickImage('library')} />
+                </View>
+              </MistCard>
+
+              {/* A white card beside the upload; on a phone, straight on the page, the field and Next on one line. */}
+              <View style={wideIntake ? s.linkCard : s.linkPlain}>
+                {wideIntake && <IconDisc icon="link" tone="tint" size={46} />}
+                <Text style={wideIntake ? s.linkTitle : s.linkTitleSmall}>Or paste a product link</Text>
+                <View style={wideIntake ? { gap: Space.md } : s.urlRow}>
+                  <Field
+                    value={urlInput}
+                    onChangeText={(v) => { setUrlInput(v); setUrlError(null) }}
+                    placeholder="e.g. www.myntra.com/…"
+                    autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="go"
+                    onSubmitEditing={loadFromUrl}
+                    containerStyle={[{ marginTop: 0 }, !wideIntake && { flex: 1 }]}
+                    accessibilityLabel="Product link"
+                  />
+                  <PillButton label="Next" onPress={loadFromUrl} loading={urlLoading} disabled={!urlInput.trim()} size="md" style={{ minHeight: 50 }} />
+                </View>
+                <Text style={s.linkHint}>A link also brings in the size chart for “Find my size”.</Text>
               </View>
             </View>
-
-            <Text style={s.orText}>Or paste a product link</Text>
-            <View style={s.urlRow}>
-              <Field
-                pill
-                value={urlInput}
-                onChangeText={(v) => { setUrlInput(v); setUrlError(null) }}
-                placeholder="e.g. www.myntra.com/…"
-                autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="go"
-                onSubmitEditing={loadFromUrl}
-                containerStyle={{ flex: 1, marginTop: 0 }}
-                accessibilityLabel="Product link"
-              />
-              <PillButton label="Next" onPress={loadFromUrl} loading={urlLoading} disabled={!urlInput.trim()} size="md" style={{ minHeight: 50 }} />
-            </View>
-            <Text style={s.linkHint}>A link also brings in the size chart for “Find my size”.</Text>
 
             {urlError && (
               <Notice tone="warning" text={urlError} actionLabel="Upload a screenshot instead" onAction={() => pickImage('library')} />
@@ -804,27 +817,34 @@ export default function HomeScreen() {
 
 const s = themed(() => StyleSheet.create({
   header:         { gap: Space.md },
-  headerTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },
-  // Centred on the title's capitals (they sit 9–29px into its 38px line).
+  headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
   helpBadge: {
-    width: 20, height: 20, borderRadius: 10, marginTop: 10,
-    backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center',
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: Colors.accentTint, alignItems: 'center', justifyContent: 'center',
   },
-  // A finger needs a bigger target; still centred on the capitals.
-  helpBadgeTouch: { width: 28, height: 28, borderRadius: 14, marginTop: 6 },
-  heroSub: { ...Typography.body, color: Colors.text },
+  // A finger needs a bigger target.
+  helpBadgeTouch: { width: 34, height: 34, borderRadius: 17 },
+  heroSub: { ...Typography.body, color: Colors.textMuted },
 
-  intake: { gap: Space.base, width: '100%', maxWidth: 720 },
-  uploadCard: {
-    backgroundColor: Colors.bgDark, borderRadius: Radius.xl, paddingVertical: Space.lg, paddingHorizontal: Space.lg,
-    alignItems: 'center', gap: Space.xs,
+  intake: { gap: Space.base },
+  intakeRow: { gap: Space.lg },
+  intakeRowWide: { flexDirection: 'row', gap: Space.base },
+  uploadCard: { gap: Space.base },
+  uploadRing: { position: 'absolute', top: -70, right: -46, width: 190, height: 190, borderRadius: 95, borderWidth: 1, borderColor: Colors.caramel, opacity: 0.55 },
+  uploadArt:  { position: 'absolute', top: 18, right: 22 },
+  uploadWords: { gap: Space.xs, marginTop: Space.xs },
+  uploadHint:  { ...Typography.bodySmall, color: Colors.textMuted },
+  uploadBtns:  { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, marginTop: Space.xs },
+  uploadBtnsStacked: { gap: Space.sm, marginTop: Space.xs },
+  linkCard: {
+    flex: 1, minWidth: 0, gap: Space.md, padding: Space.lg, borderRadius: Radius.xl,
+    backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.border,
   },
-  uploadLabel: { ...Typography.h3, color: Colors.textOnDark, marginTop: Space.xs },
-  uploadHint:  { ...Typography.body, color: Colors.primaryLight, textAlign: 'center' },
-  uploadBtns:  { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Space.sm, marginTop: Space.md, width: '100%', maxWidth: 420 },
-  orText:   { ...Typography.body, color: Colors.text, textAlign: 'center', marginTop: Space.sm },
+  linkPlain: { gap: Space.sm },
+  linkTitle: { ...Typography.h3, marginTop: Space.xs },
+  linkTitleSmall: { ...Typography.body, ...Weight.semibold },
   urlRow:   { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
-  linkHint: { ...Typography.caption, textAlign: 'center' },
+  linkHint: { ...Typography.caption },
 
   work:      { gap: Space.xl },
   workTwo:   { flexDirection: 'row', alignItems: 'flex-start' },

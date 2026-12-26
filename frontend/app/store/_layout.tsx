@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, AppState, Image } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, AppState, useWindowDimensions } from 'react-native'
 import { say } from '../../lib/wording'
 import { composeEmail } from '../../lib/emailChooser'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -12,6 +12,7 @@ import { beatNow, signOutStore, startHeartbeat, stopHeartbeat, useHeartbeat } fr
 import { Colors, Typography, Space, Layout, Weight, themed, useTheme, currentScheme } from '../../lib/theme'
 import {
   AppTabBar, CreditPill, Icon, confirmDialog, Loading, PillButton, TextLink, Title, tabScreenOptions, useDesktopLayout, type IconName, type TabItem, hoverProps, HomeLink } from '../../lib/ui'
+import { BrandLockup } from '../../components/BrandLockup'
 import PlanScreen from './plan'
 
 // ─── B2B in-store app shell (/store) ──────────────────────────────────────────
@@ -31,18 +32,25 @@ const TABS: TabItem[] = [
 // Pages outside the tabs light up the tab they belong to.
 const TAB_ALIASES: Record<string, string> = { 'customer/[id]': 'customers', 'new-customer': 'customers' }
 
-function StoreName() {
+/** The logo, store name, five tabs and credits only fit the top bar with icons from this width. */
+const COMPACT_BELOW = 1240
+
+/** The logo, then the store's own name. */
+function StoreName({ bar = false }: { bar?: boolean }) {
   useTheme()
+  const { width } = useWindowDimensions()
   const account = useAccountStore((s) => s.account)
   if (account?.type !== 'b2b_company') return null
-  const { companyName, storeName, logoUrl } = account.client
+  const { companyName, storeName } = account.client
+  const longName = !bar && (storeName || companyName).length > 8
   return (
-    <View style={{ flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
-      {/* The store's own picture (set on Company Profile), else the company's logo (set by its owner). */}
-      {!!logoUrl && <Image source={{ uri: logoUrl }} style={h.logo} resizeMode="contain" accessibilityLabel={`${storeName || companyName} picture`} />}
-      <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <Text style={h.sub} numberOfLines={1}>ATELIER  ·  STORE</Text>
-        <Title size="h2" numberOfLines={1}>{storeName || companyName}</Title>
+    <View style={{ flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: bar ? Space.md : Space.sm }}>
+      <BrandLockup size="bar" />
+      <View style={h.rule} />
+      <View style={[{ flexShrink: 1, minWidth: 0 }, bar && { maxWidth: width < COMPACT_BELOW ? 125 : 170 }]}>
+        <Text style={h.sub} numberOfLines={1}>STORE</Text>
+        {/* A long name takes two smaller lines on a phone, so it isn't cut after a few letters. */}
+        <Text style={[h.name, longName && h.nameLong]} numberOfLines={longName ? 2 : 1}>{storeName || companyName}</Text>
       </View>
     </View>
   )
@@ -62,7 +70,7 @@ function useLowCredits() {
 }
 
 // One try-on uses one credit, so staff see try-ons left; the credits show on hover.
-function StoreCredits() {
+function StoreCredits({ desktop = false }: { desktop?: boolean }) {
   useTheme()
   const account = useAccountStore((s) => s.account)
   const low = useLowCredits()
@@ -74,7 +82,8 @@ function StoreCredits() {
       empty={credits <= 0}
       low={low}
       onPress={() => router.navigate('/store/plan')}
-      label={`${n} try-on${credits === 1 ? '' : 's'} left`}
+      icon={desktop ? undefined : 'credits'}
+      count={n} label={`try-on${credits === 1 ? '' : 's'} left`}
       tip={`${n} credit${credits === 1 ? '' : 's'} · 1 credit per try-on`}
       accessibilityLabel={`${n} try-ons left (${n} credits, one per try-on). Open Plan and Credits.`}
     />
@@ -83,9 +92,10 @@ function StoreCredits() {
 
 function StoreHeader() {
   useTheme()
+  const { width } = useWindowDimensions()
   return (
     <SafeAreaView edges={['top']} style={h.safe}>
-      <View style={h.row}>
+      <View style={[h.row, { gap: Space.sm, paddingHorizontal: Layout.gutter(width) }]}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}><HomeLink home="/store" label="Store home"><StoreName /></HomeLink></View>
         <StoreCredits />
       </View>
@@ -227,9 +237,9 @@ function FullScreenMessage({ title, body, icon = 'lock', action }: {
         <Title size="h2" tone="light" align="center">{title}</Title>
         <Text style={x.body}>{body}</Text>
         <View style={x.actions}>
-          {action && <PillButton variant="gold" label={action.label} onPress={action.onPress} size="md" />}
+          {action && <PillButton variant="light" label={action.label} onPress={action.onPress} size="md" />}
           {!!SUPPORT_EMAIL && (
-            <PillButton variant={action ? 'ghost' : 'gold'} label="Contact Atelier support" size="md"
+            <PillButton variant={action ? 'ghost' : 'light'} label="Contact Atelier support" size="md"
               onPress={() => composeEmail({ to: SUPPORT_EMAIL, subject: `Atelier support — ${title}` })} style={action ? x.ghost : undefined} />
           )}
         </View>
@@ -395,7 +405,7 @@ export default function StoreLayout() {
           tabBar={(props) => (
             <View>
               <AppTabBar {...props} items={TABS} aliases={TAB_ALIASES} desktop={desktop} insetBottom={insets.bottom}
-                brand={<HomeLink home="/store" label="Store home"><StoreName /></HomeLink>} right={<StoreCredits />} badges={{ notifications: unread }} />
+                brand={<HomeLink home="/store" label="Store home"><StoreName bar /></HomeLink>} right={<StoreCredits desktop />} badges={{ notifications: unread }} compactBelow={COMPACT_BELOW} />
               {desktop && <StoreBanner lapsed={lapsed} />}
             </View>
           )}
@@ -413,8 +423,10 @@ export default function StoreLayout() {
 const h = themed(() => StyleSheet.create({
   safe: { backgroundColor: Colors.bg, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   row:  { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: Space.md },
-  sub:  { ...Typography.label, color: Colors.accentInk },
-  logo: { width: 40, height: 40, borderRadius: 8 },
+  sub:  { ...Typography.label, fontSize: 10, lineHeight: 13 },
+  name: { ...Typography.h3, lineHeight: 21 },
+  nameLong: { fontSize: 13, lineHeight: 15 },
+  rule: { width: 1, height: 32, backgroundColor: Colors.border },
 }))
 
 const b = themed(() => StyleSheet.create({

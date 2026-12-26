@@ -56,7 +56,7 @@ export function OfflineHost() {
       <View style={s.scrim}>
         <View style={s.dialog} accessibilityRole="alert" accessibilityViewIsModal>
           <View style={s.icon}><Icon name="offline" size={26} color={Colors.accentInk} /></View>
-          <Title size="h2" align="center">You’re Offline</Title>
+          <Title size="h2" align="center">You’re offline</Title>
           <Text style={s.body}>
             {web
               ? 'This device isn’t connected to the internet. Try again when you’re connected — nothing you’ve saved is lost.'

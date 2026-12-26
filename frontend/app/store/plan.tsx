@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, useWindowDimensions, Platform } from 'react-native'
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native'
 import { ON_ANDROID, say } from '../../lib/wording'
 import { useFocusEffect, useGlobalSearchParams, useRouter } from 'expo-router'
 import { useAccountStore, usableCredits } from '../../lib/account'
@@ -14,6 +14,7 @@ import {
   Card, Icon, Notice, Page, PageHeader, PillButton, SectionHeader, Tag, Title, confirmDialog, promptDialog,
 } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { DotGrid, IconDisc, MistCard } from '../../components/CardArt'
 import {
   ConfirmPurchase, ControlRow, PlanChooser, autopayNotice, fmtDate, noticeFor, setupProblemOf,
   type BillingNotice, type Purchase, type ShownPlan,
@@ -206,77 +207,111 @@ export default function PlanScreen() {
 
   const statusTone = (st: string) => (st === 'paid' ? 'success' : st === 'review' ? 'warning' : 'error') as 'success' | 'warning' | 'error'
 
+  const wide = width >= 900
+  const usedPct = Math.round((1 - pct) * 100)
+  const planTitle = (
+    <View style={s.planRow}>
+      <Title size="h2" style={s.planName}>{planName ?? 'No plan yet'}</Title>
+      {onTrial && <Tag label="Free trial" tone="warning" />}
+      {cancelled && !endPassed && <Tag label="Cancelled" tone="warning" />}
+      {paused && <Tag label="Paused" tone="warning" />}
+    </View>
+  )
+  const period = !!periodLine && (
+    <View style={[s.period, !wide && s.periodNarrow]}>
+      <Icon name="clock" size={15} color={Colors.text} />
+      <Text style={s.periodText}>{periodLine}</Text>
+    </View>
+  )
+  const balance = (
+    <View accessible accessibilityLabel={`${total.toLocaleString('en-IN')} credits available`}>
+      <Text style={s.big}>{total.toLocaleString('en-IN')}</Text>
+      <Text style={s.body}>credits available to use</Text>
+      {paused
+        ? <Text style={s.muted}>Plan credits paused · top-up credits can still be used</Text>
+        : reserved > 0 && (
+          <Text style={s.muted}>
+            {reserved.toLocaleString('en-IN')} plan credits reserved until {fmtDate(controls?.reserveReleasesAt ?? null)}
+          </Text>
+        )}
+    </View>
+  )
+  const allowance = included > 0 && (
+    <View style={s.allowance}>
+      <View style={s.bar} accessibilityLabel={`${usedPct}% of plan credits used`}>
+        <View style={[s.barFill, { width: `${usedPct}%` }]} />
+      </View>
+      <View style={s.barLegend}>
+        <Text style={s.legend}>
+          <Text style={[Weight.semibold, (low || total <= 0) && { color: Colors.error }]}>{usedPlan.toLocaleString('en-IN')}</Text>
+          {` of ${included.toLocaleString('en-IN')} plan credits used`}
+        </Text>
+        <Text style={s.muted}>{usedPct}%</Text>
+      </View>
+    </View>
+  )
+
   return (
-    <Page width="wide" footer={<LegalFooter business />}>
+    <Page width="wide" footer={<LegalFooter links={false} />}>
       <PageHeader title="Plan & Credits" subtitle="Credits are shared by every device in this store." />
 
       {notice && (
         <Notice tone={notice.tone === 'ok' ? 'success' : notice.tone === 'error' ? 'error' : 'info'} text={notice.text} onClose={() => setNotice(null)} />
       )}
 
-      {/* What the store has, in reading order: plan → credits to spend → where they come from. */}
-      <View style={s.hero}>
-        <View style={s.heroTop}>
-          <View style={{ gap: Space.xs, flexShrink: 1 }}>
-            <Text style={s.heroLabel}>YOUR PLAN</Text>
-            <View style={s.planRow}>
-              <Title size="h2" tone="light">{planName ?? 'No plan yet'}</Title>
-              {onTrial && <Tag label="Free trial" tone="warning" />}
-              {cancelled && !endPassed && <Tag label="Cancelled" tone="warning" />}
-              {paused && <Tag label="Paused" tone="warning" />}
-            </View>
-          </View>
-          {!!periodLine && (
-            <View style={s.period}>
-              <Icon name="clock" size={16} color={Colors.textOnDarkMuted} />
-              <Text style={s.heroMuted}>{periodLine}</Text>
-            </View>
+      {/* What the store has: credits to spend and the plan in one white card,
+          where the credits come from in two tiles beside it (below it, side by
+          side, when narrow). */}
+      <View style={[s.top, wide && s.topWide]}>
+        <View style={[s.hero, wide && s.heroWide]}>
+          <DotGrid color={Colors.accent} fade={Colors.bgCard} />
+          {wide ? (
+            <>
+              <View style={s.balance}>{balance}</View>
+              <View style={s.heroRule} />
+              <View style={s.plan}>
+                <View style={{ gap: Space.xs }}>
+                  <Text style={s.caramelLabel}>YOUR PLAN</Text>
+                  {planTitle}
+                </View>
+                {period}
+                {allowance}
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={s.heroTop}>
+                <View style={{ gap: Space.xs, flexShrink: 1 }}>
+                  <Text style={s.caramelLabel}>YOUR PLAN</Text>
+                  {planTitle}
+                </View>
+                {period}
+              </View>
+              {balance}
+              {allowance}
+            </>
           )}
         </View>
 
-        <View style={s.heroBody}>
-        <View style={s.balance}>
-          <View accessible accessibilityLabel={`${total.toLocaleString('en-IN')} credits available`}>
-            <Text style={s.big}>{total.toLocaleString('en-IN')}</Text>
-            <Text style={s.heroLine}>credits available to use</Text>
-            {paused
-              ? <Text style={s.heroMuted}>Plan credits paused · top-up credits can still be used</Text>
-              : reserved > 0 && (
-                <Text style={s.heroMuted}>
-                  {reserved.toLocaleString('en-IN')} plan credits reserved until {fmtDate(controls?.reserveReleasesAt ?? null)}
-                </Text>
-              )}
-          </View>
-          {included > 0 && (
-            <View style={s.allowance}>
-              <View style={s.bar} accessibilityLabel={`${Math.round((1 - pct) * 100)}% of plan credits used`}>
-                <View style={[s.barFill, { width: `${Math.round((1 - pct) * 100)}%` }]} />
-              </View>
-              <View style={s.barLegend}>
-                <Text style={s.heroMuted}>
-                  <Text style={[s.heroStrong, (low || total <= 0) && s.heroWarn]}>{usedPlan.toLocaleString('en-IN')}</Text>
-                  {` of ${included.toLocaleString('en-IN')} plan credits used`}
-                </Text>
-                <Text style={s.heroMuted}>{Math.round((1 - pct) * 100)}%</Text>
-              </View>
+        <View style={[s.tiles, wide && s.tilesWide]}>
+          <MistCard padded={false} style={[s.tile, width < 600 && s.tileStacked]}>
+            <IconDisc icon="premium" tone="white" color={Colors.caramel} size={44} />
+            <View style={s.tileWords}>
+              <Text style={s.tileLabel}>PLAN CREDITS</Text>
+              <Text style={s.tileNum}>{planCredits.toLocaleString('en-IN')}</Text>
+              <Text style={s.muted}>
+                Used first{planCreditsEnd ? ` · ${endPassed ? 'expired' : 'expire'} ${fmtDate(planCreditsEnd)}` : ''}
+              </Text>
             </View>
-          )}
-        </View>
-
-        <View style={[s.split, width < 760 && s.splitNarrow]}>
-          <View style={[s.splitCell, width < 760 && s.splitCellNarrow]}>
-            <Text style={s.heroLabel}>PLAN CREDITS</Text>
-            <Text style={s.splitNum}>{planCredits.toLocaleString('en-IN')}</Text>
-            <Text style={s.heroMuted}>
-              Used first{planCreditsEnd ? ` · ${endPassed ? 'expired' : 'expire'} ${fmtDate(planCreditsEnd)}` : ''}
-            </Text>
+          </MistCard>
+          <View style={[s.tile, s.tileWhite, width < 600 && s.tileStacked]}>
+            <IconDisc icon="coins" color={Colors.caramel} size={44} />
+            <View style={s.tileWords}>
+              <Text style={s.tileLabel}>TOP-UP CREDITS</Text>
+              <Text style={s.tileNum}>{topupCredits.toLocaleString('en-IN')}</Text>
+              <Text style={s.muted}>Used after plan credits · never expire</Text>
+            </View>
           </View>
-          <View style={[s.splitCell, width < 760 && s.splitCellNarrow]}>
-            <Text style={s.heroLabel}>TOP-UP CREDITS</Text>
-            <Text style={s.splitNum}>{topupCredits.toLocaleString('en-IN')}</Text>
-            <Text style={s.heroMuted}>Used after plan credits · never expire</Text>
-          </View>
-        </View>
         </View>
       </View>
 
@@ -428,7 +463,7 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
         {c.paused ? (
           <ControlRow title={`Plan credits paused${c.pausedAt ? ` since ${fmtDate(c.pausedAt)}` : ''}`}
             text={`Try-ons can only use top-up credits until you resume. Plan credits still expire on ${cycleEnd}.`}>
-            {c.canResume && <PillButton label="Resume" size="sm" variant="secondary" disabled={busy} onPress={() => onAction('resume', 'Your plan credits can be used again.')} />}
+            {c.canResume && <PillButton label="Resume" size="sm" disabled={busy} onPress={() => onAction('resume', 'Your plan credits can be used again.')} />}
           </ControlRow>
         ) : (
           <ControlRow title="Pause plan credits"
@@ -459,36 +494,43 @@ function ManagePlan({ controls: c, renewalAt, busy, onAction }: {
 
 const s = themed(() => StyleSheet.create({
   block: { gap: Space.base },
-  hero: { gap: Space.lg, backgroundColor: Colors.bgDark, borderRadius: Radius.xl, padding: Space.xl },
+  top: { gap: Space.md },
+  topWide: { flexDirection: 'row' },
+  hero: {
+    gap: Space.lg, padding: Space.lg, overflow: 'hidden',
+    backgroundColor: Colors.bgCard, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+  },
+  heroWide: { flex: 1.9, flexDirection: 'row', alignItems: 'center', gap: Space.xl, padding: Space.xl },
+  heroRule: { width: 1, height: 112, backgroundColor: Colors.border },
   heroTop: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: Space.md },
-  heroLabel: { ...Typography.label, color: Colors.textOnDarkMuted },
+  balance: { flexShrink: 1 },
+  plan: { flex: 1, minWidth: 0, gap: Space.md },
+  caramelLabel: { ...Typography.label, color: Colors.caramel },
   planRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.sm },
-  period: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
-  big: { ...Typography.numeral, fontSize: 64, lineHeight: 70, color: Colors.textOnDark },
-  heroLine: { ...Typography.body, color: Colors.textOnDarkMuted },
-  heroMuted: { ...Typography.bodySmall, color: Colors.textOnDarkMuted },
-  // Credits to spend (left) beside where they come from (right); under each other when narrow.
-  heroBody: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xl, alignItems: 'stretch' },
-  balance: { gap: Space.base, flexBasis: 360, flexGrow: 3, flexShrink: 1, minWidth: 0 },
+  planName: { fontSize: 26, lineHeight: 32 },
+  period: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
+    paddingHorizontal: Space.md, paddingVertical: 6, borderRadius: Radius.full, backgroundColor: Colors.bgSubtle,
+  },
+  periodNarrow: { backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.border },
+  periodText: { ...Typography.bodySmall },
+  big: { ...Typography.numeral, fontSize: 72, lineHeight: 78, letterSpacing: -1.5 },
   allowance: { gap: Space.sm, alignSelf: 'stretch' },
-  bar: { height: 12, borderRadius: 6, backgroundColor: 'rgba(236,228,225,0.14)', overflow: 'hidden' },
+  bar: { height: 8, borderRadius: 4, backgroundColor: Colors.bgSubtle, overflow: 'hidden' },
   // Used credits, in red, so how much is spent reads at a glance.
-  barFill: { height: '100%', backgroundColor: '#E58C7B', borderRadius: 6 },
+  barFill: { height: '100%', backgroundColor: Colors.error, borderRadius: 4 },
   barLegend: { flexDirection: 'row', justifyContent: 'space-between', gap: Space.md },
-  heroStrong: { ...Weight.semibold, color: Colors.textOnDark },
-  heroWarn: { color: '#E58C7B' },
-  split: {
-    flexBasis: 240, flexGrow: 2, flexShrink: 1, minWidth: 0, gap: Space.base, justifyContent: 'center',
-    borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(236,228,225,0.2)', paddingLeft: Space.xl,
-  },
-  splitNarrow: {
-    flexBasis: '100%', flexDirection: 'row', flexWrap: 'wrap',
-    borderLeftWidth: 0, paddingLeft: 0, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(236,228,225,0.2)', paddingTop: Space.lg,
-  },
-  splitCell: { gap: 2 },
-  // Side by side under the balance on narrow screens.
-  splitCellNarrow: { flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0 },
-  splitNum: { ...Typography.numeral, fontSize: 32, lineHeight: 38, color: Colors.textOnDark },
+  legend: { ...Typography.bodySmall, flexShrink: 1 },
+
+  tiles: { flexDirection: 'row', gap: Space.md },
+  tilesWide: { flex: 1, flexDirection: 'column' },
+  tile: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Space.base, borderRadius: Radius.xl, padding: Space.lg },
+  // A phone: the two tiles share a row, so the icon goes above the words.
+  tileStacked: { flexDirection: 'column', alignItems: 'flex-start', gap: Space.md, padding: Space.base },
+  tileWhite: { backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.border },
+  tileWords: { flexShrink: 1, minWidth: 0 },
+  tileLabel: { ...Typography.label },
+  tileNum: { ...Typography.numeral, fontSize: 30, lineHeight: 37 },
 
   body: { ...Typography.body },
   bodyStrong: { ...Typography.body, ...Weight.semibold },

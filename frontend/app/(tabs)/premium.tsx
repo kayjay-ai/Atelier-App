@@ -9,9 +9,10 @@ import { showAlert } from '../../lib/notify'
 import { apiCall, setMembershipControl } from '../../lib/api'
 import type { MembershipAction } from '../../lib/types'
 import { FREE_CREDITS, inr } from '../../lib/pricing'
-import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
+import { Colors, Typography, Space, Weight, themed, useTheme } from '../../lib/theme'
 import { Card, EmptyState, Notice, Page, PageHeader, PillButton, SectionHeader, confirmDialog } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { MistCard } from '../../components/CardArt'
 
 // Premium tab (spec §3.5): credits left (free starter credits shown as such),
 // the 3 plans side by side, current plan, and purchase history. Plans are
@@ -88,7 +89,7 @@ export default function PremiumScreen() {
 
   if (checked && !userId) {
     return (
-      <Page width="reading" footer={<LegalFooter />}>
+      <Page width="reading" footer={<LegalFooter links={false} />}>
         <EmptyState icon="premium" title="Atelier Premium" body={`Sign in to get your ${FREE_CREDITS} free try-ons${say('', ' and buy more')}.`}
           action={{ label: 'Sign in', onPress: () => router.push('/auth') }} />
       </Page>
@@ -105,8 +106,8 @@ export default function PremiumScreen() {
   const hasControls = !!membership && 'paused' in membership
 
   return (
-    <Page width="app" footer={<LegalFooter />}>
-      <PageHeader title="Premium" subtitle={say('Credits for try-ons. Plans are one-time: nothing renews automatically.', 'Credits for try-ons. Plans are one-time packs: nothing renews automatically.')} />
+    <Page width="app" footer={<LegalFooter links={false} />}>
+      <PageHeader title="Your credits" subtitle={say('Credits for try-ons. Plans are one-time: nothing renews automatically.', 'Credits for try-ons. Plans are one-time packs: nothing renews automatically.')} />
 
       {!!notice && <Notice tone={notice.tone} text={notice.text} onClose={() => setNotice(null)} />}
       {paused && (
@@ -115,12 +116,12 @@ export default function PremiumScreen() {
           actionLabel={busy ? undefined : 'Resume now'} onAction={() => control('resume', 'Your account is active again.')} />
       )}
 
-      <View style={s.balance}>
-        <View style={{ flex: 1, minWidth: 200, gap: Space.xs }}>
+      <MistCard style={s.balance}>
+        <View style={{ flexGrow: 1, flexBasis: 180, gap: Space.xs }}>
           <Text style={s.balanceLabel}>CREDITS LEFT</Text>
           <Text style={s.balanceBig}>{premium ? '∞' : balance}</Text>
         </View>
-        <View style={{ flex: 1, minWidth: 220, gap: Space.xs }}>
+        <View style={{ flexGrow: 3, flexShrink: 1, flexBasis: 260, minWidth: 0, gap: Space.xs }}>
           <Text style={s.balanceLine}>
             {premium
               ? 'Premium: unlimited try-ons and clean downloads.'
@@ -139,11 +140,11 @@ export default function PremiumScreen() {
           )}
           {onFreeCredits && <Text style={s.balanceHint}>Every new account starts with {FREE_CREDITS} free try-ons. Size advice and style tips are always free.</Text>}
         </View>
-      </View>
+      </MistCard>
 
       {!premium && (
         <View style={{ gap: Space.base }}>
-          <SectionHeader title={say('Plans', 'Choose a plan')} />
+          <SectionHeader title={say('Plans', 'Get more credits')} />
           {cancelled ? (
             <Card>
               <Text style={s.subtle}>{say('You cancelled plans, so they’re hidden. Choose “Keep plans” below to see them again.', 'You cancelled buying credits, so plans are hidden. Choose “Keep buying” below to see them again.')}</Text>
@@ -252,7 +253,7 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
         {!premium && <View style={s.historyBorder} />}
         {paused ? (
           <ControlRow title="Account paused" text={`AI features are off. Resume before ${expiresOn} to keep your credits.`}>
-            <PillButton label="Resume" size="sm" variant="secondary" disabled={busy} onPress={() => onAction('resume', 'Your account is active again.')} />
+            <PillButton label="Resume" size="sm" disabled={busy} onPress={() => onAction('resume', 'Your account is active again.')} />
           </ControlRow>
         ) : (
           <ControlRow title="Pause" text="Turn Atelier’s AI features off for a while. Credits left expire if you’re still paused at the end of the month.">
@@ -265,14 +266,11 @@ function ManageAccount({ paused, cancelled, premium, busy, expiresOn, onAction }
 }
 
 const s = themed(() => StyleSheet.create({
-  balance: {
-    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: Space.lg,
-    backgroundColor: Colors.bgDark, borderRadius: Radius.xl, padding: Space.xl,
-  },
-  balanceLabel: { ...Typography.label, color: Colors.primaryLight },
-  balanceBig:   { ...Typography.numeral, fontSize: 64, lineHeight: 70, color: Colors.textOnDark },
-  balanceLine:  { ...Typography.body, color: Colors.textOnDark },
-  balanceHint:  { ...Typography.bodySmall, color: Colors.textOnDarkMuted },
+  balance: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.base },
+  balanceLabel: { ...Typography.label, fontSize: 15, lineHeight: 20, letterSpacing: 1.4 },
+  balanceBig:   { ...Typography.numeral, fontSize: 64, lineHeight: 70 },
+  balanceLine:  { ...Typography.body, ...Weight.semibold },
+  balanceHint:  { ...Typography.bodySmall, color: Colors.textMuted },
 
   subtle:     { ...Typography.bodySmall, color: Colors.textMuted },
   body:       { ...Typography.body },

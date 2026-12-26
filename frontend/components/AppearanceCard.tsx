@@ -99,7 +99,7 @@ const s = themed(() => StyleSheet.create({
   thumbOn: { backgroundColor: Colors.bg },
   round: {
     width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1.5, borderColor: Colors.text, backgroundColor: Colors.bg,
+    borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bg,
   },
   roundHover: { backgroundColor: Colors.bgSubtle },
   mark: { position: 'absolute', top: (TRACK_H - 2 - 14) / 2 },

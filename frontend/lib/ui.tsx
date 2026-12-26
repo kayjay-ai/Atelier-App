@@ -1,6 +1,6 @@
 // ─── Shared UI kit — the docs/design/*.svg design language ────────────────────
 // One set of pieces so every screen (shopper app, store app, owner portal)
-// reads as one product: the wordmark, small-caps titles, buttons, fields,
+// reads as one product: the titles, buttons, fields,
 // notices, segmented controls, chips, checkboxes, cards, skeletons, empty
 // states, the page frame, the tab bars, toasts and dialogs.
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
@@ -14,14 +14,14 @@ import { LinearGradient } from 'expo-linear-gradient'
 import Svg, { Path } from 'react-native-svg'
 import { create } from 'zustand'
 import { router, usePathname, useFocusEffect } from 'expo-router'
-import { Colors, Typography, Space, Radius, Gradient, Shadow, Layout, Weight, FONT_DISPLAY, themed, useTheme, currentScheme } from './theme'
+import { Colors, Typography, Space, Radius, Gradient, Shadow, Layout, Weight, themed, useTheme, currentScheme } from './theme'
 
 const web = Platform.OS === 'web'
 /** Removes the browser's own focus outline on inputs that draw their own focus state. */
 const noOutline = web ? ({ outlineStyle: 'none' } as object) : null
 
 /**
- * Spread onto a <Text> set in the display face. On the web it tags the text so
+ * Spread onto a <Text> set in Alta (the logo). On the web it tags the text so
  * app/+html.tsx can firm up Alta's hairlines, which thin out below ~28px.
  */
 export function displayProps(fontSize: number): object {
@@ -33,7 +33,9 @@ export function displayProps(fontSize: number): object {
  * How something clickable answers the mouse on the web (the rules are in
  * app/+html.tsx; phones and tablets have no hover). Spread onto a
  * TouchableOpacity or Pressable: {...hoverProps('card')}.
- *   fill   solid ink button → deeper ink     qglow  "Try it on" and size buttons → brighter glow
+ *   fill   purple button → deeper purple     tint   light purple button → a shade deeper
+ *   danger red-tint button → a shade deeper  dangerfill  solid red (in a confirmation) → deeper red
+ *   qglow  "Try it on" and size buttons → brighter glow
  *   sand   sand button → lighter sand        danger / caution / light  their own fill, deepened
  *   line   outlined → tinted inside          ghost / row  a quiet tint behind
  *   chip   pill toggle → tint and ink edge   tab   segment → tint (unless chosen)
@@ -48,7 +50,7 @@ export function displayProps(fontSize: number): object {
  * button's name, the credits behind "12 try-ons left"), below it or, near the
  * bottom of the window, above it. Phones and tablets never show it.
  */
-export type HoverKind = 'fill' | 'qglow' | 'linkline' | 'sand' | 'danger' | 'caution' | 'light' | 'line' | 'ghost' | 'row' | 'chip' | 'tab' | 'underline' | 'card' | 'raise' | 'icon' | 'link' | 'field' | 'check' | 'own' | 'logo'
+export type HoverKind = 'fill' | 'tint' | 'qglow' | 'linkline' | 'danger' | 'dangerfill' | 'caution' | 'light' | 'line' | 'ghost' | 'row' | 'chip' | 'tab' | 'underline' | 'card' | 'raise' | 'icon' | 'link' | 'field' | 'check' | 'own' | 'logo'
 export function hoverProps(kind: HoverKind, tip?: string, at: 'below' | 'above' | 'right' = 'below'): object {
   if (!web) return {}
   // data-tipat (one word: no camelCase-to-dash guesswork in the CSS selector).
@@ -117,7 +119,7 @@ const ICON = {
   tryOn:    'tshirt-crew-outline', // drawn by TryOnGlyph (a T-shirt in corner brackets); the font's glyph is the fallback name
   style:    'hanger',
   premium:  'diamond-stone',
-  profile:  'account',
+  profile:  'account-outline',
   history:  'history',
   trash:    'trash-can-outline',
   upload:   'tray-arrow-up',
@@ -143,6 +145,8 @@ const ICON = {
   company:     'storefront-outline',
   newCustomer: 'account-plus-outline',
   gallery:     'image-multiple-outline',
+  photo:       'image-outline',
+  shirt:       'tshirt-crew-outline',
   takePhoto:   'camera-outline',
   cameraFlip:  'camera-flip-outline',
   search:      'magnify',
@@ -167,6 +171,7 @@ const ICON = {
   devices:     'tablet-cellphone',
   tablet:      'tablet',
   credits:     'star-four-points-outline',
+  coins:       'database-outline',
   payment:     'credit-card-outline',
   gift:        'gift-outline',
   offer:       'tag-outline',
@@ -203,6 +208,7 @@ export function Icon({
 }: { name: IconName; size?: number; color?: string; style?: StyleProp<TextStyle> }) {
   useTheme()
   if (name === 'tryOn') return <TryOnGlyph size={size} color={color} style={style} />
+  if (name === 'google') return <GoogleGlyph size={size} style={style} />
   return <MaterialCommunityIcons name={ICON[name] as any} size={size} color={color} style={style} />
 }
 
@@ -219,6 +225,20 @@ function TryOnGlyph({ size, color, style }: { size: number; color: string; style
         <Path d="M2.75 7V2.75H7M17 2.75h4.25V7M2.75 17v4.25H7M21.25 17v4.25H17" {...line} />
         {/* The T-shirt: shoulders, short sleeves, a round neck. */}
         <Path d="M9.6 5.4 6.2 7.1 5 10.3l2.6.9v6.4h8.8v-6.4l2.6-.9-1.2-3.2-3.4-1.7c-.3 1.3-1.3 2.1-2.4 2.1S9.9 6.7 9.6 5.4Z" {...line} />
+      </Svg>
+    </View>
+  )
+}
+
+/** Google's G in its own colours, as Google asks for on a sign-in button. */
+function GoogleGlyph({ size, style }: { size: number; style?: StyleProp<TextStyle> }) {
+  return (
+    <View style={[{ width: size, height: size }, style as StyleProp<ViewStyle>]} accessibilityElementsHidden importantForAccessibility="no">
+      <Svg width={size} height={size} viewBox="0 0 48 48">
+        <Path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+        <Path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+        <Path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+        <Path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
       </Svg>
     </View>
   )
@@ -247,67 +267,46 @@ export function HomeLink({ home, to, children, label = 'Home' }: {
   )
 }
 
-// ─── Title: the mockups' small capitals ──────────────────────────────────────
-// "Found Something You Love?" is set with each word's first letter at full
-// size and the rest as smaller capitals (docs/design/1.svg). This is the one
-// typographic signature: page titles and the sign-in stage only.
+// ─── Title ───────────────────────────────────────────────────────────────────
+/** A page title (h1) or a card / dialog heading (h2): Outfit semibold, in sentence case. */
 export function Title({ children, size = 'h1', tone = 'dark', align, style, numberOfLines }: {
   children: string; size?: 'h1' | 'h2'; tone?: 'dark' | 'light'
   align?: 'left' | 'center'; style?: StyleProp<TextStyle>; numberOfLines?: number
 }) {
   useTheme()
-  const base = Typography[size]
-  const small = Math.round(base.fontSize * 0.8)
-  // The last two words are held together (noWidow), so a title that wraps never
-  // leaves one word alone on its last line; each still starts with a capital.
-  const words = noWidow(children).split(/( +)/)
-  const word = (w: string, key: number) => {
-    const rest = w.slice(1).toUpperCase()
-    return (
-      <Text key={key}>
-        {w[0]?.toUpperCase()}
-        {!!rest && <Text style={{ fontSize: small }}>{rest}</Text>}
-      </Text>
-    )
-  }
   return (
     <Text
-      {...displayProps(base.fontSize)}
-      style={[base, { color: tone === 'light' ? Colors.textOnDark : Colors.text, textAlign: align }, style]}
+      style={[Typography[size], { color: tone === 'light' ? Colors.textOnDark : Colors.text, textAlign: align }, style]}
       accessibilityRole="header" numberOfLines={numberOfLines}
-      accessibilityLabel={children}
     >
-      {words.map((part, i) => {
-        if (!part.trim()) return part
-        const pair = part.split('\u00A0')
-        return pair.length === 1 ? word(part, i) : (
-          <Text key={i}>{pair.flatMap((w, j) => (j ? ['\u00A0', word(w, j)] : [word(w, j)]))}</Text>
-        )
-      })}
+      {/* The last two words stay together, so a title that wraps never leaves one word alone. */}
+      {noWidow(children)}
     </Text>
   )
 }
 
-/** Someone without a photo: their initials in the display face. */
+/** Someone without a photo: their initials. */
 export function Initials({ name, size = 30, tone = 'dark' }: { name: string; size?: number; tone?: 'dark' | 'light' }) {
   useTheme()
   const letters = name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
   return (
-    <Text {...displayProps(size)} accessibilityElementsHidden importantForAccessibility="no"
-      style={{ fontFamily: FONT_DISPLAY, fontSize: size, lineHeight: size * 1.15, letterSpacing: 1, color: tone === 'light' ? Colors.textOnDark : Colors.accentInk }}>
+    <Text accessibilityElementsHidden importantForAccessibility="no"
+      style={{ ...Weight.semibold, fontSize: size, lineHeight: size * 1.2, letterSpacing: 0.5, color: tone === 'light' ? Colors.textOnDark : Colors.accentInk }}>
       {letters}
     </Text>
   )
 }
 
 // ─── Buttons ─────────────────────────────────────────────────────────────────
-// Pills. quasar = NexoQuasar's gradient, kept for "Try it on" alone;
-// secondary = solid ink (the everyday action); outline = ink border;
-// ghost = text only; gold = sand on the dark stage; light = linen on the dark
-// stage. By consequence, on the button and in its confirmation:
-//   danger   red: can't be undone, or ends something (delete, deactivate, cancel a plan)
-//   caution  yellowish orange: interrupts something, and can be undone (pause, sign out)
-export type ButtonVariant = 'secondary' | 'outline' | 'ghost' | 'danger' | 'caution' | 'gold' | 'light' | 'quasar'
+// Pills. primary = purple, the main thing to do; tint = light purple, a step
+// down from it (Upgrade); outline = brown border; quiet = a hairline border
+// (Edit, Mark all as read); ghost = text only; light = white on cocoa. quasar =
+// NexoQuasar's gradient, for "Try it on"; brand = the same in the logo's own
+// colours, for "Reveal / Refresh my style". By consequence:
+//   danger   red words on a red tint: can't be undone, or ends something
+//            (delete, deactivate, cancel a plan); dangerSolid in its confirmation
+//   caution  yellowish orange: interrupts something, and can be undone (pause)
+export type ButtonVariant = 'primary' | 'tint' | 'outline' | 'quiet' | 'ghost' | 'danger' | 'dangerSolid' | 'caution' | 'light' | 'quasar' | 'brand'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 /** How thick the gradient border of a `ring` button is. */
@@ -315,11 +314,11 @@ const RING = 2.5
 const BTN_H: Record<ButtonSize, number> = { sm: 40, md: 48, lg: 56 }
 const BTN_FONT: Record<ButtonSize, number> = { sm: 14, md: 15, lg: 16 }
 const BTN_HOVER: Record<ButtonVariant, HoverKind> = {
-  secondary: 'fill', outline: 'line', ghost: 'ghost', danger: 'danger', caution: 'caution', gold: 'sand', light: 'light', quasar: 'qglow',
+  primary: 'fill', tint: 'tint', outline: 'line', quiet: 'line', ghost: 'ghost', danger: 'danger', dangerSolid: 'dangerfill', caution: 'caution', light: 'light', quasar: 'qglow', brand: 'qglow',
 }
 
 export function PillButton({
-  label, onPress: press, variant = 'secondary', size = 'lg', icon, trailingIcon, loading = false, disabled: off = false, disabledReason, ring = false, style, accessibilityLabel,
+  label, onPress: press, variant = 'primary', size = 'lg', icon, trailingIcon, loading = false, disabled: off = false, disabledReason, ring = false, style, accessibilityLabel,
 }: {
   label: string
   onPress: () => void
@@ -332,7 +331,7 @@ export function PillButton({
   disabled?: boolean
   /** Why it is disabled: the button still looks off, but a tap says this instead of doing nothing. */
   disabledReason?: string | null
-  /** A border in NexoQuasar's gradient (the size buttons), on a `secondary` or `outline` button. */
+  /** A border in NexoQuasar's gradient (the size buttons), around a cocoa fill or, on `outline`, the page's own colour. */
   ring?: boolean
   style?: StyleProp<ViewStyle>
   accessibilityLabel?: string
@@ -342,16 +341,16 @@ export function PillButton({
   const explain = off && !loading && !!disabledReason
   const disabled = off && !explain
   const onPress = explain ? () => toast(disabledReason!, { tone: 'info' }) : press
-  const fg = variant === 'gold' ? Colors.textOnPrimary
-    : variant === 'secondary' ? Colors.onSecondary
-      : variant === 'danger' ? Colors.onError
-      : variant === 'caution' ? Colors.onCaution
-        : variant === 'light' ? Colors.bgDark
-          : variant === 'quasar' ? '#FFFFFF'
-            : variant === 'ghost' ? Colors.secondary : Colors.text
   const isDisabled = disabled || loading
   // Looks disabled (and says so to screen readers) whether or not a tap explains why.
   const looksOff = isDisabled || explain
+  // The main button switched off turns mist, rather than a washed-out purple.
+  const muted = variant === 'primary' && !ring && off && !loading
+  const FG: Record<ButtonVariant, string> = {
+    primary: ring ? Colors.onSecondary : Colors.onAccent, tint: Colors.accentText, outline: Colors.text, quiet: Colors.text, ghost: Colors.text,
+    danger: Colors.error, dangerSolid: Colors.onError, caution: Colors.onCaution, light: Colors.onLight, quasar: '#FFFFFF', brand: '#FFFFFF',
+  }
+  const fg = muted ? Colors.textFaint : FG[variant]
   const height = BTN_H[size]
 
   const inner: ReactNode = loading
@@ -386,11 +385,13 @@ export function PillButton({
     )
   }
 
-  if (variant === 'quasar') {
+  if (variant === 'quasar' || variant === 'brand') {
+    const brand = variant === 'brand'
     return (
       <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.88} {...a11y} {...hoverProps('qglow')}
         style={[b.pill, b.qglow, looksOff && b.disabled, style]}>
-        <LinearGradient colors={Gradient.quasar} start={Gradient.start} end={Gradient.end} style={[frame, b.center]}>
+        <LinearGradient colors={brand ? Gradient.brand : Gradient.quasar} locations={brand ? Gradient.brandStops : undefined}
+          start={Gradient.start} end={Gradient.end} style={[frame, b.center]}>
           {inner}
         </LinearGradient>
       </TouchableOpacity>
@@ -399,7 +400,7 @@ export function PillButton({
 
   return (
     <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.82} {...a11y} {...hoverProps(BTN_HOVER[variant])}
-      style={[frame, b.center, b[variant], looksOff && b.disabled, style]}>
+      style={[frame, b.center, b[variant], muted ? b.muted : looksOff && b.disabled, style]}>
       {inner}
     </TouchableOpacity>
   )
@@ -409,13 +410,16 @@ const b = themed(() => StyleSheet.create({
   pill:   { borderRadius: Radius.full, overflow: 'hidden' },
   center: { alignItems: 'center', justifyContent: 'center' },
   row:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space.sm },
-  secondary: { backgroundColor: Colors.secondary },
-  outline:   { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: Colors.secondary },
+  primary:   { backgroundColor: Colors.accent },
+  muted:     { backgroundColor: Colors.bgSubtle },
+  tint:      { backgroundColor: Colors.accentTint },
+  outline:   { backgroundColor: Colors.bg, borderWidth: 1.2, borderColor: Colors.fieldEdge },
+  quiet:     { backgroundColor: Colors.bg, borderWidth: 1, borderColor: Colors.border },
   ghost:     { backgroundColor: 'transparent' },
-  danger:    { backgroundColor: Colors.error },
+  danger:    { backgroundColor: Colors.errorBg },
+  dangerSolid: { backgroundColor: Colors.error },
   caution:   { backgroundColor: Colors.caution },
-  gold:      { backgroundColor: Colors.primary },
-  light:     { backgroundColor: Colors.textOnDark },
+  light:     { backgroundColor: '#FFFFFF' },
   disabled:  { opacity: 0.45 },
   qglow: { boxShadow: '0px 8px 20px rgba(110, 50, 210, 0.30)' },
 }))
@@ -439,10 +443,10 @@ export function HoverLine({ color, bottom = 0 }: { color: string; bottom?: numbe
 
 /** A quiet text action ("Edit", "See all", "Resend code"). */
 export function TextLink({ label, onPress, tone = 'ink', icon, style }: {
-  label: string; onPress: () => void; tone?: 'ink' | 'muted' | 'danger' | 'light'; icon?: IconName; style?: StyleProp<ViewStyle>
+  label: string; onPress: () => void; tone?: 'ink' | 'accent' | 'muted' | 'danger' | 'light'; icon?: IconName; style?: StyleProp<ViewStyle>
 }) {
   useTheme()
-  const color = tone === 'muted' ? Colors.textMuted : tone === 'danger' ? Colors.error : tone === 'light' ? Colors.textOnDark : Colors.secondary
+  const color = tone === 'accent' ? Colors.accentText : tone === 'muted' ? Colors.textMuted : tone === 'danger' ? Colors.error : tone === 'light' ? Colors.textOnDark : Colors.secondary
   return (
     <TouchableOpacity onPress={onPress} accessibilityRole="link" hitSlop={8} {...hoverProps('linkline')} style={[{ flexDirection: 'row', alignItems: 'center', paddingVertical: Space.xs }, style]}>
       {/* Only as wide as the icon and words, so the line is too. */}
@@ -528,14 +532,14 @@ export function useSelectAllOnDoubleTap(value: string | undefined, enabled = tru
   return { ref, onPressIn }
 }
 
-// Label above, linen field, charcoal outline while focused, the error or hint
-// below. `pill` rounds the field fully, for a field that sits beside a pill
-// button (the product link on Home).
+// Label above, a white rounded field on a brown outline (cocoa while focused),
+// the error or hint below. A box for several lines keeps rounded corners
+// instead of round ends.
 export function Field({
-  label, error, hint, right, left, optional, pill, containerStyle, inputStyle, tone = 'light', inputRef, ...input
+  label, error, hint, right, left, optional, containerStyle, inputStyle, tone = 'light', inputRef, ...input
 }: TextInputProps & {
   label?: string; error?: string | null; hint?: string; right?: ReactNode; left?: ReactNode; optional?: boolean
-  pill?: boolean; containerStyle?: StyleProp<ViewStyle>; inputStyle?: StyleProp<TextStyle>; tone?: 'light' | 'card'
+  containerStyle?: StyleProp<ViewStyle>; inputStyle?: StyleProp<TextStyle>; tone?: 'light' | 'card'
   /** The TextInput itself, e.g. to move focus into this field (focusInput). */
   inputRef?: Ref<TextInput>
 }) {
@@ -543,7 +547,7 @@ export function Field({
   const [focused, setFocused] = useState(false)
   const disabled = input.editable === false
   const doubleTap = useSelectAllOnDoubleTap(input.value, !input.multiline, inputRef)
-  const edge = error ? Colors.error : focused ? Colors.borderStrong : pill ? Colors.secondary : Colors.border
+  const edge = error ? Colors.error : focused ? Colors.borderStrong : Colors.fieldEdge
   return (
     <View style={[f.field, containerStyle]}>
       {!!label && (
@@ -552,7 +556,7 @@ export function Field({
         </Text>
       )}
       <View style={[
-        f.wrap, tone === 'card' && f.wrapCard, pill && f.pill, disabled && f.wrapDisabled,
+        f.wrap, tone === 'card' && f.wrapCard, input.multiline && f.box, disabled && f.wrapDisabled,
       ]}>
         {left}
         <TextInput
@@ -564,14 +568,14 @@ export function Field({
           onPressIn={(e) => { doubleTap.onPressIn(); input.onPressIn?.(e) }}
           onFocus={(e) => { setFocused(true); input.onFocus?.(e) }}
           onBlur={(e) => { setFocused(false); input.onBlur?.(e) }}
-          style={[f.input, pill && { paddingHorizontal: Space.lg }, input.multiline && f.multi, noOutline, inputStyle, input.style]}
+          style={[f.input, input.multiline && f.multi, noOutline, inputStyle, input.style]}
           accessibilityLabel={input.accessibilityLabel ?? label}
         />
         {right}
         {/* The outline is its own view, made again (key) when its colour changes: Android
             recolours a rounded border in place without its corners, so a field being typed
             in lost them. The input itself is never remade, which would close the keyboard. */}
-        <View key={edge} collapsable={false} style={[f.edge, pill && f.pill, { borderColor: edge }]} />
+        <View key={edge} collapsable={false} style={[f.edge, input.multiline && f.box, { borderColor: edge }]} />
       </View>
       {!!error && (
         <View style={f.msgRow} accessibilityLiveRegion="polite">
@@ -609,22 +613,22 @@ export function PasswordField(props: TextInputProps & {
 
 const f = themed(() => StyleSheet.create({
   field: { marginTop: Space.base, gap: 6 },
-  label: { ...Typography.fieldLabel },
+  label: { ...Typography.fieldLabel, ...Weight.semibold },
   optional: { ...Typography.caption, color: Colors.textMuted },
   wrap: {
     flexDirection: 'row', alignItems: 'center', minHeight: 50,
     // The page's own colour (white; near-black in dark) on an outline.
     // The outline (edge) is drawn over the padding.
-    backgroundColor: Colors.bg, borderRadius: Radius.md, padding: 1.5,
+    backgroundColor: Colors.bg, borderRadius: Radius.full, padding: 1.5,
   },
-  edge: { ...StyleSheet.absoluteFill, borderRadius: Radius.md, borderWidth: 1.5, pointerEvents: 'none' },
+  edge: { ...StyleSheet.absoluteFill, borderRadius: Radius.full, borderWidth: 1.2, pointerEvents: 'none' },
   wrapCard: { backgroundColor: Colors.bgCard },
-  pill: { borderRadius: Radius.full },
+  box: { borderRadius: Radius.lg },
   wrapDisabled: { opacity: 0.65 },
   // minWidth 0: a web <input> otherwise won't shrink and pushes past its row.
-  input: { flex: 1, minWidth: 0, paddingHorizontal: Space.base, paddingVertical: 13, ...Typography.body, color: Colors.text },
+  input: { flex: 1, minWidth: 0, paddingHorizontal: 20, paddingVertical: 13, ...Typography.body, color: Colors.text },
   multi: { minHeight: 104, textAlignVertical: 'top' },
-  eye: { paddingHorizontal: Space.md, alignSelf: 'stretch', justifyContent: 'center' },
+  eye: { paddingLeft: Space.sm, paddingRight: 18, alignSelf: 'stretch', justifyContent: 'center' },
   msgRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   error: { ...Typography.caption, color: Colors.error, flex: 1 },
   hint: { ...Typography.caption, color: Colors.textMuted },
@@ -642,12 +646,11 @@ export function SearchField({ value, onChangeText, placeholder, tone = 'card', s
       onChangeText={onChangeText}
       placeholder={placeholder}
       tone={tone}
-      pill
       containerStyle={[{ marginTop: 0 }, style]}
       inputStyle={{ paddingHorizontal: Space.sm }}
       autoCorrect={false}
       accessibilityLabel={rest.accessibilityLabel ?? placeholder}
-      left={<View style={{ paddingLeft: Space.base }}><Icon name="search" size={18} color={Colors.textMuted} /></View>}
+      left={<View style={{ paddingLeft: 20 }}><Icon name="search" size={18} color={Colors.textMuted} /></View>}
       right={value ? (
         <TouchableOpacity onPress={() => onChangeText('')} accessibilityLabel="Clear search" hitSlop={8} {...hoverProps('icon')} style={{ paddingHorizontal: Space.md }}>
           <Icon name="close" size={16} color={Colors.textMuted} />
@@ -666,7 +669,7 @@ export type NoticeTone = 'error' | 'warning' | 'info' | 'success'
 export const NOTICE_TONES: Record<NoticeTone, { fg: string; bg: string; icon: IconName }> = {
   get error()   { return { fg: Colors.error,     bg: Colors.errorBg,       icon: 'alert' as IconName } },
   get warning() { return { fg: Colors.warning,   bg: Colors.warningBg,     icon: 'alert' as IconName } },
-  get info()    { return { fg: Colors.secondary, bg: Colors.primarySubtle, icon: 'info' as IconName } },
+  get info()    { return { fg: Colors.accentText, bg: Colors.accentTint, icon: 'info' as IconName } },
   get success() { return { fg: Colors.success,   bg: Colors.successBg,     icon: 'success' as IconName } },
 }
 
@@ -705,7 +708,7 @@ const n = themed(() => StyleSheet.create({
 }))
 
 // ─── Segmented control ───────────────────────────────────────────────────────
-// Two to four exclusive options in one linen pill; the chosen one is charcoal.
+// Two to four exclusive options in one mist pill; the chosen one is cocoa.
 export function Segmented<T extends string>({ options, value, onChange, size = 'md', disabled, style, accessibilityLabel }: {
   options: readonly { value: T; label: string; hint?: string }[]
   value: T; onChange: (v: T) => void; size?: 'sm' | 'md' | 'lg'; disabled?: boolean
@@ -810,13 +813,15 @@ const ut = themed(() => StyleSheet.create({
 }))
 
 // ─── Chips ───────────────────────────────────────────────────────────────────
-export function Chip({ label, selected, onPress, icon, count }: {
+export function Chip({ label, selected, onPress, icon, count, segment }: {
   label: string; selected?: boolean; onPress: () => void; icon?: IconName; count?: number
+  /** Inside a mist track (FilterChips track): no outline of its own. */
+  segment?: boolean
 }) {
   useTheme()
   return (
     <TouchableOpacity
-      onPress={onPress} style={[c.chip, selected && c.chipOn]} activeOpacity={0.85} {...hoverProps('chip')}
+      onPress={onPress} style={[c.chip, segment && c.segment, selected && c.chipOn]} activeOpacity={0.85} {...hoverProps(segment ? 'tab' : 'chip')}
       accessibilityRole="button" accessibilityState={{ selected: !!selected }}
     >
       {icon && <Icon name={icon} size={14} color={selected ? Colors.onSecondary : Colors.secondary} />}
@@ -830,13 +835,14 @@ export function Chip({ label, selected, onPress, icon, count }: {
  * A row of filters that can be combined. "All" is chosen while nothing else
  * is; the `primary` most-used filters show as chips and the rest sit under
  * "More" (a menu of checkable items); "Clear filters" is a plain link, so it
- * doesn't read as one more filter.
+ * doesn't read as one more filter. `track` sets them in one mist pill, as
+ * the segmented control (the store's Notifications).
  */
 export type FilterOption = { id: string; label: string; icon?: IconName }
 
-export function FilterChips({ options, primary, selected, onChange, allLabel = 'All', style }: {
+export function FilterChips({ options, primary, selected, onChange, allLabel = 'All', track = false, style }: {
   options: readonly FilterOption[]; primary: number; selected: readonly string[]
-  onChange: (next: string[]) => void; allLabel?: string; style?: StyleProp<ViewStyle>
+  onChange: (next: string[]) => void; allLabel?: string; track?: boolean; style?: StyleProp<ViewStyle>
 }) {
   useTheme()
   const anchor = useRef<View>(null)
@@ -851,12 +857,13 @@ export function FilterChips({ options, primary, selected, onChange, allLabel = '
   return (
     <>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={style} contentContainerStyle={fc.row}>
-        <Chip label={allLabel} selected={selected.length === 0} onPress={() => onChange([])} />
-        {shown.map((o) => <Chip key={o.id} label={o.label} icon={o.icon} selected={selected.includes(o.id)} onPress={() => toggle(o.id)} />)}
+        <View style={[fc.row, track && fc.track]}>
+        <Chip label={allLabel} selected={selected.length === 0} onPress={() => onChange([])} segment={track} />
+        {shown.map((o) => <Chip key={o.id} label={o.label} icon={o.icon} selected={selected.includes(o.id)} onPress={() => toggle(o.id)} segment={track} />)}
         {more.length > 0 && (
           <View ref={anchor} collapsable={false}>
             <TouchableOpacity
-              onPress={openMore} style={[c.chip, hiddenOn > 0 && c.chipOn]} activeOpacity={0.85} {...hoverProps('chip')}
+              onPress={openMore} style={[c.chip, track && c.segment, hiddenOn > 0 && c.chipOn]} activeOpacity={0.85} {...hoverProps(track ? 'tab' : 'chip')}
               accessibilityRole="button" accessibilityLabel={`More filters${hiddenOn ? `, ${hiddenOn} chosen` : ''}`}
             >
               <Text style={[c.text, hiddenOn > 0 && { color: Colors.onSecondary }]}>{hiddenOn ? `More · ${hiddenOn}` : 'More'}</Text>
@@ -864,6 +871,7 @@ export function FilterChips({ options, primary, selected, onChange, allLabel = '
             </TouchableOpacity>
           </View>
         )}
+        </View>
         {selected.length > 0 && (
           <View style={fc.clearWrap}>
             <View style={fc.sep} />
@@ -900,7 +908,8 @@ export function FilterChips({ options, primary, selected, onChange, allLabel = '
 }
 
 const fc = themed(() => StyleSheet.create({
-  row: { gap: Space.sm, alignItems: 'center' },
+  row: { flexDirection: 'row', gap: Space.sm, alignItems: 'center' },
+  track: { padding: 4, gap: 2, backgroundColor: Colors.bgSubtle, borderRadius: Radius.full },
   clearWrap: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingLeft: Space.xs },
   sep: { width: 1, height: 20, backgroundColor: Colors.border },
   menu: {
@@ -913,9 +922,10 @@ const fc = themed(() => StyleSheet.create({
 }))
 
 /** A small read-only tag (status, size, "Tried on"). */
-export function Tag({ label, tone = 'neutral', dot }: { label: string; tone?: 'neutral' | NoticeTone | 'dark'; dot?: boolean }) {
+export function Tag({ label, tone = 'neutral', dot }: { label: string; tone?: 'neutral' | NoticeTone | 'dark' | 'accent'; dot?: boolean }) {
   useTheme()
-  const t = tone === 'neutral' ? { fg: Colors.textMuted, bg: Colors.bgSubtle }
+  const t = tone === 'neutral' ? { fg: Colors.text, bg: Colors.bgSubtle }
+    : tone === 'accent' ? { fg: Colors.accentText, bg: Colors.accentTint }
     : tone === 'dark' ? { fg: Colors.onSecondary, bg: Colors.secondary }
       : { fg: NOTICE_TONES[tone].fg, bg: NOTICE_TONES[tone].bg }
   return (
@@ -928,12 +938,13 @@ export function Tag({ label, tone = 'neutral', dot }: { label: string; tone?: 'n
 
 const c = themed(() => StyleSheet.create({
   chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14,
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: Space.base,
     borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard,
   },
+  segment: { backgroundColor: 'transparent', borderColor: 'transparent' },
   chipOn: { backgroundColor: Colors.secondary, borderColor: Colors.secondary },
-  text: { ...Typography.bodySmall, ...Weight.medium, color: Colors.secondary },
-  count: { ...Typography.caption, color: Colors.textMuted },
+  text: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary },
+  count: { ...Typography.bodySmall, color: Colors.textMuted },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: Radius.full },
   dot: { width: 6, height: 6, borderRadius: 3 },
   tagText: { ...Typography.caption, ...Weight.semibold },
@@ -970,6 +981,18 @@ const cb = themed(() => StyleSheet.create({
   hint: { ...Typography.caption },
 }))
 
+/** On / off: a cocoa pill with the white knob inside it, the same on every device. */
+export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+  useTheme()
+  return (
+    <TouchableOpacity onPress={() => onChange(!value)} activeOpacity={0.85} hitSlop={10}
+      accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value}
+      style={{ width: 46, height: 28, padding: 3, borderRadius: Radius.full, alignItems: value ? 'flex-end' : 'flex-start', backgroundColor: value ? Colors.secondary : Colors.border }}>
+      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: SWITCH_COLORS.thumbColor }} />
+    </TouchableOpacity>
+  )
+}
+
 /** Brand colours for <Switch>: spread them onto it ({...SWITCH_COLORS}).
  *  activeThumbColor / activeTrackColor are the web (react-native-web) names;
  *  without them the "on" state falls back to teal. Getters, so each spread
@@ -985,7 +1008,8 @@ export const SWITCH_COLORS = {
 
 // ─── Surfaces ────────────────────────────────────────────────────────────────
 // plain: the card colour on a hairline (text content) · raised: with the soft
-// shadow (images: products, try-ons) · sunken: linen · dark: the dark stage.
+// shadow (images: products, try-ons) · sunken: mist · dark: cocoa. Mist with the
+// dot grid is components/Decor's MistCard.
 export function Card({ children, variant = 'plain', padded = true, style }: {
   children: ReactNode; variant?: 'plain' | 'raised' | 'sunken' | 'dark'; padded?: boolean; style?: StyleProp<ViewStyle>
 }) {
@@ -994,9 +1018,9 @@ export function Card({ children, variant = 'plain', padded = true, style }: {
 }
 
 const cd = themed(() => StyleSheet.create({
-  base:   { borderRadius: Radius.lg, gap: Space.md },
+  base:   { borderRadius: Radius.xl, gap: Space.md },
   padded: { padding: Space.lg },
-  plain:  { backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.borderSubtle },
+  plain:  { backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.border },
   raised: { backgroundColor: Colors.bgCard, ...Shadow.card },
   sunken: { backgroundColor: Colors.bgSubtle },
   dark:   { backgroundColor: Colors.bgDark },
@@ -1048,7 +1072,7 @@ export function Skeleton({ width = '100%', height = 14, radius = Radius.sm, styl
   return (
     <Animated.View
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[{ width, height, borderRadius: radius, backgroundColor: tone === 'dark' ? 'rgba(236,228,225,0.10)' : Colors.secondarySubtle, opacity: pulse }, style]}
+      style={[{ width, height, borderRadius: radius, backgroundColor: tone === 'dark' ? 'rgba(255,255,255,0.12)' : Colors.secondarySubtle, opacity: pulse }, style]}
     />
   )
 }
@@ -1079,7 +1103,7 @@ export function EmptyState({ icon, title, body, action, secondary, tone = 'light
   return (
     <View style={[es.wrap, style]}>
       {icon && (
-        <View style={[es.icon, dark && { backgroundColor: 'rgba(236,228,225,0.08)' }]}>
+        <View style={[es.icon, dark && { backgroundColor: 'rgba(255,255,255,0.12)' }]}>
           <Icon name={icon} size={26} color={dark ? Colors.primaryLight : Colors.accentInk} />
         </View>
       )}
@@ -1087,7 +1111,7 @@ export function EmptyState({ icon, title, body, action, secondary, tone = 'light
       {!!body && <Text style={[es.body, dark && { color: Colors.textOnDarkMuted }]}>{noWidow(body)}</Text>}
       {action && (
         <PillButton label={action.label} icon={action.icon} onPress={action.onPress} size="md"
-          variant={dark ? 'gold' : 'secondary'} style={{ marginTop: Space.sm, minWidth: 200 }} />
+          variant={dark ? 'light' : 'primary'} style={{ marginTop: Space.sm, minWidth: 200 }} />
       )}
       {secondary && <TextLink label={secondary.label} onPress={secondary.onPress} tone={dark ? 'light' : 'ink'} />}
     </View>
@@ -1119,7 +1143,6 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
 } & Omit<ScrollViewProps, 'style' | 'contentContainerStyle'>) {
   useTheme()
   const gutter = usePageGutter()
-  const footerPin = useFooterPin()
   const column = [{ width: '100%' as const, maxWidth: Layout[width] + gutter * 2, alignSelf: 'center' as const, paddingHorizontal: gutter, gap }, contentStyle]
   // In dark mode a dark page is simply the page: the stage colour is for cards.
   const bg = { backgroundColor: tone === 'dark' && currentScheme() === 'light' ? Colors.bgDark : Colors.bg }
@@ -1130,9 +1153,9 @@ export function Page({ children, width = 'app', gap = Space.lg, scroll = true, s
       keyboardShouldPersistTaps="handled" {...rest}>
       {footer ? (
         <>
-          {/* The content keeps its own spacing; the footer comes after it (at the window's bottom on a computer). */}
+          {/* The content keeps its own spacing; the footer comes after it, at the bottom of a short page. */}
           <View style={{ gap }}>{children}</View>
-          <View style={[pg.footer, footerPin]}>{footer}</View>
+          <View style={[pg.footer, FOOTER_PIN]}>{footer}</View>
         </>
       ) : children}
     </ScrollView>
@@ -1145,37 +1168,32 @@ const pg = themed(() => StyleSheet.create({
 }))
 
 /**
- * Where the legal footer goes on a short page. On a computer it is pinned to
- * the bottom of the window; on a phone or tablet it follows the content, so no
- * empty band opens between the last section and "Privacy Policy".
+ * Holds the legal footer at the bottom of a short page: just above the tabs on a
+ * phone or tablet, at the end of the window on a computer. The scroll content
+ * around it must have flexGrow: 1. On a longer page it follows the content.
  */
-const FOOTER_PINNED = { marginTop: 'auto' } as const
-export function useFooterPin(): ViewStyle | null {
-  return useDesktopLayout() ? FOOTER_PINNED : null
-}
+export const FOOTER_PIN = { marginTop: 'auto' } as const
 
-/** The top of a page: small-caps title, a line of context, actions on the right. */
-export function PageHeader({ title, subtitle, actions, back, tone = 'dark', style }: {
+/**
+ * The top of a page: the title and a line of context, with the actions on the
+ * right, level with the middle of the two. On a phone the actions move below,
+ * unless `inline` keeps them beside a short title (Customers).
+ */
+export function PageHeader({ title, subtitle, actions, back, inline, tone = 'dark', style }: {
   title: string; subtitle?: string; actions?: ReactNode; back?: { label: string; onPress: () => void }
-  tone?: 'dark' | 'light'; style?: StyleProp<ViewStyle>
+  inline?: boolean; tone?: 'dark' | 'light'; style?: StyleProp<ViewStyle>
 }) {
   useTheme()
-  const sub = !!subtitle && <Text style={[ph.sub, tone === 'light' && { color: Colors.textOnDarkMuted }]}>{noWidow(subtitle)}</Text>
   return (
     <View style={[ph.wrap, style]}>
       {back && <TextLink label={back.label} icon="back" tone={tone === 'light' ? 'light' : 'muted'} onPress={back.onPress} style={{ alignSelf: 'flex-start' }} />}
-      {/* The actions line up with the line of context under the title (centred
-          on it), or with the title when there is none. */}
-      <View style={ph.row}>
-        <View style={ph.grow}><Title tone={tone}>{title}</Title></View>
-        {actions && !subtitle && <View style={ph.actions}>{actions}</View>}
-      </View>
-      {!!subtitle && (actions ? (
-        <View style={ph.row}>
-          <View style={ph.grow}>{sub}</View>
-          <View style={ph.actions}>{actions}</View>
+      <View style={[ph.row, inline && ph.rowInline]}>
+        <View style={[ph.grow, inline && ph.growInline]}>
+          <Title tone={tone}>{title}</Title>
+          {!!subtitle && <Text style={[ph.sub, tone === 'light' && { color: Colors.textOnDarkMuted }]}>{noWidow(subtitle)}</Text>}
         </View>
-      ) : sub)}
+        {actions && <View style={ph.actions}>{actions}</View>}
+      </View>
     </View>
   )
 }
@@ -1186,43 +1204,58 @@ const ph = themed(() => StyleSheet.create({
   // minWidth: on Android/iOS a wrapping row shrinks its items instead of wrapping
   // them, so without a floor the title and context squeeze into a one-letter
   // column next to the actions on a phone; with it, the actions move below.
-  grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 200 },
-  // Pulled up: the title's line has empty space under its capitals. textWrap (web):
-  // when the line must break, both lines come out about as long.
-  sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620, marginTop: -6, ...({ textWrap: 'balance' } as object) },
+  grow:    { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 200, gap: Space.xs },
+  rowInline:  { flexWrap: 'nowrap' },
+  growInline: { flexBasis: 0, minWidth: 0 },
+  // textWrap (web): when the line must break, both lines come out about as long.
+  sub:     { ...Typography.body, color: Colors.textMuted, maxWidth: 620, ...({ textWrap: 'balance' } as object) },
   actions: { flexDirection: 'row', gap: Space.sm, alignItems: 'center', flexShrink: 1, maxWidth: '100%' },
 }))
 
 // ─── Header pieces ───────────────────────────────────────────────────────────
 /**
- * The credits counter in the top bars: a red shade when running low, solid red
- * when there are none left. `tip` shows on hover (web).
+ * The credits counter in the top bars, on the purple tint: "1,000 try-ons left"
+ * (store), or the number in a purple disc and "credit" (shopper, `disc`). A red
+ * tint when running low, with a red edge when there are none left. `tip` shows
+ * on hover (web).
  */
-export function CreditPill({ label, empty, low, tip, onPress, accessibilityLabel }: {
-  label: string; empty?: boolean; low?: boolean; tip?: string; onPress: () => void; accessibilityLabel?: string
+export function CreditPill({ label, count, disc, icon, empty, low, tip, onPress, accessibilityLabel }: {
+  label: string
+  /** The number, set apart from the words in `label`. */
+  count?: string
+  disc?: boolean; icon?: IconName; empty?: boolean; low?: boolean; tip?: string; onPress: () => void; accessibilityLabel?: string
 }) {
   useTheme()
-  const red = empty || low
+  const color = empty || low ? Colors.error : Colors.accentText
+  const inDisc = disc && !!count
   return (
     <TouchableOpacity
-      style={[hp.pill, low && hp.pillLow, empty && hp.pillEmpty]} onPress={onPress} activeOpacity={0.85} {...hoverProps('chip', tip)}
+      style={[hp.pill, inDisc && hp.pillDisc, low && hp.pillLow, empty && hp.pillEmpty]} onPress={onPress} activeOpacity={0.85} {...hoverProps('tint', tip)}
       accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
     >
-      <Icon name="star" size={13} color={red ? Colors.error : Colors.primaryDark} />
-      <Text style={[hp.text, red && { color: Colors.error }]} numberOfLines={1}>{label}</Text>
+      {icon && <Icon name={icon} size={14} color={color} />}
+      {inDisc
+        ? <View style={[hp.disc, (empty || low) && { backgroundColor: Colors.error }]}><Text style={[hp.discText, (empty || low) && { color: Colors.onError }]}>{count}</Text></View>
+        : !!count && <Text style={[hp.count, { color }]} numberOfLines={1}>{count}</Text>}
+      <Text style={[hp.text, { color }]} numberOfLines={1}>{label}</Text>
     </TouchableOpacity>
   )
 }
 
 const hp = themed(() => StyleSheet.create({
   pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36,
-    backgroundColor: Colors.bgCard, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border,
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38,
+    backgroundColor: Colors.accentTint, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.accentTint,
     paddingHorizontal: 14,
   },
+  pillDisc: { paddingLeft: 5, gap: Space.sm },
   pillLow: { backgroundColor: Colors.errorBg, borderColor: Colors.errorLine },
   pillEmpty: { backgroundColor: Colors.errorBg, borderColor: Colors.error },
-  text: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary },
+  // Grows sideways for two and three digits.
+  disc: { minWidth: 26, height: 26, borderRadius: 13, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.accent },
+  discText: { ...Weight.semibold, fontSize: 13, lineHeight: 17, color: Colors.onAccent },
+  count: { ...Typography.bodySmall, ...Weight.semibold, fontSize: 14 },
+  text: { ...Typography.bodySmall, ...Weight.medium },
 }))
 
 // ─── Phones / tablets vs computers ───────────────────────────────────────────
@@ -1256,22 +1289,27 @@ export function useDesktopLayout(minWidth: number = Layout.desktop): boolean {
 }
 
 // ─── Tab bars ────────────────────────────────────────────────────────────────
-// Phones and tablets (every iPad, in the app or the browser): the mockups'
-// bottom bar — the card colour, rounded at the top, the current tab an ink capsule
-// holding its icon and name. A computer's browser (useDesktopLayout): the same
+// Phones and tablets (every iPad, in the app or the browser): the bottom bar,
+// white for stores and `mist` for shoppers, the current tab a cocoa box holding
+// its icon and name, both white. A computer's browser (useDesktopLayout): the same
 // tabs sit in the top bar beside the wordmark.
 export type TabItem = { name: string; title: string; short?: string; icon: IconName }
 
 type TabBarState = { index: number; routes: { key: string; name: string }[] }
 type TabBarNav = { navigate: (name: string) => void; emit?: (e: any) => any }
 
-export function AppTabBar({ state, navigation, items, desktop, insetBottom, brand, right, badges, aliases }: {
+export function AppTabBar({ state, navigation, items, desktop, insetBottom, brand, right, badges, aliases, mist, compactBelow = 0 }: {
   state: TabBarState; navigation: TabBarNav; items: TabItem[]; desktop: boolean; insetBottom: number
   brand?: ReactNode; right?: ReactNode; badges?: Record<string, number>
+  /** Top bar: under this window width the tabs drop their icons and close up, so the row still fits. */
+  compactBelow?: number
+  /** The bottom bar on mist (the shopper app) rather than white. */
+  mist?: boolean
   /** Screens outside the bar that belong to a tab, so it stays shown as chosen (a customer's folder → Customers). */
   aliases?: Record<string, string>
 }) {
   useTheme()
+  const compact = useWindowDimensions().width < compactBelow
   const routeName = state.routes[state.index]?.name
   const current = aliases?.[routeName] ?? routeName
   const go = async (name: string, key: string) => {
@@ -1286,7 +1324,7 @@ export function AppTabBar({ state, navigation, items, desktop, insetBottom, bran
   if (desktop) {
     return (
       <View style={tb.top}>
-        <View style={tb.topInner}>
+        <View style={[tb.topInner, compact && tb.topInnerCompact]}>
           {brand}
           <View style={tb.topNav} accessibilityRole="tablist">
             {routes.map(({ it, route }) => {
@@ -1295,9 +1333,9 @@ export function AppTabBar({ state, navigation, items, desktop, insetBottom, bran
                 <Pressable
                   key={route.key} onPress={() => go(it.name, route.key)}
                   accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={it.title}
-                  style={(st: any) => [tb.topItem, on ? tb.topItemOn : st.hovered && tb.topItemHover]} {...hoverProps('own')}
+                  style={(st: any) => [tb.topItem, compact && tb.topItemCompact, on ? tb.topItemOn : st.hovered && tb.topItemHover]} {...hoverProps('own')}
                 >
-                  <Icon name={it.icon} size={18} color={on ? Colors.onSecondary : Colors.primaryDark} />
+                  {!compact && <Icon name={it.icon} size={18} color={on ? Colors.onSecondary : Colors.textMuted} />}
                   <Text style={[tb.topText, on && { color: Colors.onSecondary }]}>{it.title}</Text>
                   {!!badges?.[it.name] && <Badge n={badges[it.name]} inline />}
                 </Pressable>
@@ -1311,7 +1349,7 @@ export function AppTabBar({ state, navigation, items, desktop, insetBottom, bran
   }
 
   return (
-    <View style={[tb.bottom, { paddingBottom: Space.sm + insetBottom }]} accessibilityRole="tablist">
+    <View style={[tb.bottom, mist && tb.bottomMist, { paddingBottom: Space.sm + insetBottom }]} accessibilityRole="tablist">
       {routes.map(({ it, route }) => {
         const on = current === it.name
         return (
@@ -1324,7 +1362,7 @@ export function AppTabBar({ state, navigation, items, desktop, insetBottom, bran
                 sent with it and the capsule drew square. Keep the view, and remake it on change. */}
             <View key={on ? 'on' : 'off'} collapsable={false} style={[tb.capsule, on && tb.capsuleOn]}>
               <View>
-                <Icon name={it.icon} size={22} color={on ? Colors.onSecondary : Colors.primaryDark} />
+                <Icon name={it.icon} size={22} color={on ? Colors.onSecondary : Colors.textMuted} />
                 {!!badges?.[it.name] && <Badge n={badges[it.name]} />}
               </View>
               <Text style={[tb.label, on && tb.labelOn]} numberOfLines={1}>{it.short ?? it.title}</Text>
@@ -1354,21 +1392,24 @@ const tb = themed(() => StyleSheet.create({
     flexDirection: 'row', backgroundColor: Colors.bgCard, paddingTop: Space.sm, paddingHorizontal: Space.sm,
     borderTopWidth: 1, borderTopColor: Colors.border, ...Shadow.nav,
   },
+  bottomMist: { backgroundColor: Colors.bgSubtle, borderTopColor: Colors.bgSubtle },
   item: { flex: 1, alignItems: 'center' },
   // 6 px sides: the longest label ("Notifications", ~71 px) still fits a 360 px-wide phone's quarter.
   capsule: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 64, maxWidth: 96, paddingHorizontal: 6, paddingVertical: 7, borderRadius: Radius.lg },
-  capsuleOn: { backgroundColor: Colors.secondary },
-  label: { ...Typography.caption, ...Weight.medium, fontSize: 11, lineHeight: 14, color: Colors.accentInk },
-  labelOn: { color: Colors.onSecondary },
+  capsuleOn: { backgroundColor: Colors.secondary, ...Shadow.lift },
+  label: { ...Typography.caption, ...Weight.medium, fontSize: 11, lineHeight: 14, color: Colors.textMuted },
+  labelOn: { ...Weight.semibold, color: Colors.onSecondary },
 
   top: { backgroundColor: Colors.bg, borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle },
   topInner: {
     flexDirection: 'row', alignItems: 'center', gap: Space.xl, width: '100%', maxWidth: Layout.wide + 64,
     alignSelf: 'center', paddingHorizontal: Space.xl, paddingVertical: Space.md,
   },
+  topInnerCompact: { gap: Space.base, paddingHorizontal: Space.lg },
+  topItemCompact: { paddingHorizontal: 10, gap: 6 },
   topNav: { flexDirection: 'row', gap: Space.xs, flex: 1 },
   topItem: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingHorizontal: Space.base, minHeight: 40, borderRadius: Radius.full },
-  topItemOn: { backgroundColor: Colors.secondary },
+  topItemOn: { backgroundColor: Colors.secondary, ...Shadow.lift },
   topItemHover: { backgroundColor: Colors.bgSubtle },
   topText: { ...Typography.bodySmall, ...Weight.semibold, fontSize: 14, color: Colors.text },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
@@ -1498,7 +1539,7 @@ export function DialogHost() {
           )}
           <View style={dg.actions}>
             <PillButton label={req.cancelLabel ?? 'Cancel'} variant="ghost" size="sm" onPress={() => close(null)} />
-            <PillButton label={req.confirmLabel} variant={req.danger ? 'danger' : req.caution ? 'caution' : 'secondary'} size="sm" onPress={submit} />
+            <PillButton label={req.confirmLabel} variant={req.danger ? 'dangerSolid' : req.caution ? 'caution' : 'primary'} size="sm" onPress={submit} />
           </View>
         </View>
       </View>

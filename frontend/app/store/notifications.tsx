@@ -10,8 +10,9 @@ import { useStoreUnread } from '../../lib/b2b'
 import { storeLinkTarget } from '../../lib/storeLink'
 import { fmtDateTime, relativeTime } from '../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
-import { EmptyState, FilterChips, Icon, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName, hoverProps } from '../../lib/ui'
+import { EmptyState, FilterChips, Notice, Page, PageHeader, PillButton, Skeleton, toast, type IconName, hoverProps } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { IconDisc } from '../../components/CardArt'
 import { RowMenu } from '../../components/owner/kit'
 
 // ─── Notifications (/store/notifications) ─────────────────────────────────────
@@ -136,14 +137,14 @@ export default function StoreNotifications() {
   const anyUnread = !!all?.some((i) => !i.read)
 
   return (
-    <Page width="reading" gap={Space.base} footer={<LegalFooter business />}>
+    <Page width="reading" gap={Space.base} footer={<LegalFooter links={false} />}>
       <PageHeader
         title="Notifications"
         subtitle={say('Credits, your plan, customers and devices — and messages from Atelier.', 'Payments, credits, your plan, customers and devices — and messages from Atelier.')}
-        actions={<PillButton label="Mark all as read" icon="check" variant="outline" size="sm" onPress={readAll} disabled={!anyUnread} />}
+        actions={<PillButton label="Mark all as read" icon="check" variant="quiet" size="sm" onPress={readAll} disabled={!anyUnread} />}
       />
 
-      <FilterChips options={FILTERS} primary={PRIMARY_FILTERS} selected={filters} onChange={setFilters} />
+      <FilterChips track options={FILTERS} primary={PRIMARY_FILTERS} selected={filters} onChange={setFilters} />
 
       {error && <Notice tone="error" text={error} actionLabel="Retry" onAction={() => load()} />}
 
@@ -179,9 +180,9 @@ export default function StoreNotifications() {
                   key={n.id} style={[x.item, !n.read && x.unread]} {...hoverProps('row')} onPress={() => open(n)} activeOpacity={0.85} focusable={false}
                   accessibilityLabel={`${n.read ? '' : 'Unread. '}${meta.label}. ${n.title}. ${n.body}`}
                 >
-                  <View style={[x.dot, { opacity: n.read ? 0 : 1 }]} />
-                  <View style={[x.icon, n.from === 'atelier' && x.iconAtelier]}>
-                    <Icon name={meta.icon} size={18} color={n.from === 'atelier' ? Colors.onSecondary : Colors.secondary} />
+                  <View>
+                    <IconDisc icon={meta.icon} tone={n.category === 'credits' ? 'accent' : n.from === 'atelier' ? 'cocoa' : 'mist'} />
+                    {!n.read && <View style={x.dot} />}
                   </View>
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <Text style={[x.title, !n.read && x.titleUnread]}>{n.title}</Text>
@@ -202,16 +203,14 @@ export default function StoreNotifications() {
 }
 
 const x = themed(() => StyleSheet.create({
-  group: { ...Typography.label, marginTop: Space.sm },
+  group: { ...Typography.label, color: Colors.caramel, marginTop: Space.sm },
   item: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: Space.md, padding: Space.md,
-    backgroundColor: Colors.bgCard, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.borderSubtle,
+    flexDirection: 'row', alignItems: 'flex-start', gap: Space.md, padding: Space.base,
+    backgroundColor: Colors.bgCard, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.border,
   },
-  unread: { borderColor: Colors.primaryLight },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.error, marginTop: 14, marginLeft: -4 },
-  icon: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.bgSubtle, alignItems: 'center', justifyContent: 'center' },
-  iconAtelier: { backgroundColor: Colors.secondary },
-  title: { ...Typography.bodySmall, ...Weight.medium },
+  unread: { borderColor: Colors.caramel },
+  dot: { position: 'absolute', top: -1, right: -1, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: Colors.bgCard, backgroundColor: Colors.error },
+  title: { ...Typography.body, ...Weight.medium },
   titleUnread: { ...Weight.semibold },
   body: { ...Typography.bodySmall, color: Colors.textMuted, lineHeight: 20 },
   meta: { ...Typography.caption, color: Colors.textMuted, marginTop: 2 },

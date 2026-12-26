@@ -8,8 +8,8 @@ import { CheckoutNotOpened, openCashfreeCheckout } from './cashfreeCheckout'
 import { PRICING_OPTIONS, inr } from './pricing'
 import { creditsLeft, useMembershipStore } from './store'
 import type { Membership, PricingOption, PurchaseType } from './types'
-import { Colors, Typography, Space, Radius, Shadow, Weight, themed, useTheme } from './theme'
-import { Field, PillButton, Tag } from './ui'
+import { Colors, Typography, Space, Radius, themed, useTheme } from './theme'
+import { PillButton, Tag, promptDialog } from './ui'
 import { openWebCheckout } from './webCheckout'
 import { say } from './wording'
 
@@ -135,7 +135,7 @@ function ChoosePlan({ onPurchased }: PurchaseProps) {
       {canPay === false ? (
         <Text style={s.websiteText}>Plans aren’t available right now. Please try again in a little while.</Text>
       ) : (
-        <PillButton label={busy ? 'Opening…' : 'Choose a plan'} variant="gold" size="md" loading={busy} disabled={canPay === null} onPress={open} />
+        <PillButton label={busy ? 'Opening…' : 'Choose a plan'} size="md" loading={busy} disabled={canPay === null} onPress={open} />
       )}
       <Text style={s.note}>1 credit = 1 try-on. Credits stack and expire 90 days after they’re added. Size advice and style tips are free.</Text>
     </View>
@@ -150,6 +150,30 @@ export function tenDigitMobile(input: string): string | null {
   return /^[6-9]\d{9}$/.test(digits) ? digits : null
 }
 
+/**
+ * Cashfree needs the payer's mobile number. The page has no field for it: it is
+ * asked for once a plan is chosen, filled in with the last one used on this
+ * device. Null when the person cancels.
+ */
+async function askMobile(opt: PricingOption): Promise<string | null> {
+  const remembered = await AsyncStorage.getItem(PHONE_KEY).catch(() => null)
+  const typed = await promptDialog({
+    title: 'Your mobile number',
+    body: 'The payment provider needs it. It’s remembered on this device.',
+    confirmLabel: `Pay ${inr(opt.amountInr)}`,
+    input: {
+      label: '10-digit mobile number',
+      initial: remembered ?? '',
+      keyboardType: 'phone-pad',
+      validate: (v) => (tenDigitMobile(v) ? null : 'Enter your 10-digit mobile number to pay.'),
+    },
+  })
+  const mobile = typed && tenDigitMobile(typed)
+  if (!mobile) return null
+  AsyncStorage.setItem(PHONE_KEY, mobile).catch(() => {})
+  return mobile
+}
+
 function PackChooser({ onPurchased, onOutcome }: PurchaseProps) {
   useTheme()
   const { options, canPay } = usePricing()
@@ -159,12 +183,6 @@ function PackChooser({ onPurchased, onOutcome }: PurchaseProps) {
   const [gridWidth, setGridWidth] = useState(0)
   const stack = (gridWidth || width) < 460
   const [busy, setBusy] = useState<PurchaseType | null>(null)
-  // Cashfree needs the payer's mobile number; remembered on this device.
-  const [phone, setPhone] = useState('')
-  const [phoneError, setPhoneError] = useState<string | null>(null)
-  useEffect(() => {
-    AsyncStorage.getItem(PHONE_KEY).then((v) => { if (v) setPhone(v) }).catch(() => {})
-  }, [])
   const recommended = options.find((o) => o.recommended)?.type ?? options[Math.min(1, options.length - 1)]?.type
 
   async function buy(opt: PricingOption) {
@@ -174,10 +192,8 @@ function PackChooser({ onPurchased, onOutcome }: PurchaseProps) {
       showAlert('Buying isn’t available right now', 'Please try again in a little while.')
       return
     }
-    const mobile = tenDigitMobile(phone)
-    if (!mobile) { setPhoneError('Enter your 10-digit mobile number to pay.'); return }
-    setPhoneError(null)
-    AsyncStorage.setItem(PHONE_KEY, mobile).catch(() => {})
+    const mobile = await askMobile(opt)
+    if (!mobile) return
     setBusy(opt.type)
     try {
       await payWithCashfree(opt, mobile)
@@ -224,37 +240,22 @@ function PackChooser({ onPurchased, onOutcome }: PurchaseProps) {
 
   return (
     <View style={{ gap: Space.base }}>
-      {canPay && (
-        <Field
-          label="Mobile number"
-          hint="The payment provider needs it. It’s remembered on this device."
-          value={phone}
-          onChangeText={(t) => { setPhone(t); setPhoneError(null) }}
-          placeholder="10-digit mobile number"
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          maxLength={16}
-          error={phoneError}
-          tone="card"
-          containerStyle={{ marginTop: 0, maxWidth: 360 }}
-        />
-      )}
       <View style={[s.grid, stack && s.gridStacked]} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
         {options.map((opt) => {
           const featured = opt.type === recommended
           return (
             <View key={opt.type} style={[s.card, stack ? s.cardStack : s.cardRow, featured && s.cardFeatured]}>
               <View style={s.cardHead}>
-                <Text style={[s.name, featured && s.onDark]}>{opt.label}</Text>
-                {featured && <Tag label="Recommended" tone="dark" />}
+                <Text style={s.name}>{opt.label}</Text>
+                {featured && <Tag label="Recommended" tone="accent" />}
               </View>
-              <Text style={[s.price, featured && s.onDark]} numberOfLines={1}>{inr(opt.amountInr)}</Text>
-              <Text style={[s.credits, featured && s.onDark]}>{opt.credits} try-on credit{opt.credits === 1 ? '' : 's'}</Text>
+              <Text style={s.price} numberOfLines={1}>{inr(opt.amountInr)}</Text>
+              <Text style={s.credits}>{opt.credits} try-on credit{opt.credits === 1 ? '' : 's'}</Text>
               <View style={s.spacer} />
               <PillButton
                 label="Choose"
                 accessibilityLabel={`Choose ${opt.label}`}
-                variant={featured ? 'gold' : 'outline'}
+                variant={featured ? 'primary' : 'outline'}
                 size="md"
                 loading={busy === opt.type}
                 disabled={!!busy && busy !== opt.type}
@@ -280,12 +281,11 @@ const s = themed(() => StyleSheet.create({
     minWidth: 0, backgroundColor: Colors.bgCard, borderRadius: Radius.xl,
     borderWidth: 1, borderColor: Colors.border, padding: Space.lg, gap: Space.xs,
   },
-  cardFeatured: { backgroundColor: Colors.bgDark, borderColor: Colors.bgDark, ...Shadow.card },
+  cardFeatured: { borderColor: Colors.accent, borderWidth: 1.5, boxShadow: '0px 10px 28px rgba(107, 69, 216, 0.14)' },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.sm, minHeight: 26 },
   name:    { ...Typography.h3 },
-  price:   { ...Typography.numeral, fontSize: 36, lineHeight: 44, marginTop: Space.sm },
-  credits: { ...Typography.body, ...Weight.medium },
-  onDark:  { color: Colors.textOnDark },
+  price:   { ...Typography.numeral, fontSize: 36, lineHeight: 44 },
+  credits: { ...Typography.bodySmall, color: Colors.textMuted },
   website: { gap: Space.md },
   websiteText: { ...Typography.body },
   note:    { ...Typography.caption, textAlign: 'center' },

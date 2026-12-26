@@ -6,7 +6,7 @@ import { Icon, Sheet, UnderlineTabs, hoverProps, isTouchDevice } from '../../lib
 import { Pill, StatusPill } from './kit'
 
 // ─── The owner's "?" help: store statuses, invites and credits ────────────────
-// The round "?" every page uses (as HelpButton: filled ink, bigger for a finger)
+// The round "?" every page uses (as HelpButton: light purple, bigger for a finger)
 // in a page header; it opens one sheet with three tabs. The
 // words follow the rules they explain: the statuses come from the
 // b2b_owner_stores view (owner-portal.sql), the invite from b2b_store_invites
@@ -43,7 +43,7 @@ export function OwnerHelpButton({ topic = 'statuses' }: { topic?: HelpTopic }) {
         accessibilityRole="button" accessibilityLabel="Help: statuses, invites and credits"
         {...hoverProps('icon', 'Help', 'below')}
       >
-        <Icon name="help" size={touch ? 16 : 12} color={Colors.onSecondary} />
+        <Icon name="help" size={touch ? 17 : 15} color={Colors.accentText} />
       </TouchableOpacity>
       <Sheet visible={open} title="How your stores work" onClose={() => setOpen(false)} width={560}>
         <UnderlineTabs options={TOPICS} value={tab} onChange={setTab} accessibilityLabel="Help topic" />
@@ -160,10 +160,10 @@ function Note({ children }: { children: ReactNode }) {
 
 const x = themed(() => StyleSheet.create({
   button: {
-    width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: Colors.secondary,
+    width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.accentTint,
   },
-  buttonTouch: { width: 28, height: 28, borderRadius: 14 },
+  buttonTouch: { width: 34, height: 34, borderRadius: 17 },
   body: { gap: Space.md, paddingTop: Space.sm, paddingBottom: Space.xs },
   lead: { ...Typography.bodySmall, color: Colors.textMuted },
   heading: { ...Typography.label, color: Colors.text, marginTop: Space.sm },

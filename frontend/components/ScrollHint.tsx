@@ -38,7 +38,7 @@ export function HintedScroll({ children, contentContainerStyle }: {
       </ScrollView>
       {more && (
         <View style={s.dock}>
-          <TouchableOpacity style={s.pill} activeOpacity={0.85} {...hoverProps('fill')}
+          <TouchableOpacity style={s.pill} activeOpacity={0.85} {...hoverProps('icon')}
             onPress={() => ref.current?.scrollTo({ y: at.y + at.view * 0.8, animated: true })}
             accessibilityRole="button" accessibilityLabel="More below. Scroll down">
             <Text style={s.text}>More below</Text>

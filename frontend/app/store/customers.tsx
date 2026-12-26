@@ -3,8 +3,9 @@ import { View, Text, FlatList, Image, Pressable, StyleSheet, useWindowDimensions
 import { router, useFocusEffect } from 'expo-router'
 import { listFolders, useHiddenResults, availabilityLabel, expiringSoon, maskPhone, phoneMatches, SEARCH_INPUT_PROPS } from '../../lib/b2b'
 import { Colors, Typography, Space, Radius, Layout, Shadow, themed, useTheme } from '../../lib/theme'
-import { EmptyState, Icon, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag, hoverProps, useFooterPin } from '../../lib/ui'
+import { EmptyState, Initials, Notice, PageHeader, PillButton, SearchField, Skeleton, Tag, hoverProps, FOOTER_PIN } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { IconDisc } from '../../components/CardArt'
 import type { CustomerFolder } from '../../lib/types'
 
 // Spec §2.8: every customer folder, newest first, searchable by name or phone.
@@ -12,7 +13,6 @@ import type { CustomerFolder } from '../../lib/types'
 const PHONE_MAX = 520
 
 export default function CustomersScreen() {
-  const footerPin = useFooterPin()
   const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const phone = width < PHONE_MAX
@@ -47,7 +47,7 @@ export default function CustomersScreen() {
   const header = (
     <View style={s.head}>
       <PageHeader
-        title="Customers"
+        inline title="Customers"
         subtitle={`${folders.length} active folder${folders.length === 1 ? '' : 's'}. Each is kept for 15 days.`}
         actions={<PillButton label={phone ? 'New' : 'New customer'} icon="newCustomer" size="md" onPress={() => router.push('/store/new-customer')} accessibilityLabel="New customer" />}
       />
@@ -78,8 +78,8 @@ export default function CustomersScreen() {
           columnWrapperStyle={columns > 1 ? { gap: Space.md } : undefined}
           contentContainerStyle={[s.list, { paddingHorizontal: gutter, maxWidth: Layout.app + gutter * 2 }]}
           ListHeaderComponent={header}
-          ListFooterComponent={<LegalFooter business />}
-          ListFooterComponentStyle={[s.footer, footerPin]}
+          ListFooterComponent={<LegalFooter links={false} />}
+          ListFooterComponentStyle={[s.footer, FOOTER_PIN]}
           ListEmptyComponent={folders.length === 0 ? (
             <EmptyState icon="newCustomer" title="No customers yet" body="Each walk-in gets a folder with their photo and every try-on."
               action={{ label: 'New customer', icon: 'newCustomer', onPress: () => router.push('/store/new-customer') }} />
@@ -111,7 +111,7 @@ export default function CustomersScreen() {
                       <Tag label={availabilityLabel(item.expiresAt)} tone={soon ? 'warning' : 'neutral'} dot={soon} />
                     </View>
                   </View>
-                  <Icon name="chevron" size={20} color={Colors.textMuted} />
+                  <IconDisc icon="chevron" size={32} />
                 </Pressable>
               </View>
             )
@@ -131,10 +131,10 @@ const s = themed(() => StyleSheet.create({
   card: {
     flexDirection: 'row', alignItems: 'center', gap: Space.base,
     backgroundColor: Colors.bgCard, borderRadius: Radius.lg, padding: Space.md, paddingRight: Space.base,
-    borderWidth: 1, borderColor: Colors.borderSubtle,
+    borderWidth: 1, borderColor: Colors.border,
   },
-  cardHover: { borderColor: Colors.border, ...Shadow.card },
-  thumb: { width: 60, height: 80, borderRadius: Radius.sm, backgroundColor: Colors.bgSubtle },
+  cardHover: { borderColor: Colors.caramel, ...Shadow.card },
+  thumb: { width: 60, height: 80, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
   thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
   name: { ...Typography.h3 },
   meta: { ...Typography.caption },

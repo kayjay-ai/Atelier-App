@@ -76,7 +76,7 @@ export function StyleProgress({ lines, step, style }: {
             )
           })}
         </Animated.View>
-        <View style={s.disc}><Icon name="style" size={44} color={Colors.textOnPrimary} /></View>
+        <View style={s.disc}><Icon name="style" size={44} color={Colors.onLight} /></View>
       </View>
       <View style={s.words}>
         <Animated.View style={{ opacity: fade }}>
@@ -102,10 +102,10 @@ const s = themed(() => StyleSheet.create({
     position: 'absolute', width: SWATCH, height: SWATCH, borderRadius: SWATCH / 2,
     borderWidth: 1.5, borderColor: 'rgba(236,228,225,0.55)',
   },
-  disc: { width: DISC, height: DISC, borderRadius: DISC / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
+  disc: { width: DISC, height: DISC, borderRadius: DISC / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
   words: { alignItems: 'center', gap: Space.md },
   line: { ...Typography.body, ...Weight.medium, color: Colors.textOnDark, textAlign: 'center' },
   steps: { flexDirection: 'row', gap: 6 },
   step: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(236,228,225,0.28)' },
-  stepOn: { width: 20, backgroundColor: Colors.primary },
+  stepOn: { width: 20, backgroundColor: Colors.primaryLight },
 }))

@@ -87,7 +87,7 @@ export function ChangePassword({ email }: { email: string }) {
       <View style={s.wrap}>
         <Text style={s.muted}>We’ll email a code to {email || 'your email'} to confirm it’s you, then you choose a new password.</Text>
         {error && <Notice tone="error" text={error} />}
-        <PillButton label="Update password" size="md" onPress={() => sendCode()} loading={busy} disabled={!email} />
+        <PillButton label="Update password" variant="outline" size="md" onPress={() => sendCode()} loading={busy} disabled={!email} />
       </View>
     )
   }

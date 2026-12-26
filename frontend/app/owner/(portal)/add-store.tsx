@@ -4,7 +4,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { ApiError, addOwnerStore, resendStoreInvite, type AddStoreInput } from '../../../lib/api'
 import { INDIAN_STATES, ownerErrorText, useAddStoreDraft, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, themed, useTheme } from '../../../lib/theme'
-import { Notice, PageHeader, useFooterPin } from '../../../lib/ui'
+import { Notice, PageHeader, FOOTER_PIN } from '../../../lib/ui'
 import { OwnerHelpButton } from '../../../components/owner/OwnerHelp'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, Card, Field, SelectField, toast, WIDE } from '../../../components/owner/kit'
@@ -41,7 +41,6 @@ function check(f: AddStoreInput): Errors {
 }
 
 export default function AddStore() {
-  const footerPin = useFooterPin()
   useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
@@ -143,7 +142,7 @@ export default function AddStore() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: Colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
-        <PageHeader title="Add Store" subtitle="Create the store and invite its manager. The link works once, for 7 days."
+        <PageHeader title="Add store" subtitle="Create the store and invite its manager. The link works once, for 7 days."
           actions={<OwnerHelpButton topic="invites" />} />
 
         <Card style={{ gap: Space.xs }}>
@@ -215,7 +214,7 @@ export default function AddStore() {
             <Btn icon="mail" label="Invite" onPress={invite} loading={busy} />
           </View>
         </Card>
-        <LegalFooter business style={[s.footer, footerPin]} />
+        <LegalFooter business style={[s.footer, FOOTER_PIN]} />
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -225,7 +224,6 @@ const s = themed(() => StyleSheet.create({
   page: { flexGrow: 1, padding: Space.base, paddingTop: Space.lg, gap: Space.base, paddingBottom: Space.lg },
   footer: { paddingTop: Space.xl },
   pageWide: { padding: Space.xl, maxWidth: 820 + 64, width: '100%', alignSelf: 'center', gap: Space.lg },
-  sub: { ...Typography.bodySmall, color: Colors.textMuted },
   section: { ...Typography.h3 },
   two: { flexDirection: 'row', gap: Space.md },
   col: { flex: 1 },

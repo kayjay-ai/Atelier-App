@@ -163,7 +163,7 @@ export default function NewCustomerScreen() {
   // ── Step 1: folder details ──
   return (
     <Page width="reading">
-      <PageHeader title="New Customer" back={{ label: 'Customers', onPress: async () => { if (await confirmLeave()) router.navigate('/store/customers') } }}
+      <PageHeader title="New customer" back={{ label: 'Customers', onPress: async () => { if (await confirmLeave()) router.navigate('/store/customers') } }}
         subtitle="Their folder, with their photo and every try-on, is deleted 15 days after you create it." />
       {stepper(1)}
 

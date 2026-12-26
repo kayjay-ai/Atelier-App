@@ -10,8 +10,9 @@ import { getCurrentUserId, listTryOnsFromCloud, deleteTryOnFromCloud } from '../
 import { downloadImage as nativeSave, shareImage } from '../../lib/shareImage'
 import { Colors, Typography, Space, Radius, Shadow, Layout, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, displayProps, toast, hoverProps, useFooterPin } from '../../lib/ui'
+  Card, Chip, EmptyState, Icon, Notice, PageHeader, PillButton, Segmented, Tag, TextLink, confirmDialog, toast, hoverProps, FOOTER_PIN } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { IconDisc } from '../../components/CardArt'
 import { ReportResult } from '../../components/ReportResult'
 import { HintedScroll } from '../../components/ScrollHint'
 import type { GarmentCheck } from '../../lib/types'
@@ -113,7 +114,7 @@ function HistoryCard({ item, onOpen }: { item: GarmentCheck; onOpen: () => void 
         )}
       </View>
       <View style={s.cardBody}>
-        <Text style={s.source} numberOfLines={1}>{sourceLine(item).toUpperCase()}</Text>
+        <View style={s.source}><Text style={s.sourceText} numberOfLines={1}>{sourceLine(item).toUpperCase()}</Text></View>
         <Text style={s.name} numberOfLines={2}>{item.garment.name || 'Garment'}</Text>
         <Text style={s.date}>{new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
         <View style={s.pills}>
@@ -122,7 +123,7 @@ function HistoryCard({ item, onOpen }: { item: GarmentCheck; onOpen: () => void 
           {v && <Tag label={callLabel(v.call)} tone={callTone(v.call)} dot />}
         </View>
       </View>
-      <Icon name="chevron" size={20} color={Colors.textMuted} style={{ alignSelf: 'center', marginRight: Space.base }} />
+      <IconDisc icon="chevron" size={32} />
     </Pressable>
   )
 }
@@ -251,7 +252,6 @@ function HistoryDetail({
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 export default function HistoryScreen() {
-  const footerPin = useFooterPin()
   const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const store = useGarmentStore()
@@ -336,11 +336,11 @@ export default function HistoryScreen() {
         keyExtractor={(c) => c.id}
         columnWrapperStyle={columns > 1 ? { gap: Space.base } : undefined}
         contentContainerStyle={[s.list, { paddingHorizontal: gutter, maxWidth: Layout.app + gutter * 2 }]}
-        ListFooterComponent={<LegalFooter />}
-        ListFooterComponentStyle={[s.footer, footerPin]}
+        ListFooterComponent={<LegalFooter links={false} />}
+        ListFooterComponentStyle={[s.footer, FOOTER_PIN]}
         ListHeaderComponent={
           <View style={s.headerWrap}>
-            <PageHeader title="History" subtitle="Every try-on, newest first." />
+            <PageHeader title="Your fittings" subtitle="Every try-on, newest first." />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
               {([['all', 'All'], ['links', 'From links'], ['screenshots', 'From screenshots']] as const).map(([k, label]) => (
                 <Chip key={k} label={label} count={counts[k]} selected={filter === k} onPress={() => setFilter(k)} />
@@ -358,7 +358,7 @@ export default function HistoryScreen() {
               action={userId ? { label: 'Add a piece', icon: 'upload', onPress: () => router.navigate('/(tabs)') } : { label: 'Sign in', onPress: () => router.push('/auth') }} />
           )
         }
-        renderItem={({ item }) => <View style={{ flex: 1 / columns }}><HistoryCard item={item} onOpen={() => setOpenId(item.id)} /></View>}
+        renderItem={({ item }) => <View style={{ flex: 1 / columns, maxWidth: columns > 1 ? (Math.min(width - gutter * 2, Layout.app) - Space.base) / 2 : undefined }}><HistoryCard item={item} onOpen={() => setOpenId(item.id)} /></View>}
       />
       {open && <HistoryDetail item={open} clean={clean} onClose={() => setOpenId(null)} onDelete={() => removeItem(open.id)} />}
     </View>
@@ -373,12 +373,12 @@ const s = themed(() => StyleSheet.create({
   filters:    { gap: Space.sm },
 
   card: {
-    backgroundColor: Colors.bgCard, borderRadius: Radius.lg, flexDirection: 'row', overflow: 'hidden',
-    borderWidth: 1, borderColor: Colors.borderSubtle,
+    backgroundColor: Colors.bgCard, borderRadius: Radius.lg, flexDirection: 'row', alignItems: 'center',
+    borderWidth: 1, borderColor: Colors.border, padding: Space.sm, paddingRight: Space.md,
   },
-  cardHover:  { borderColor: Colors.border, ...Shadow.card },
+  cardHover:  { borderColor: Colors.caramel, ...Shadow.card },
   thumbs:     { flexDirection: 'row' },
-  thumb:      { width: 104, height: 138, backgroundColor: Colors.bgSubtle },
+  thumb:      { width: 104, height: 138, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
   thumbInset: {
     position: 'absolute', right: 6, bottom: 6, width: 36, height: 48, borderRadius: 6,
     borderWidth: 2, borderColor: Colors.bgCard, backgroundColor: Colors.bgSubtle,
@@ -386,8 +386,9 @@ const s = themed(() => StyleSheet.create({
   thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
 
   cardBody: { flex: 1, paddingVertical: Space.md, paddingHorizontal: Space.base, gap: 3, minWidth: 0, justifyContent: 'center' },
-  source:   { ...Typography.label },
-  name:     { ...Typography.body, ...Weight.medium },
+  source:   { alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: Space.sm, paddingVertical: 2, borderRadius: Radius.sm, backgroundColor: Colors.accentTint },
+  sourceText: { ...Typography.label, fontSize: 10, color: Colors.accentText },
+  name:     { ...Typography.body, ...Weight.semibold },
   date:     { ...Typography.caption },
   pills:    { flexDirection: 'row', flexWrap: 'wrap', gap: Space.xs, marginTop: Space.xs },
 }))

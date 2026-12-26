@@ -2,12 +2,15 @@
 // Single source of truth for colour, type, spacing, radius, shadow and layout.
 // Import from here; never hard-code values in screens.
 //
-// The brand sheet (Atelier palette, December 2026) has four colours and two
-// faces:
-//   #28201A espresso · #564439 cocoa · #CFB091 sand · #ECE4E1 linen
-//   Alta (display, all capitals) over Outfit (interface and body text).
-// Dark mode is the sheet's top band (sand on near-black #171717); light mode
-// is its middle band (cocoa on white).
+// Colours ("Atelier screens: changes for development", 25 December 2026):
+//   white page · #564439 cocoa · #735F54 brown · #A8826A caramel · #ECE4E1 mist
+//   #6B45D8 purple and its tint #EEE8FC: actions only (the main button, links
+//   that do something, the credits pill). What is chosen (tab, filter, segment)
+//   is cocoa, so an action and a selection never look alike.
+//   #2F6B3F green and #A8432F red, each with a tint: status.
+// Type: Outfit for everything. Alta is only the ATELIER in the logo.
+// That document has no dark mode: dark keeps the brand sheet's sand on
+// near-black #171717, with the same purple for actions.
 //
 // Light and dark: the person picks one on their Profile (AppearanceCard).
 // Colors, Typography and Shadow always hold the values of the scheme
@@ -27,52 +30,67 @@ const BRAND = {
   cocoa:    '#564439',
   sand:     '#CFB091',
   linen:    '#ECE4E1',
+  brown:    '#735F54',
+  caramel:  '#A8826A',
+  purple:   '#6B45D8',
 } as const
 
-// Every text colour below reaches 4.5:1 on the surfaces it is used on.
+// Text reaches 4.5:1 on the surfaces it is used on, except `caramel` labels
+// (3.5:1 on white), which the design sets on short capitals only.
 const LIGHT = {
-  // Sand — marks, icons, inactive nav. Never small text on white.
-  primary:        BRAND.sand,
-  primaryLight:   '#E5D3C0', // tinted sand — text and dividers on the dark stage, selected outlines
-  primaryDark:    '#A3825F', // deeper sand — icons, large numerals, spinners
-  primarySubtle:  '#F7F1EC', // sand wash — selected rows, info notices, icon circles
-  accentInk:      '#7C5F45', // sand as text: the lightest sand that still reads (4.7:1 on linen)
+  // Purple: actions.
+  accent:         BRAND.purple, // the main button, the arrow on a card
+  onAccent:       '#FFFFFF',
+  accentTint:     '#EEE8FC', // the credits pill, the second-rank button, information
+  accentText:     BRAND.purple, // purple words and icons on the page or on the tint
 
-  // Ink — text, links, outlines and the everyday action's fill.
+  // Caramel: marks, icons, spinners. Never small sentences on white.
+  primary:        BRAND.caramel,
+  primaryLight:   '#E5D3C0', // text and dividers on cocoa
+  primaryDark:    BRAND.caramel, // icons, spinners
+  primarySubtle:  '#F6F1EF', // the lightest mist: selected rows, icon circles on white
+  accentInk:      BRAND.brown, // small labels
+  caramel:        BRAND.caramel, // small capital labels in the design's caramel (YOUR PLAN, THIS WEEK)
+
+  // Ink: text, plain links, outlines, and the fill of whatever is chosen.
   secondary:      BRAND.cocoa,
   secondarySubtle:'#F2ECE9', // skeletons, tracks
-  onSecondary:    '#FFFFFF', // text and icons on a `secondary` fill (buttons, selected chips and tabs)
+  onSecondary:    '#FFFFFF', // text and icons on a `secondary` fill (selected chips and tabs)
 
   // Surfaces
   bg:             '#FFFFFF', // every page
   bgCard:         '#FFFFFF', // cards, sheets, dialogs (on a hairline)
-  bgSubtle:       BRAND.linen, // fields, chips, sunken areas
-  bgDark:         BRAND.espresso, // the dark stage (Style tab, sign-in panel, upload card, toasts)
+  bgSubtle:       BRAND.linen, // mist: featured cards, chips, segmented tracks
+  bgDark:         BRAND.cocoa, // the cocoa band on Style, full-screen messages, toasts
 
   // Lines
-  border:         '#DDD2CC', // field and card outlines
+  border:         '#E3D9D5', // card outlines
   borderSubtle:   BRAND.linen, // dividers inside cards
   borderStrong:   BRAND.cocoa, // focused fields, selected cards
+  fieldEdge:      BRAND.brown, // fields and outlined buttons
+  dot:            'rgba(86,68,57,0.13)', // the dot grid on mist
+  dotOnDark:      'rgba(255,255,255,0.10)', // and on cocoa
 
   // Text
   text:           BRAND.cocoa,
-  textMuted:      '#6F5E55', // secondary text, hints
+  textMuted:      BRAND.brown, // secondary text, hints
   textFaint:      '#A6978E', // placeholders and disabled only — not for text people must read
-  textOnDark:     BRAND.linen, // on bgDark
-  textOnDarkMuted:'rgba(236,228,225,0.72)',
-  textOnPrimary:  BRAND.espresso, // on sand
+  textOnDark:     '#FFFFFF', // on bgDark
+  textOnDarkMuted:'rgba(255,255,255,0.80)',
+  textOnPrimary:  BRAND.espresso, // on caramel
+  onLight:        BRAND.cocoa, // on a white button over cocoa
 
   // Semantic
-  success:        '#2D7A4F',
-  successBg:      '#EAF5EE',
-  error:          '#B93C2A',
-  errorBg:        '#FDEDEC',
+  success:        '#2F6B3F',
+  successBg:      '#E6F1E8',
+  error:          '#A8432F',
+  errorBg:        '#F8E7E3',
   onError:        '#FFFFFF',
   warning:        '#8B6914',
   warningBg:      '#FEF9E7',
   warningLine:    '#F4E7B8',
-  errorLine:      '#F6D3CD',
-  // Buttons that interrupt something but can be undone (pause, sign out).
+  errorLine:      '#EBCBC4',
+  // Buttons that interrupt something but can be undone (pause).
   caution:        '#F2A53A',
   onCaution:      BRAND.espresso,
 
@@ -85,11 +103,17 @@ export type Palette = { [K in keyof typeof LIGHT]: string }
 // page reads as black with sand on it; cards and lines carry only a trace of
 // warmth.
 const DARK: Palette = {
+  accent:         BRAND.purple,
+  onAccent:       '#FFFFFF',
+  accentTint:     '#2B2440',
+  accentText:     '#B9A6F6',
+
   primary:        BRAND.sand,
   primaryLight:   '#E3CCB3',
   primaryDark:    '#B8977A',
   primarySubtle:  '#272219', // sand wash on black
   accentInk:      BRAND.sand,
+  caramel:        '#B8977A',
 
   secondary:      BRAND.sand,
   secondarySubtle:'#262422',
@@ -103,6 +127,9 @@ const DARK: Palette = {
   border:         '#34302C',
   borderSubtle:   '#262321',
   borderStrong:   BRAND.sand,
+  fieldEdge:      '#6E6053',
+  dot:            'rgba(207,176,145,0.10)',
+  dotOnDark:      'rgba(207,176,145,0.10)',
 
   text:           BRAND.sand,
   textMuted:      '#AD967F',
@@ -110,6 +137,7 @@ const DARK: Palette = {
   textOnDark:     BRAND.linen,
   textOnDarkMuted:'rgba(236,228,225,0.76)',
   textOnPrimary:  BRAND.espresso,
+  onLight:        BRAND.cocoa,
 
   success:        '#86CFA0',
   successBg:      '#1E3326',
@@ -132,9 +160,10 @@ export const Palettes: Record<Scheme, Palette> = { light: LIGHT, dark: DARK }
 export const Colors: Palette = { ...LIGHT }
 
 // ─── Typefaces ────────────────────────────────────────────────────────────────
-// Display: Alta (Aaron Amar), a thin, high-contrast face that has capitals
-// only, so display text always reads in capitals. Body and interface: Outfit
-// (SIL OFL). Outfit has no ₹ sign; the device's own face draws that one glyph.
+// Outfit (SIL OFL) sets everything: headings, titles and big numbers in
+// semibold, body text in regular. Alta (Aaron Amar) is the ATELIER of the logo
+// and nothing else (components/BrandLockup, the opening screen, the watermark).
+// Outfit has no ₹ sign; the device's own face draws that one glyph.
 //
 // Web loads the faces from public/fonts through @font-face in app/+html.tsx,
 // as one family with real weights, so fontWeight picks the right file.
@@ -143,6 +172,7 @@ export const Colors: Palette = { ...LIGHT }
 // rather than a bare fontWeight.
 const web = Platform.OS === 'web'
 
+/** Alta: the ATELIER in the logo only. */
 export const FONT_DISPLAY = web ? '"Alta", "Didot", Georgia, serif' : 'Alta-Regular'
 const SANS = '"Outfit", -apple-system, "Segoe UI", Roboto, sans-serif'
 
@@ -168,18 +198,13 @@ export const Weight = {
   semibold: weight('600', NATIVE_FONTS.semibold),
 }
 
-const displayFace = { fontFamily: FONT_DISPLAY, fontWeight: (web ? '400' : 'normal') as '400' | 'normal' }
-
-// Type scale: 12 · 13 · 15 · 17 · 24 · 32 (about a fourth apart above body).
-// Alta is only for headings, always through <Title> (lib/ui), which sets each
-// word's first letter larger: h1 (32) for every page title, h2 (24) for every
-// section, card and dialog heading — no other sizes, so headings read the same
-// on every screen. Alta is too fine below 22px and is all capitals, so it is
-// tracked open, as on the brand sheet. Text in Outfit keeps to these tokens
-// too (no one-off font sizes); buttons, labels and links are in sentence case.
+// Type scale: 12 · 13 · 15 · 17 · 22 · 30. Headings go through <Title> (lib/ui):
+// h1 (30) for every page title, h2 (22) for every card and dialog heading.
+// Text keeps to these tokens (no one-off font sizes); headings, buttons, labels
+// and links are in sentence case.
 const typography = (c: Palette) => ({
-  h1:      { ...displayFace, fontSize: 32, lineHeight: 38, letterSpacing: 1.6, color: c.text },
-  h2:      { ...displayFace, fontSize: 24, lineHeight: 30, letterSpacing: 1.2, color: c.text },
+  h1:      { ...Weight.semibold, fontSize: 30, lineHeight: 37, letterSpacing: -0.3, color: c.text },
+  h2:      { ...Weight.semibold, fontSize: 22, lineHeight: 28, letterSpacing: -0.2, color: c.text },
   h3:      { ...Weight.semibold, fontSize: 17, lineHeight: 24, letterSpacing: -0.1, color: c.text },
   body:    { ...Weight.regular, fontSize: 15, lineHeight: 23, color: c.text },
   bodySmall: { ...Weight.regular, fontSize: 13, lineHeight: 20, color: c.text },
@@ -187,11 +212,10 @@ const typography = (c: Palette) => ({
   /** Card labels in the mockups' style (COLOUR ANALYSIS). Write the text in capitals. */
   label:   { ...Weight.semibold, fontSize: 11, lineHeight: 15, letterSpacing: 1.1, color: c.textMuted },
   /** Form labels and small headings: sentence case. */
-  fieldLabel: { ...Weight.medium, fontSize: 13, lineHeight: 18, color: c.text },
+  fieldLabel: { ...Weight.semibold, fontSize: 13, lineHeight: 18, color: c.text },
   button:  { ...Weight.semibold, fontSize: 15, lineHeight: 20, letterSpacing: 0.1 },
-  /** Figures (credits, prices, counts, sizes): Outfit with even-width digits,
-   *  as on the brand sheet; display figures are too fine to read at a glance. */
-  numeral: { ...Weight.regular, fontSize: 44, lineHeight: 50, letterSpacing: -0.5, fontVariant: ['tabular-nums'] as ('tabular-nums')[], color: c.text },
+  /** Figures (credits, prices, counts, sizes): semibold, with even-width digits. */
+  numeral: { ...Weight.semibold, fontSize: 44, lineHeight: 50, letterSpacing: -0.5, color: c.text },
 })
 
 export const Typography = typography(LIGHT)
@@ -209,14 +233,14 @@ export const Space = {
 
 // Radius follows hierarchy: the larger the surface, the larger the radius.
 //   sm   chips' inner parts, thumbnails, checkboxes
-//   md   fields, small tiles, menus
+//   md   small tiles, menus
 //   lg   cards and list rows
 //   xl   hero cards, sheets, dialogs
-//   full buttons, pills, segmented controls
+//   full buttons, fields, pills, segmented controls
 export const Radius = {
   sm:   8,
   md:   12,
-  lg:   16,
+  lg:   20,
   xl:   24,
   full: 999,
 } as const
@@ -233,10 +257,14 @@ export const Layout = {
 } as const
 
 // NexoQuasar's Q (violet → blue → mint), left to right: the fill of every
-// "Try it on" button and the border of the size buttons. Nothing else uses it:
-// other actions are a solid ink fill or an outlined pill. The middle is a touch
-// deeper than the logo's so white text reads on it.
+// "Try it on" button and the border of the size buttons. The middle is a touch
+// deeper than the logo's so white text reads on it. `brand` is the same gradient
+// in the logo's own colours, #8907E1 to mint #18F592, for the Style button: it
+// is cut where the design cuts it (about 70% of the way), so the white words
+// never sit on the mint. Nothing else uses either: other actions are purple.
 export const Gradient = {
+  brand: ['#8907E1', '#8907E1', '#3AAEAA'] as readonly [string, string, string],
+  brandStops: [0, 0.35, 1] as readonly [number, number, number],
   quasar: ['#8510DE', '#4C72B6', '#1DBE8C'] as readonly [string, string, string],
   start: { x: 0, y: 0 },
   end:   { x: 1, y: 0 },

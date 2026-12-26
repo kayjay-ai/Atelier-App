@@ -10,7 +10,7 @@ import {
 } from '../../../lib/api'
 import { CATEGORY_META, fmtDate, fmtDateTime, inr, ownerErrorText, relativeTime, useOwnerStore } from '../../../lib/owner'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../../lib/theme'
-import { EmptyState, FilterChips, Icon, PageHeader, Title, hoverProps, useFooterPin } from '../../../lib/ui'
+import { EmptyState, FilterChips, Icon, PageHeader, Title, hoverProps, FOOTER_PIN } from '../../../lib/ui'
 import { LegalFooter } from '../../../components/LegalFooter'
 import { Banner, Btn, RowMenu, Skeleton, toast, WIDE } from '../../../components/owner/kit'
 
@@ -98,7 +98,6 @@ function SwipeRow({ children, actions, enabled }: {
 }
 
 export default function OwnerNotifications() {
-  const footerPin = useFooterPin()
   const { scheme } = useTheme()
   const { width } = useWindowDimensions()
   const wide = width >= WIDE
@@ -285,7 +284,7 @@ export default function OwnerNotifications() {
               <LegalFooter business />
             </>
           )}
-          ListFooterComponentStyle={[x.footer, footerPin]}
+          ListFooterComponentStyle={[x.footer, FOOTER_PIN]}
         />
       )}
 

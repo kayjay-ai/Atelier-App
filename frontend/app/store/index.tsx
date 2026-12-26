@@ -22,6 +22,7 @@ import {
 import { LegalFooter } from '../../components/LegalFooter'
 import { ReportResult } from '../../components/ReportResult'
 import { TryOnProgress, TryOnFailed } from '../../components/TryOnProgress'
+import { DotGrid, IconDisc, StackedCards } from '../../components/CardArt'
 import { HelpButton, HelpSteps, PhotoGuide } from '../../components/PhotoGuide'
 import { CustomerPicker, CustomerListInline, FEW_CUSTOMERS } from '../../components/store/CustomerPicker'
 import type { CustomerFolder, SizeResult } from '../../lib/types'
@@ -270,24 +271,20 @@ export default function StoreHomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
-      <Page width="app" footer={<LegalFooter business />}>
+      <Page width="app" footer={<LegalFooter links={false} />}>
+
+        {/* ── How a try-on works: all of it is in the "?", beside its own title ── */}
+        {!garment && !customer && phase === 'idle' && (
+          <View style={s.how}>
+            <Text style={s.howText}>How a try-on works</Text>
+            <StoreHelp />
+          </View>
+        )}
 
         {/* ── Primary actions ── */}
         <View style={s.actionRow}>
-          <TouchableOpacity style={[s.bigAction, s.bigDark]} {...hoverProps('card')} onPress={() => router.push('/store/new-customer')} activeOpacity={0.88} accessibilityRole="button">
-            <View style={[s.bigIcon, s.bigIconDark]}><Icon name="newCustomer" size={26} color={Colors.textOnDark} /></View>
-            <View style={{ gap: Space.xs }}>
-              <Title size="h2" tone="light">New Customer</Title>
-              <Text style={[s.bigHint, { color: Colors.textOnDarkMuted }]}>Create their folder and take their photo</Text>
-            </View>
-          </TouchableOpacity>
-          <TouchableOpacity style={s.bigAction} onPress={() => uploadGarment()} {...hoverProps('card')} activeOpacity={0.88} accessibilityRole="button">
-            <View style={s.bigIcon}><Icon name="gallery" size={26} color={Colors.secondary} /></View>
-            <View style={{ gap: Space.xs }}>
-              <Title size="h2">Upload Garment</Title>
-              <Text style={s.bigHint}>Pick the piece from this device’s gallery</Text>
-            </View>
-          </TouchableOpacity>
+          <BigAction kind="customer" title="New Customer" hint="Create their folder and take their photo" onPress={() => router.push('/store/new-customer')} />
+          <BigAction kind="garment" title="Upload Garment" hint="Pick the piece from this device’s gallery" onPress={() => uploadGarment()} />
         </View>
         {actionError && <Notice tone="error" text={actionError} onClose={() => setActionError(null)} />}
 
@@ -598,15 +595,15 @@ export default function StoreHomeScreen() {
           <SectionHeader title="Recent customers" detail="Folders are kept for 15 days"
             action={folders.length > 0 ? { label: 'See all', onPress: () => router.navigate('/store/customers') } : undefined} />
           {foldersLoading ? (
-            <View style={s.strip}>{[0, 1, 2, 3].map((i) => <View key={i} style={s.chip}><Skeleton width={104} height={138} radius={Radius.md} /><Skeleton width={80} height={10} /></View>)}</View>
+            <View style={s.strip}>{[0, 1, 2, 3].map((i) => <View key={i} style={s.chip}><Skeleton width={110} height={142} radius={Radius.md} /><Skeleton width={80} height={10} /></View>)}</View>
           ) : foldersError ? (
             <Notice tone="error" text="Couldn’t load customers. Check the connection." actionLabel="Retry" onAction={loadFolders} />
           ) : folders.length === 0 ? (
             <Card variant="sunken"><Text style={s.muted}>No customers yet. Tap New customer when someone walks in.</Text></Card>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripScroll} contentContainerStyle={[s.strip, s.stripRoom]}>
               {folders.slice(0, 12).map((f) => (
-                <TouchableOpacity key={f.id} style={s.chip} {...hoverProps('raise')} onPress={() => router.push(`/store/customer/${f.id}`)} accessibilityRole="button" accessibilityLabel={`Open ${f.customerName}’s folder`}>
+                <TouchableOpacity key={f.id} style={s.chip} {...hoverProps('card')} onPress={() => router.push(`/store/customer/${f.id}`)} accessibilityRole="button" accessibilityLabel={`Open ${f.customerName}’s folder`}>
                   {f.photoUrl
                     ? <Image source={{ uri: f.photoUrl }} style={s.chipImg} />
                     : <View style={[s.chipImg, s.chipEmpty]}><Initials name={f.customerName} /></View>}
@@ -617,13 +614,6 @@ export default function StoreHomeScreen() {
           )}
         </View>
 
-        {/* ── How a try-on works: all of it is in the "?", beside its own title ── */}
-        {!garment && !customer && phase === 'idle' && (
-          <View style={s.how}>
-            <Text style={s.howText}>How a try-on works</Text>
-            <StoreHelp />
-          </View>
-        )}
       </Page>
 
       <CustomerPicker
@@ -651,6 +641,38 @@ export default function StoreHomeScreen() {
   )
 }
 
+/**
+ * The two ways to start, told apart by fill, icon colour and badge: New
+ * Customer on mist with dots, a purple icon and a camera; Upload Garment on
+ * white, a mist icon and an upload arrow. Side by side there is room for the
+ * drawing beside the words; on phones and iPads it sits above them.
+ */
+function BigAction({ kind, title, hint, onPress }: { kind: 'customer' | 'garment'; title: string; hint: string; onPress: () => void }) {
+  useTheme()
+  const wide = useWindowDimensions().width >= 900
+  const customer = kind === 'customer'
+  return (
+    <TouchableOpacity style={[s.bigAction, customer && s.bigMist, !wide && s.bigNarrow]} {...hoverProps('card')} onPress={onPress} activeOpacity={0.88} accessibilityRole="button">
+      {/* Clipped apart from the card, so the card keeps its hover shadow. */}
+      <View style={s.bigArt} pointerEvents="none">
+        {customer && <DotGrid />}
+        <View style={[s.bigCircle, wide ? s.bigCircleLow : s.bigCircleHigh, customer ? s.bigRing : s.bigDisc]} />
+        <View style={[s.bigCards, wide ? s.bigCardsWide : s.bigCardsNarrow]}>
+          <StackedCards kind={customer ? 'person' : 'shirt'} badge={customer ? 'camera' : 'up'} size={wide ? 96 : 84} />
+        </View>
+      </View>
+      <IconDisc icon={customer ? 'newCustomer' : 'gallery'} tone={customer ? 'accent' : 'mist'} size={48} />
+      <View style={{ gap: Space.xs }}>
+        <Title size="h2">{title}</Title>
+        <View style={s.bigHintRow}>
+          <Text style={s.bigHint}>{hint}</Text>
+          <Icon name="arrowRight" size={16} color={Colors.accentText} />
+        </View>
+      </View>
+    </TouchableOpacity>
+  )
+}
+
 const HELP_STEPS: [string, string][] = [
   ['New customer', 'Create their folder, get their consent and photograph them, head to feet.'],
   ['Upload garment', 'Pick the piece from this device’s gallery: the garment on its own, clear and not cut off.'],
@@ -661,7 +683,7 @@ const HELP_STEPS: [string, string][] = [
 /** The "?" on this page: the steps, and what makes a good customer photo. */
 function StoreHelp({ style }: { style?: StyleProp<ViewStyle> }) {
   return (
-    <HelpButton title="How a try-on works" label="How it works" style={style}>
+    <HelpButton title="How a try-on works" label="How it works" tone="mist" style={style}>
       <HelpSteps steps={HELP_STEPS} />
       <PhotoGuide who="customer" />
     </HelpButton>
@@ -722,7 +744,7 @@ function Presenter({ visible, name, before, after, onClose, onDownload, onShare,
           {pane('AFTER', after, `${name} wearing the garment`)}
         </View>
         <View style={x.actions}>
-          <PillButton variant="gold" label="Download" icon="download" size="md" onPress={onDownload} style={x.btn} />
+          <PillButton variant="light" label="Download" icon="download" size="md" onPress={onDownload} style={x.btn} />
           <PillButton variant="ghost" label="Share" icon="share" size="md" onPress={onShare} style={[x.btn, x.ghost]} />
           {onWhatsApp && <PillButton variant="ghost" label="Send on WhatsApp" icon="whatsapp" size="md" onPress={onWhatsApp} style={[x.btn, x.ghost]} />}
         </View>
@@ -781,21 +803,34 @@ function RotatingNarration({ lines, every = 3200 }: { lines: string[]; every?: n
 const s = themed(() => StyleSheet.create({
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.base },
   bigAction: {
-    flexGrow: 1, flexShrink: 1, minWidth: 0, flexBasis: 280, minHeight: 168, gap: Space.lg, justifyContent: 'space-between',
+    flexGrow: 1, flexShrink: 1, minWidth: 0, flexBasis: 280, minHeight: 196, gap: Space.lg, justifyContent: 'space-between',
     backgroundColor: Colors.bgCard, borderRadius: Radius.xl, padding: Space.lg,
     borderWidth: 1, borderColor: Colors.border,
   },
-  bigDark: { backgroundColor: Colors.bgDark, borderColor: Colors.bgDark },
-  bigIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
-  bigIconDark: { backgroundColor: 'rgba(236,228,225,0.10)' },
-  bigHint: { ...Typography.bodySmall, color: Colors.textMuted },
+  bigNarrow: { minHeight: 208 },
+  bigMist: { backgroundColor: Colors.bgSubtle, borderColor: Colors.bgSubtle },
+  bigArt: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: Radius.xl - 1, overflow: 'hidden' },
+  bigCircle: { position: 'absolute', width: 190, height: 190, borderRadius: 95, right: -52 },
+  bigCircleLow: { bottom: -56 },
+  bigCircleHigh: { top: -58 },
+  bigRing: { borderWidth: 1, borderColor: Colors.caramel, opacity: 0.55 },
+  bigDisc: { backgroundColor: Colors.bgSubtle },
+  bigCards: { position: 'absolute', right: 30 },
+  bigCardsWide: { top: 0, bottom: 0, justifyContent: 'center' },
+  bigCardsNarrow: { top: 16, right: 20 },
+  bigHintRow: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  bigHint: { ...Typography.bodySmall, color: Colors.textMuted, flexShrink: 1 },
 
   section: { gap: Space.base },
   strip: { gap: Space.md, flexDirection: 'row' },
-  chip: { width: 104, gap: Space.sm },
-  chipImg: { width: 104, height: 138, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
+  // A scrolling row cuts off whatever leaves its box, and a card lifts and casts a shadow on
+  // hover. The row is padded to hold both, and pulled out by the same amount so nothing moves.
+  stripRoom: { paddingTop: Space.md, paddingBottom: Space.xxl, paddingHorizontal: Space.base },
+  stripScroll: { marginTop: -Space.md, marginBottom: -Space.xxl, marginHorizontal: -Space.base },
+  chip: { width: 128, gap: Space.sm, padding: Space.sm, paddingBottom: Space.md, borderRadius: Radius.lg, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.bgCard },
+  chipImg: { width: 110, height: 142, borderRadius: Radius.md, backgroundColor: Colors.bgSubtle },
   chipEmpty: { alignItems: 'center', justifyContent: 'center' },
-  chipName: { ...Typography.caption, ...Weight.medium, color: Colors.text, textAlign: 'center' },
+  chipName: { ...Typography.bodySmall, ...Weight.semibold, paddingHorizontal: Space.xs },
 
   work: { padding: Space.lg, gap: Space.lg },
   narrowStack: { gap: Space.lg },
@@ -846,6 +881,6 @@ const s = themed(() => StyleSheet.create({
   sizeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.lg },
   sizeBig: { ...Typography.numeral, fontSize: 64, lineHeight: 70 },
 
-  how: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, borderTopWidth: 1, borderTopColor: Colors.borderSubtle, paddingTop: Space.lg },
-  howText: { ...Typography.body, ...Weight.semibold },
+  how: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  howText: { ...Typography.h3 },
 }))

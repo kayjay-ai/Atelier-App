@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Redirect, router } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
-import { View, StyleSheet } from 'react-native'
+import { View, StyleSheet, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Colors, Space, themed, useTheme } from '../../lib/theme'
+import { Colors, Layout, Space, themed, useTheme } from '../../lib/theme'
 import { AppTabBar, CreditPill, tabScreenOptions, useDesktopLayout, type TabItem, HomeLink } from '../../lib/ui'
 import { useAccountStore } from '../../lib/account'
 import { useMembershipStore, useProfileStore, isPremium, creditsLeft } from '../../lib/store'
@@ -37,7 +37,8 @@ function CreditCounter({ signedIn }: { signedIn: boolean }) {
     <CreditPill
       empty={empty}
       onPress={() => router.navigate('/(tabs)/premium')}
-      label={premium ? 'Unlimited' : balance === null ? 'Credits' : `${balance} credit${balance === 1 ? '' : 's'}`}
+      disc count={premium || balance === null ? undefined : String(balance)}
+      label={premium ? 'Unlimited' : balance === null ? 'Credits' : balance === 1 ? 'credit' : 'credits'}
       accessibilityLabel={premium ? 'Unlimited credits. Open Premium.' : balance === null ? 'Credits. Open Premium.' : `${balance} credits left. Open Premium.`}
     />
   )
@@ -45,9 +46,10 @@ function CreditCounter({ signedIn }: { signedIn: boolean }) {
 
 function B2CHeader({ signedIn }: { signedIn: boolean }) {
   useTheme()
+  const { width } = useWindowDimensions()
   return (
     <SafeAreaView edges={['top']} style={h.safe}>
-      <View style={h.row}>
+      <View style={[h.row, { paddingHorizontal: Layout.gutter(width) }]}>
         {/* A row, so the logo sits at the left edge, centred on the credits pill's line. */}
         <View style={h.brand}><HomeLink home="/" to="/(tabs)" label="Atelier home"><BrandLockup size="bar" /></HomeLink></View>
         <CreditCounter signedIn={signedIn} />
@@ -101,7 +103,7 @@ export default function TabLayout() {
           screenOptions={tabScreenOptions(desktop)}
           tabBar={(props) => (
             <AppTabBar
-              {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom}
+              {...props} items={TABS} desktop={desktop} insetBottom={insets.bottom} mist
               brand={<HomeLink home="/" to="/(tabs)" label="Atelier home"><BrandLockup size="bar" /></HomeLink>}
               right={<CreditCounter signedIn={!!userId} />}
             />

@@ -4,34 +4,33 @@ import {
 } from 'react-native'
 import { say } from '../lib/wording'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { LinearGradient } from 'expo-linear-gradient'
 import { Colors, Typography, Space, Layout, themed, useTheme } from '../lib/theme'
 import { Title, noWidow, useDesktopLayout } from '../lib/ui'
 import { LegalFooter } from './LegalFooter'
 import { BrandLockup } from './BrandLockup'
 import { ThemeButton } from './AppearanceCard'
 import { AuthStage } from './AuthStage'
+import { DotGrid } from './CardArt'
 
 // The frame of every sign-in page (sign in, owner sign-in /
 // activation / reset, store invite). Phones and tablets (the apps, and any
 // touch browser, iPads included): only the sign-in itself — the company
 // lockup and the light / dark button over one centred column, no drawing.
 // A computer's browser from Layout.desktop wide (useDesktopLayout): split in two —
-// a moving line drawing for who is signing in (AuthStage) with the lockup and
-// a line on the left, the form on the right. The light / dark button sits at the top right in both. The legal
-// links sit under the form, at the bottom of the page.
+// the lockup on the left, the form on the right. For shoppers the left half
+// has a light dot grid, a moving line drawing (AuthStage) and a line of text;
+// owners keep the drawing and the line; a store's is plain white with the logo
+// only. The light / dark button sits at the top right in both. The legal links
+// sit under the form, at the bottom of the page.
 
 const STAGE = {
   personal: {
-    title: 'See It On You',
+    title: 'See it on you',
     line: 'Virtual try-on, size guidance and a second opinion on any piece you find.',
   },
-  company: {
-    title: 'Atelier In Store',
-    line: 'Walk-in try-ons on your store’s devices: photograph the customer, pick the piece, show them the fit.',
-  },
+  company: null,
   owner: {
-    title: 'Every Store, One View',
+    title: 'Every store, one view',
     line: say('Invite your stores, share credits, and follow devices and try-ons in one place.', 'Invite your stores, share credits, and follow devices, try-ons and payments in one place.'),
   },
 } as const
@@ -95,18 +94,12 @@ export function AuthFrame({ title, subtitle, children, top, audience = 'personal
   const overhang = Math.max(0, (formSide - Math.min(FORM_W, formSide - gutter * 2)) / 2 - 56)
   return (
     <View style={s.split}>
-      {/* One backdrop under both halves: the drawing's side shades softly
-          into the page behind the form, with no edge between them. */}
-      <LinearGradient
-        colors={[dark ? Colors.bgCard : Colors.bgSubtle, Colors.bg]}
-        locations={[0, 0.62]} start={{ x: 0, y: 0.3 }} end={{ x: 1, y: 0.7 }}
-        style={StyleSheet.absoluteFill} pointerEvents="none"
-      />
       <View style={s.stage}>
-        <AuthStage audience={audience} overhang={overhang} />
+        {audience === 'personal' && <DotGrid gap={12} />}
+        {audience !== 'company' && <AuthStage audience={audience} overhang={overhang} />}
         <View style={s.stageInner} pointerEvents="box-none">
           <BrandLockup tone={dark ? 'light' : 'ink'} />
-          <StageCopy title={stage.title} line={stage.line} dark={dark} />
+          {stage && <StageCopy title={stage.title} line={stage.line} dark={dark} />}
         </View>
       </View>
       <View style={s.formSide}>
@@ -134,8 +127,7 @@ const s = themed(() => StyleSheet.create({
   subtitle: { ...Typography.body, color: Colors.textMuted, marginBottom: Space.xs },
 
   split: { flex: 1, flexDirection: 'row', backgroundColor: Colors.bg },
-  // No background of its own (the backdrop runs under both halves), and the
-  // light that follows the mouse may spill over the middle. Half the window
+  // The light that follows the mouse may spill over the middle. Half the window
   // at any width, so on big screens the drawing grows towards the middle.
   stage: { flex: 1, overflow: 'visible', zIndex: 0 },
   stageInner: { flex: 1, justifyContent: 'space-between', padding: Space.xxl },

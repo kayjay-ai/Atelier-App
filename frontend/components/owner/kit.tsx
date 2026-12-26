@@ -21,7 +21,7 @@ export const WIDE = 900 // desktop layout (sidebar, table) from this width
 
 // ── Buttons ──────────────────────────────────────────────────────────────────
 type BtnKind = 'primary' | 'secondary' | 'ghost' | 'danger' | 'caution'
-const VARIANT = { primary: 'secondary', secondary: 'outline', ghost: 'ghost', danger: 'danger', caution: 'caution' } as const
+const VARIANT = { primary: 'primary', secondary: 'outline', ghost: 'ghost', danger: 'danger', caution: 'caution' } as const
 
 /** primary = charcoal, secondary = outlined, ghost = text, danger = red, caution = yellowish orange (see ButtonVariant). */
 export function Btn({

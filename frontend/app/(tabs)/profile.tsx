@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { View, Text, StyleSheet, Switch, Image, ActivityIndicator, useWindowDimensions } from 'react-native'
+import { View, Text, StyleSheet, Image, ActivityIndicator, useWindowDimensions } from 'react-native'
 import { Link, useRouter } from 'expo-router'
 import { useProfileStore, useMembershipStore, useGarmentStore, useTryOnCacheStore, isPremium, creditsLeft } from '../../lib/store'
 import { auth } from '../../lib/auth'
@@ -9,8 +9,9 @@ import { pickImageDataUri } from '../../lib/imageInput'
 import { FREE_CREDITS } from '../../lib/pricing'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../../lib/theme'
 import {
-  Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, SWITCH_COLORS, Segmented, TextLink, confirmDialog, noWidow, toast } from '../../lib/ui'
+  Card, Divider, Field, Icon, Loading, Notice, Page, PageHeader, PillButton, Segmented, Toggle, confirmDialog, noWidow, toast, useDesktopLayout } from '../../lib/ui'
 import { LegalFooter } from '../../components/LegalFooter'
+import { IconDisc, MistCard } from '../../components/CardArt'
 import { SupportCard } from '../../components/SupportCard'
 import { AppearanceCard } from '../../components/AppearanceCard'
 import { FIT_LABELS, type Measurements } from '../../lib/types'
@@ -35,6 +36,9 @@ const STEPS = ['Upload your photo', 'Your size', 'Fit preference'] as const
 
 export default function ProfileScreen() {
   useTheme()
+  // Two columns on a computer. A phone or tablet keeps one at any width, so turning an
+  // iPad never moves a half-filled form (it would start again empty).
+  const desktop = useDesktopLayout()
   const profile = useProfileStore()
   const router = useRouter()
   const [session, setSession] = useState<Session>(null)
@@ -59,9 +63,11 @@ export default function ProfileScreen() {
   const doneCount = done.filter(Boolean).length
   const next = done.findIndex((d) => !d)
 
+  const support = <SupportCard ticket={!!session} supportDraft={{ subject: 'Atelier support', body: session ? `Account: ${session.email}\n\n` : undefined }} />
+
   return (
-    <Page width="reading" footer={<LegalFooter />}>
-      <PageHeader title="Your Profile" subtitle="Your photo, size and fit are used for every try-on and size recommendation." />
+    <Page width={desktop ? 'app' : 'reading'} footer={<LegalFooter />}>
+      <PageHeader title="Your profile" subtitle="Your photo, size and fit are used for every try-on and size recommendation." />
 
       {!session && (
         <Notice tone="info" title="You’re not signed in"
@@ -69,17 +75,17 @@ export default function ProfileScreen() {
           actionLabel="Sign in or create an account" onAction={() => router.push('/auth')} />
       )}
 
-      <Card variant="sunken" style={{ gap: Space.md }}>
+      <MistCard>
         <View style={s.rowBetween}>
           <Text style={s.cardTitle}>{doneCount === 3 ? 'Your profile is complete' : `${doneCount} of 3 steps done`}</Text>
-          {doneCount === 3 && <Icon name="success" size={22} color={Colors.success} />}
+          {doneCount === 3 && <IconDisc icon="check" tone="accent" size={28} />}
         </View>
         <View style={s.steps} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 3, now: doneCount }}>
           {STEPS.map((label, i) => (
             <View key={label} style={s.step}>
               <View style={[s.stepBar, done[i] && s.stepBarDone]} />
               <View style={s.stepLabelRow}>
-                {done[i] && <Icon name="check" size={13} color={Colors.success} />}
+                {done[i] && <Icon name="check" size={14} color={Colors.accentText} />}
                 <Text style={[s.stepLabel, done[i] && { color: Colors.text }, i === next && Weight.semibold]}>{label}</Text>
               </View>
             </View>
@@ -90,15 +96,33 @@ export default function ProfileScreen() {
             {next === 0 ? 'Add your photo to try things on.' : next === 1 ? 'Add your size to get size advice.' : 'Pick how you like clothes to fit.'}
           </Text>
         )}
-      </Card>
+      </MistCard>
 
-      <PhotoSection session={session} />
-      <SizeSection session={session} />
-      <FitSection session={session} />
-      {session && <AccountSection session={session} />}
-      {session && <PrivacySection />}
-      <AppearanceCard />
-      <SupportCard ticket={!!session} supportDraft={{ subject: 'Atelier support', body: session ? `Account: ${session.email}\n\n` : undefined }} />
+      {desktop ? (
+        <View style={s.columns}>
+          <View style={s.col}>
+            <PhotoSection session={session} />
+            <FitSection session={session} />
+            {session && <PrivacySection />}
+            <AppearanceCard />
+          </View>
+          <View style={s.col}>
+            <SizeSection session={session} />
+            {session && <AccountSection session={session} />}
+            {support}
+          </View>
+        </View>
+      ) : (
+        <>
+          <PhotoSection session={session} />
+          <SizeSection session={session} />
+          <FitSection session={session} />
+          {session && <AccountSection session={session} />}
+          {session && <PrivacySection />}
+          <AppearanceCard />
+          {support}
+        </>
+      )}
     </Page>
   )
 }
@@ -109,11 +133,11 @@ function PhotoSection({ session }: { session: Session }) {
   const profile = useProfileStore()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // The tips sit beside the photo only when the card has room for both (132 + 16 + 200);
+  // The tips sit beside the photo when the card has room for both (132 + 16 + 120: most phones);
   // otherwise under it. Decided here, not with flexWrap: Android sized a wrapped row too
   // short and the buttons below drew over the tips.
   const [rowWidth, setRowWidth] = useState(0)
-  const besidePhoto = rowWidth >= 348
+  const besidePhoto = rowWidth >= 268
 
   async function choose(source: 'camera' | 'library') {
     setError(null)
@@ -145,7 +169,7 @@ function PhotoSection({ session }: { session: Session }) {
     <Card>
       <View style={s.rowBetween}>
         <View style={{ gap: Space.xs, flex: 1 }}>
-          <Text style={s.cardTitle}>Upload your photo</Text>
+          <Text style={s.cardTitle}>Your photo</Text>
           <Text style={s.muted}>Used for every try-on and for your Style report.</Text>
         </View>
         <HelpButton title="The ideal photo"><PhotoGuide who="you" /></HelpButton>
@@ -161,7 +185,7 @@ function PhotoSection({ session }: { session: Session }) {
           <Text style={s.tipsTitle}>For the best result</Text>
           {FRAMING_TIPS.map((tip) => (
             <View key={tip} style={s.tipRow}>
-              <Icon name="check" size={15} color={Colors.primaryDark} />
+              <Icon name="check" size={16} color={Colors.accentText} />
               <Text style={s.tipText}>{tip}</Text>
             </View>
           ))}
@@ -169,7 +193,7 @@ function PhotoSection({ session }: { session: Session }) {
       </View>
       <View style={s.btnRow}>
         <PillButton label={profile.photoUri ? 'Retake photo' : 'Take a photo'} icon="takePhoto" size="md" onPress={() => choose('camera')} disabled={saving} style={s.flexBtn} />
-        <PillButton label="Choose from gallery" icon="gallery" variant="outline" size="md" onPress={() => choose('library')} disabled={saving} style={s.flexBtn} />
+        <PillButton label="Choose from gallery" icon="photo" variant="outline" size="md" onPress={() => choose('library')} disabled={saving} style={s.flexBtn} />
       </View>
       {error && <Notice tone="error" text={error} />}
     </Card>
@@ -246,7 +270,7 @@ function SizeSection({ session }: { session: Session }) {
           <Text style={s.muted}>{noWidow('Body measurements, not garment sizes. Fill in what you know: the more measurements you give, the more accurate your results.')}</Text>
         </View>
         {!editing && saved && (
-          <TextLink label="Edit" icon="edit" onPress={() => { setEditing(true); setMsg(null) }} />
+          <PillButton label="Edit" icon="edit" variant="quiet" size="sm" accessibilityLabel="Edit your size" onPress={() => { setEditing(true); setMsg(null) }} />
         )}
       </View>
       {editing ? (
@@ -274,15 +298,15 @@ function SizeSection({ session }: { session: Session }) {
       ) : saved ? (
         <View style={s.savedGrid}>
           {SIZE_FIELDS.map(({ key, label, unit }) => (
-            <View key={key} style={s.savedItem}>
+            <View key={key} style={[s.savedItem, saved[key] == null && s.savedMissing]}>
               {saved[key] != null
                 ? <Text style={s.savedValue}>{saved[key]}<Text style={s.savedUnit}> {unit}</Text></Text>
-                : <Text style={[s.savedValue, s.savedUnit]}>Not added</Text>}
+                : <Text style={s.missing}>Not added</Text>}
               <Text style={s.savedLabel}>{label}</Text>
             </View>
           ))}
-          <View style={s.savedItem}>
-            <Text style={s.savedValue}>{saved.usualSize || '—'}</Text>
+          <View style={[s.savedItem, !saved.usualSize && s.savedMissing]}>
+            {saved.usualSize ? <Text style={s.savedValue}>{saved.usualSize}</Text> : <Text style={s.missing}>Not added</Text>}
             <Text style={s.savedLabel}>Usual size</Text>
           </View>
         </View>
@@ -321,7 +345,7 @@ function FitSection({ session }: { session: Session }) {
   return (
     <Card>
       <View style={{ gap: Space.xs }}>
-        <Text style={s.cardTitle}>Fit preference</Text>
+        <Text style={s.cardTitle}>How you like clothes to fit</Text>
         <Text style={s.muted}>How you like clothes to sit — used for every size recommendation.</Text>
       </View>
       <Segmented
@@ -333,7 +357,7 @@ function FitSection({ session }: { session: Session }) {
         : (
           <View style={s.btnRow}>
             <PillButton label={unchanged ? 'Saved' : 'Save fit'} icon={unchanged ? 'check' : undefined} size="md" onPress={save}
-              loading={busy} disabled={!choice || unchanged} style={{ minWidth: 160 }} />
+              variant={unchanged ? 'tint' : 'primary'} loading={busy} disabled={!choice || unchanged} style={unchanged ? s.savedBtn : { minWidth: 160 }} />
           </View>
         )}
       {msg && !msg.ok && <Notice tone="error" text={msg.text} />}
@@ -419,10 +443,11 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
   const planLabel = premium ? 'Premium — unlimited' : membership?.plan ? 'Credit plan' : 'Free starter credits'
 
   return (
+    <>
     <Card>
       <View style={s.rowBetween}>
         <Text style={s.cardTitle}>Account</Text>
-        {!editing && <TextLink label="Edit" icon="edit" onPress={() => { setEditing(true); setName(profile.name ?? ''); setDob(dobFromIso(profile.dateOfBirth)) }} />}
+        {!editing && <PillButton label="Edit" icon="edit" variant="quiet" size="sm" accessibilityLabel="Edit your account details" onPress={() => { setEditing(true); setName(profile.name ?? ''); setDob(dobFromIso(profile.dateOfBirth)) }} />}
       </View>
 
       {editing ? (
@@ -454,21 +479,23 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
         <PillButton label="Manage" variant="outline" size="sm" onPress={() => router.navigate('/(tabs)/premium')} />
       </View>
 
-      <Divider />
-      <Text style={s.subTitle}>Notifications</Text>
+    </Card>
+
+    <Card>
+      <Text style={s.cardTitle}>Notifications</Text>
       <View style={s.switchRow}>
         <View style={{ flex: 1 }}>
           <Text style={s.value}>Email</Text>
           <Text style={s.muted}>Low-credit reminders and plan news</Text>
         </View>
-        <Switch value={profile.notifyEmail} onValueChange={(v) => toggle('notifyEmail', v)} accessibilityLabel="Email notifications" {...SWITCH_COLORS} />
+        <Toggle value={profile.notifyEmail} onChange={(v) => toggle('notifyEmail', v)} label="Email notifications" />
       </View>
       <View style={s.switchRow}>
         <View style={{ flex: 1 }}>
           <Text style={s.value}>Push and in-app</Text>
           <Text style={s.muted}>Alerts inside Atelier</Text>
         </View>
-        <Switch value={profile.notifyPush} onValueChange={(v) => toggle('notifyPush', v)} accessibilityLabel="Push and in-app notifications" {...SWITCH_COLORS} />
+        <Toggle value={profile.notifyPush} onChange={(v) => toggle('notifyPush', v)} label="Push and in-app notifications" />
       </View>
 
       {msg && !msg.ok && <Notice tone="error" text={msg.text} />}
@@ -479,10 +506,11 @@ function AccountSection({ session }: { session: NonNullable<Session> }) {
 
       <Divider />
       <View style={s.dangerRow}>
-        <PillButton label="Sign out" icon="logout" variant="caution" size="sm" onPress={signOut} />
+        <PillButton label="Sign out" icon="logout" variant="outline" size="sm" onPress={signOut} />
         <PillButton label="Delete account" icon="trash" variant="danger" size="sm" onPress={removeAccount} loading={deleting} />
       </View>
     </Card>
+    </>
   )
 }
 
@@ -562,10 +590,13 @@ const s = themed(() => StyleSheet.create({
   muted:  { ...Typography.bodySmall, color: Colors.textMuted },
   value:  { ...Typography.body },
 
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.base },
+  col:     { flex: 1, minWidth: 0, gap: Space.base },
+
   steps:        { flexDirection: 'row', gap: Space.sm },
   step:         { flex: 1, gap: Space.sm },
   stepBar:      { height: 4, borderRadius: 2, backgroundColor: Colors.border },
-  stepBarDone:  { backgroundColor: Colors.secondary },
+  stepBarDone:  { backgroundColor: Colors.accent },
   stepLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   stepLabel:    { ...Typography.caption, flexShrink: 1 },
 
@@ -582,6 +613,8 @@ const s = themed(() => StyleSheet.create({
   tipRow:    { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   tipText:   { ...Typography.bodySmall, color: Colors.textMuted, flexShrink: 1 },
 
+  // Nothing to save, but still easy to read: the light purple itself says it is done.
+  savedBtn: { opacity: 1 },
   btnRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, justifyContent: 'flex-end' },
   flexBtn: { flexGrow: 1, flexBasis: 180 },
 
@@ -590,7 +623,9 @@ const s = themed(() => StyleSheet.create({
   unit:  { ...Typography.caption, paddingRight: Space.base },
 
   savedGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
-  savedItem:  { flexBasis: 100, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, padding: Space.md, gap: 2 },
+  savedItem:  { flexBasis: 100, flexGrow: 1, backgroundColor: Colors.bgSubtle, borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.bgSubtle, padding: Space.md, gap: 2 },
+  savedMissing: { backgroundColor: 'transparent', borderWidth: 1, borderStyle: 'dashed', borderColor: Colors.fieldEdge },
+  missing:    { ...Typography.bodySmall, color: Colors.textMuted, lineHeight: 24 },
   savedValue: { ...Typography.h3 },
   savedUnit:  { ...Typography.caption },
   savedLabel: { ...Typography.caption },

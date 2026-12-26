@@ -343,7 +343,7 @@ export default function AuthScreen() {
           />
           {mode === 'login' && (
             <TextLink
-              label="Forgot password?" tone="muted" onPress={() => switchMode('forgot')}
+              label="Forgot password?" tone="accent" onPress={() => switchMode('forgot')}
               style={{ alignSelf: 'flex-end', marginTop: Space.sm }}
             />
           )}

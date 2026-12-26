@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { View, Text, Pressable, StyleSheet } from 'react-native'
 import { Link } from 'expo-router'
 import { Colors, Typography, Space, Radius, Weight, themed, useTheme } from '../lib/theme'
-import { Card, Icon, PillButton, type IconName, hoverProps } from '../lib/ui'
+import { Icon, PillButton, type IconName, hoverProps } from '../lib/ui'
 import { LEGAL_PATHS, PRIVACY_CONTACT } from '../lib/legal'
 import { SUPPORT_EMAIL, type EmailDraft } from '../lib/emailLinks'
 import { composeEmail } from '../lib/emailChooser'
+import { MistCard } from './CardArt'
 import { RaiseTicketSheet } from './RaiseTicket'
 
 // "Help & support" on the Profile tabs (shopper app, store app, owner portal):
@@ -29,7 +30,7 @@ function ContactRow({ icon, label, value, onPress }: { icon: IconName; label: st
   )
 }
 
-export function SupportCard({ intro, supportDraft, business = false, title = 'Help & support', variant = 'plain', ticket = true }: {
+export function SupportCard({ intro, supportDraft, business = false, title = 'Help & support', ticket = true }: {
   intro?: string
   /** Offer "Raise a ticket" (needs a sign-in; leave off where nobody is signed in). */
   ticket?: boolean
@@ -38,15 +39,17 @@ export function SupportCard({ intro, supportDraft, business = false, title = 'He
   /** Also link the Customer Data Protection Terms (store app, owner portal). */
   business?: boolean
   title?: string
-  variant?: 'plain' | 'sunken'
 }) {
   useTheme()
   const [raising, setRaising] = useState(false)
+  // The two buttons sit side by side: where the card is too narrow for that (phones), without their icons.
+  const [rowWidth, setRowWidth] = useState(0)
+  const narrow = ticket && rowWidth > 0 && rowWidth < 330
   const writeSupport = () => composeEmail({ subject: 'Atelier support', ...supportDraft, to: SUPPORT_EMAIL })
   const writePrivacy = () => composeEmail({ to: PRIVACY_CONTACT.email, subject: 'Privacy request' })
 
   return (
-    <Card variant={variant}>
+    <MistCard>
       <View style={{ gap: Space.xs }}>
         <Text style={x.title}>{title}</Text>
         <Text style={x.muted}>
@@ -66,12 +69,12 @@ export function SupportCard({ intro, supportDraft, business = false, title = 'He
         {business && <Link href={LEGAL_PATHS.dataProtection} style={x.link}>Data Protection Terms</Link>}
       </View>
 
-      <View style={x.buttons}>
-        {ticket && <PillButton label="Raise a ticket" icon="ticket" variant="secondary" size="sm" onPress={() => setRaising(true)} />}
-        <PillButton label="Email Atelier support" icon="mail" variant={ticket ? 'outline' : 'secondary'} size="sm" onPress={writeSupport} />
+      <View style={x.buttons} onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}>
+        {ticket && <PillButton label="Raise a ticket" icon={narrow ? undefined : 'ticket'} size="sm" style={x.button} onPress={() => setRaising(true)} />}
+        <PillButton label="Email Atelier support" icon={narrow ? undefined : 'mail'} variant={ticket ? 'outline' : 'primary'} size="sm" style={x.button} onPress={writeSupport} />
       </View>
       {ticket && <RaiseTicketSheet visible={raising} onClose={() => setRaising(false)} />}
-    </Card>
+    </MistCard>
   )
 }
 
@@ -80,14 +83,15 @@ const x = themed(() => StyleSheet.create({
   muted: { ...Typography.bodySmall, color: Colors.textMuted },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingVertical: Space.md, paddingHorizontal: Space.xs,
-    borderTopWidth: 1, borderTopColor: Colors.borderSubtle, borderRadius: Radius.sm,
+    borderTopWidth: 1, borderTopColor: Colors.border, borderRadius: Radius.sm,
   },
-  rowHover: { backgroundColor: Colors.bgSubtle },
-  icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgSubtle },
+  rowHover: { backgroundColor: Colors.bgCard },
+  icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bgCard },
   label: { ...Typography.caption },
   // Long addresses wrap instead of running off a phone screen.
   value: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.text, flexShrink: 1 },
   links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Space.lg, rowGap: Space.xs },
   link: { ...Typography.bodySmall, ...Weight.semibold, color: Colors.secondary, textDecorationLine: 'underline', paddingVertical: Space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, alignSelf: 'flex-start' },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
+  button: { paddingHorizontal: Space.md },
 }))
